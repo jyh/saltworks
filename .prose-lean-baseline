@@ -6,7 +6,6 @@
 9aae11b34358	README.md	predates
 a30369479698	README.md	predates
 c2824cfa2763	README.md	predates
-d9f4ea4b773e	README.md	predates
 f94555b05f32	SaltWorks/Silicon/TT/test/README.md	predates
 9fc2d12c54ea	docs/EVIDENCE-campaign.md	shape
 e9fce9c94946	docs/compiler-L4-review-criteria-PREREG-0814.md	shape
@@ -39,7 +38,6 @@ f1197e6c56f9	README.md	lexicon-e2
 49240c1e3bde	SaltWorks/Silicon/Sim/d1t/README.md	lexicon-e2
 6ea15ccb8642	SaltWorks/Silicon/Sim/d1t/README.md	lexicon-e2
 dba402716466	SaltWorks/Silicon/Sim/d1t/README.md	lexicon-e2
-1b4524cdfd6c	SaltWorks/Silicon/TTNDF/README.md	lexicon-e2
 396f564c9f09	docs/hdl-c3-probe-verdict-0807.md	lexicon-e2
 175e91a94fe3	docs/hdl-tools/README.md	lexicon-e2
 3ef4fa87fb51	docs/hdl-tools/README.md	lexicon-e2
@@ -59,7 +57,4 @@ b80b65af4040	SaltWorks/HDL/Cell1988.lean	docstring
 8238f7ccc2c1	SaltWorks/HDL/EmitV.lean	docstring
 fce98318fbaf	SaltWorks/HDL/Syntax.lean	docstring
 10c8269a7820	SaltWorks/Silicon/Cells/Sky130.lean	docstring
-3887f012728a	SaltWorks/Silicon/Equiv/BitSliced.lean	docstring
-40586ede507b	SaltWorks/Silicon/Equiv/ComparatorEquiv.lean	docstring
-d8f8e191b960	SaltWorks/Silicon/Equiv/ComparatorEquiv.lean	docstring
 4d178a6433ef	SaltWorks/Stack/Program.lean	docstring
