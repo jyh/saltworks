@@ -553,6 +553,17 @@ jobs:
       - name: saltbuild lock test (drives the REAL wrapper against a private lock and log)
         if: success() || failure()
         run: bash tools/saltbuild-lock-test.sh
+      # ADDED 2026-11-28 (evidence, saltworks STATUS row 142): the orphan guard was never in CI, and its defence (1)
+      #   (lake runs with fd 9 closed) had no arm anywhere. O6 reads lake's fd table while it runs. The script prints
+      #   SKIP and exits 0 when flock(1) is absent; a skip here is a FAILURE, never a green that tested nothing.
+      - name: saltbuild orphan guard (O1-O6; O6 reads lake's fd table for defence (1))
+        if: success() || failure()
+        run: |
+          # `run:` is `bash -e`: a bare `cmd; rc=$?` aborts on a red before `cat` prints why. Capture rc with `||`.
+          rc=0; bash tools/saltbuild-orphan-test.sh > orphan.out 2>&1 || rc=$?
+          cat orphan.out
+          if grep -q '^SKIP' orphan.out; then echo "the orphan guard SKIPPED (no flock): a skip is not a pass"; exit 1; fi
+          exit $rc
 
   verification-claims:
     name: a public verification claim names its check
