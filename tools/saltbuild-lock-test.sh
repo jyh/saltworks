@@ -229,14 +229,23 @@ grep -F -q "seat=gwaiter" "$BUILT" && [ "$grc" = 0 ] \
   && ok "G3  CONTROL: the same waiter, NOT signalled, builds after its holder (rc 0)" \
   || no "G3  CONTROL FAILED: the unsignalled waiter rc=$grc, built=$(grep -c -F seat=gwaiter "$BUILT")"
 # G4: a signal during a HELD build releases the lock, and the next builder gets straight in.
+# ⚠️ "straight in" is <= 1s, not == 0s (desk AHX, 2026-11-28): the wrapper's `waited=` is whole seconds of
+#   `date +%s`, so an acquire that STARTS late in one second and lands early in the next reads waited=1s.
+#   saltworks master run 46179660783 went red on exactly that (re-run green, same tree). A held lock that
+#   LEAKED to a surviving builder would hold it for the rest of the stub's sleep, so the stub sleeps 8s
+#   here: a leak reads about 6s or more, far past the bound.
+#   ⛔ MEASURED GAP (2026-11-28), not this arm's to close: a lake that INHERITS fd 9 (saltbuild.sh's defence (1)
+#   removed) turns no arm red, here or in saltbuild-orphan-test.sh. The TERM trap's group kill and the watchdog
+#   free the lock inside every window both suites use (on that mutant: this suite 62/0, the orphan test 7/0).
 : > "$LOG"; : > "$BUILT"; rm -rf "$LK" "$LK".tkt.*
-GRUN gheld 4; GHELD=$!; KEEP="$KEEP $GHELD"; gwait "$BUILT" "seat=gheld"
+GRUN gheld 8; GHELD=$!; KEEP="$KEEP $GHELD"; gwait "$BUILT" "seat=gheld"
 kill -TERM "$GHELD"; wait "$GHELD"; grc=$?
 lk_left=$([ -e "$LK" ] && echo YES || echo no); tk_left=$(ls "$LK".tkt.* 2>/dev/null | wc -l | tr -d ' ')
 GRUN gnext 0; GNEXT=$!; wait "$GNEXT"
-[ "$grc" = 143 ] && [ "$lk_left" = no ] && [ "$tk_left" = 0 ] && [ "$(field ACQUIRED waited | tail -1)" = "waited=0s" ] \
-  && ok "G4  a wrapper signalled mid-build exits 143, leaves no marker or ticket, and the next builder waits 0s" \
-  || no "G4  rc=$grc marker=$lk_left tickets=$tk_left next=[$(field ACQUIRED waited)]"
+gw=$(field ACQUIRED waited | tail -1); case "$gw" in waited=0s|waited=1s) gw_ok=yes ;; *) gw_ok=no ;; esac
+[ "$grc" = 143 ] && [ "$lk_left" = no ] && [ "$tk_left" = 0 ] && [ "$gw_ok" = yes ] \
+  && ok "G4  a wrapper signalled mid-build exits 143, leaves no marker or ticket, and the next builder waits <= 1s ($gw)" \
+  || no "G4  rc=$grc marker=$lk_left tickets=$tk_left next=[$(field ACQUIRED waited)] (want waited=0s or 1s)"
 rm -rf "$LK" "$LK".tkt.*
 
 echo "== H — ROW LK (A): ONE RUN CLONE, AND THE SEAT IS STILL THE ONE THAT INVOKED IT =="
