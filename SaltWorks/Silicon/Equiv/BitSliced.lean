@@ -31,8 +31,11 @@ number: bit `j` of net `w` is `w`'s value under input configuration `j`. Then
 * there is **no enumeration at all**. An `n`-gate module costs `n` bignum
   operations rather than `n · 2^inputs` reductions.
 
-Measured: 24 input bits (16,777,216 configurations), 60 gates, exhaustive,
-kernel-checked, axiom-clean, in seconds.
+Measured 2026-08-06 (`docs/silicon-refuter-0806.md` §3, encoding C): a 12-bit
+ripple-carry adder, 24 input bits (16,777,216 configurations), 60 gates, checked
+exhaustively against its spec, axiom-clean (`propext` only), 2.8 s. That probe
+is a recorded measurement: its file is not in this tree, and no theorem here is
+the one measured.
 
 ## Why the theorem below is the point
 

@@ -46,7 +46,9 @@ hypothesis. Nothing here is taken on faith.
 It does not say the netlist computes *min and max*. It says the netlist computes
 what the **design** computes. That the design computes min/max is a separate,
 structural obligation — and keeping the two apart is the point: synthesis is
-checked per-instance, arithmetic meaning is proved once.
+checked per instance, and the design's arithmetic meaning is a separate proof
+that this tree does not make (no declaration here states that `refComparator`
+computes min/max).
 
 It also does not cover the flow beyond synthesis. The equivalence target for
 tapeout is TinyTapeout CI's `tt_submission/<top>.v` (see

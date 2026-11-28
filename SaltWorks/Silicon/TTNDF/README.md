@@ -27,9 +27,11 @@ derived   src/*.v — copied from SaltWorks/Silicon/RTL/ by assemble.sh, never
                     committed here
 ```
 
-**Why the RTL is derived and not checked in:** it lives in one place, because that
-is the source both the Lean equivalence proof and `Flow/synth.sh` read. A second
-committed copy is a copy a human maintains, and a copy a human maintains drifts.
+**Why the RTL is derived and not checked in:** it lives in one place,
+`SaltWorks/Silicon/RTL/`, because that is the source `Flow/synth.sh` reads; the
+equivalence checks read what synthesis produced (the SAT check above, and the Lean
+imports of synth's netlists under `Silicon/Imported`), never a copy of the RTL.
+A second committed copy is a copy a human maintains, and a copy a human maintains drifts.
 
 **Why the bench is blocked rather than lazy:** a testbench binds `PROJECT_SOURCES`,
 which must agree with `source_files`, which follows `top_module` — and which top

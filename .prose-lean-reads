@@ -349,3 +349,4 @@ o88-sw-2026-10-25-250	SaltWorks/HDL/BusCycle.lean	641560eeb8e4	SaltWorks/HDL/Bus
 o88-sw-2026-10-25-251	SaltWorks/Silicon/TTNDF/README.md	dc076226851e	SaltWorks/HDL/MacInduction.lean::mac_correct	c080de9846e3	paper	math	2026-10-25
 o88-sw-2026-10-25-252	SaltWorks/HDL/StallShape.lean	35ec309dbd47	SaltWorks/HDL/StallShape.lean::memFreeB_iff	eaaffb40db9e	paper	math	2026-10-25
 o88-sw-2026-10-25-253	SaltWorks/Silicon/Refine/StatementChecks.lean	06ac577ae838	SaltWorks/Silicon/Refine/Statement.lean::RefinesE	d32e38ef9360	paper	math	2026-10-25
+evidence-sw-2026-11-28-01	SaltWorks/Silicon/Equiv/ComparatorEquiv.lean	d8f8e191b960	SaltWorks/Silicon/Equiv/ComparatorEquiv.lean::comparator_sliced_eq	41688e0c2151	evidence	paper	2026-11-28

@@ -13,8 +13,10 @@
 # defect before by putting the action on the next line.
 #
 # WHY DERIVED AND NOT A CHECKED-IN COPY (the BB project's reasoning, adopted whole):
-# the RTL lives in ONE place, `SaltWorks/Silicon/RTL/`, because that is what the Lean
-# equivalence proof and `Flow/synth.sh` both read. A second committed copy under
+# the RTL lives in ONE place, `SaltWorks/Silicon/RTL/`, because that is what
+# `Flow/synth.sh` reads; the equivalence checks read synthesis's output (the SAT
+# check, and the Lean imports under `Silicon/Imported`), never a copy of the RTL.
+# A second committed copy under
 # `src/` is a copy a human maintains, and a copy a human maintains DRIFTS. This script
 # makes the copy every time, so the submission tree is DERIVED rather than ASSERTED.
 #

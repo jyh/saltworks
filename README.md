@@ -91,9 +91,10 @@ Requires [elan](https://github.com/leanprover/elan); the toolchain is pinned in
 ## The Salt method
 
 <!-- claim-check: not-a-claim: states the method's rule, not a claim about an artifact; the artifacts are cited in the table above -->
-The method makes three commitments. Truth is machine-checked only: every claim
-lands in the kernel, and nothing unverified accumulates into the record. Whatever
-the kernel cannot check is checked by structured opposition: designs receive
+The method makes three commitments. The first is a rule, not a report: a claim
+counts only once it lands in the kernel, and nothing unverified accumulates into
+the record as checked; the correction below names the one link that never landed.
+Whatever the kernel cannot check is checked by structured opposition: designs receive
 adversarial refuter passes before execution, landings are witnessed
 independently, and measurements travel with the commands that produced them.
 Human attention is treated as the scarcest resource in the system, spent
