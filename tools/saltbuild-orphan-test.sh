@@ -65,10 +65,41 @@ p.wait()' "$SB" "$TD/lake.pid" ) > "$TD/$1.out" 2>&1
   lock_free_within 5 && ok "$1' ...and the lock is FREE" || no "$1' ...and the lock is FREE" "still held"
   kill -KILL "$lp" 2>/dev/null
 }
+# O6 — DEFENCE (1) DIRECTLY (evidence, 2026-11-28, saltworks STATUS row 142): lake runs with fd 9 CLOSED, so the flock
+#   is held by the wrapper alone and the kernel drops it the instant the wrapper dies. O1/O3/O5 cannot see this defence:
+#   with it REMOVED (lake inherits fd 9) they still pass, because the trap's group kill and the watchdog free the lock
+#   inside their 5 s windows (measured: 7/0 on that mutant). So this arm reads the fd table itself, while lake runs.
+#   Its own positive control: the WRAPPER must show the lock file open, or the probe cannot see a held lock and the arm
+#   FAILS as unmeasured rather than passing on blindness. /proc on Linux, lsof elsewhere; a path or its realpath matches.
+fd_has(){ # fd_has <pid> <path> -> 0 open · 1 not open · 2 no probe
+  local rp; rp="$(cd "$(dirname "$2")" 2>/dev/null && pwd -P)/$(basename "$2")"
+  if [ -d "/proc/$1/fd" ]; then
+    local f t; for f in /proc/"$1"/fd/*; do t=$(readlink "$f" 2>/dev/null); [ "$t" = "$2" ] || [ "$t" = "$rp" ] && return 0; done; return 1
+  elif command -v lsof >/dev/null 2>&1; then
+    lsof -a -p "$1" -Fn 2>/dev/null | grep -q -x -F -e "n$2" -e "n$rp"
+  else return 2; fi
+}
+drive_fd(){ # drive_fd <label>
+  rm -f -- "${TD:?}/lake.pid"; LK="$TD/lock-$1"; LOG="$TD/lock-$1.log"
+  ( cd "$TD/repo" && HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SEAT=orphantest exec bash "$SB" ) > "$TD/$1.out" 2>&1 &
+  local w=$! k=0; KEEP="$KEEP $w"
+  while [ ! -s "$TD/lake.pid" ] && [ "$k" -lt 300 ]; do sleep 0.1; k=$((k+1)); done
+  local lp; lp=$(cat "$TD/lake.pid" 2>/dev/null); KEEP="$KEEP $lp"
+  [ -n "$lp" ] || { no "$1 fixture" "the stub lake never started: $(tail -2 "$TD/$1.out" | tr '\n' '|')"; return; }
+  fd_has "$w" "$LK.flk"; local c=$?
+  fd_has "$lp" "$LK.flk"; local l=$?
+  if [ "$c" = 2 ]; then no "$1 lake runs with the lock file closed" "UNMEASURED: no /proc and no lsof here"
+  elif [ "$c" != 0 ]; then no "$1 lake runs with the lock file closed" "CONTROL: the wrapper (pid $w) does not show $LK.flk open, so the probe cannot see a held lock"
+  elif [ "$l" = 0 ]; then no "$1 lake runs with the lock file closed" "lake (pid $lp) holds $LK.flk open: defence (1), fd 9 closed in lake, is gone"
+  else ok "$1 lake runs with the lock file CLOSED (control: the wrapper holds it open)"; fi
+  kill -TERM "$w" 2>/dev/null; k=0; while alive "$lp" && [ "$k" -lt 50 ]; do sleep 0.1; k=$((k+1)); done
+  kill -KILL "$lp" 2>/dev/null
+}
 echo "════ saltbuild orphan guard — $SB ════"
 drive KILL O1
 drive TERM O3
 drive_group O5
+drive_fd O6
 LK="$TD/lock-O4"; LOG="$TD/lock-O4.log"
 ( cd "$TD/repo" && HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SEAT=orphantest STUB_SLEEP=0 STUB_RC=3 exec bash "$SB" ) > "$TD/O4.out" 2>&1 &
 w=$!; KEEP="$KEEP $w"; k=0; while alive "$w" && [ "$k" -lt 200 ]; do sleep 0.1; k=$((k+1)); done   # BOUNDED: a hang is a FAIL
