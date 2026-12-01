@@ -18,6 +18,9 @@
 # closure and REFUSES on any disagreement. Until this file existed there was nothing
 # to agree with, so that gap was EMPTY rather than closed; writing this file made it
 # real, so the gate was widened in the same commit.
+# 📌 2026-11-30: that script is in the public saltworks repository
+# (github.com/jyh/saltworks), not in this one. It runs when the tree is assembled
+# and by hand; no CI job in either repository runs it.
 SIM ?= icarus
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
