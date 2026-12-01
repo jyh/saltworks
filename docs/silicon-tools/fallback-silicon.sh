@@ -197,23 +197,40 @@ while true; do
     #   authenticate as the account ITS OWN NAME claims? That is the hazard the fleet paid
     #   for — "a login into a correctly-named directory authenticated as the WRONG account,
     #   and a 21-arm preflight passed it, because A DIRECTORY'S NAME IS NOT AN ACCOUNT."
+    # ⛔⛔ AMENDED 2026-11-30: THE EXPECTED ACCOUNT IS READ FROM credgate's OWN CREDENTIAL
+    #   ROSTER, NEVER DERIVED FROM THE DIR NAME. The name rule took `.claude-account-<x>` to mean
+    #   "the account's local part is <x>". For a dir named by a SUFFIX of the local part, that
+    #   printed MISMATCH on every sweep while the dir authenticated exactly as declared (this
+    #   seat, from 10-14 until this fix; a permanent alarm gets discounted, which is the
+    #   defect class this arm exists to prevent). The roster row that declares a dir's
+    #   account IS the claim its name was standing in for, and credgate's own `measure`
+    #   compares against it. Matched on (local transport, resolved config dir); a dir with no
+    #   row, or two, is UNCHECKED, never OK. Still VERDICT ONLY: the python prints one
+    #   token (a credgate verdict name or NOROW/MULTI) and no identity.
     cg="${CREDGATE:-}"
     _dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-    _want=$(basename "$_dir" | sed -n 's/^\.claude-account-//p')
     if [ -z "$cg" ] || [ ! -r "$cg" ]; then
       # ⛔ CONDITION (1), THE HELM'S: a MISSING CHECKER IS NOT A PASSING CHECK.
       km="UNCHECKED (CREDGATE unset or unreadable — a missing checker is not a passing check)"
-    elif [ -z "$_want" ]; then
-      km="UNCHECKED (config dir name encodes no account: $(basename "$_dir"))"
     else
-      _got=$(python3 "$cg" identity "$_dir" 2>/dev/null | awk -F'\t' 'NR==1 && $1=="OK"{split($2,a,"@"); print a[1]}')
-      if [ -z "$_got" ]; then
-        km="UNCHECKED (credgate returned no OK identity for this dir)"
-      elif [ "$_got" = "$_want" ]; then
-        km="OK (server-read identity matches the dir name; verdict only, no identity printed)"
-      else
-        km="** MISMATCH — this dir does NOT authenticate as the account its NAME claims. POST AND STOP. **"
-      fi
+      _v=$(python3 -c '
+import importlib.util as u, os, sys
+cg, d = sys.argv[1], os.path.realpath(os.path.expanduser(sys.argv[2]))
+s = u.spec_from_file_location("credgate", cg); m = u.module_from_spec(s); s.loader.exec_module(m)
+rows = [r for r in m.load_roster()
+        if r.get("transport", "").startswith("local") and r.get("declared_account")
+        and r.get("config_dir")
+        and os.path.realpath(os.path.expanduser(r["config_dir"])) == d]
+print("NOROW" if not rows else "MULTI" if len(rows) > 1 else m.measure(rows[0])[0])
+' "$cg" "$_dir" 2>/dev/null | tail -1)
+      case "$_v" in
+        PASS)     km="OK (server-read identity equals this dir's declared account in credgate's roster; verdict only, no identity printed)" ;;
+        MISMATCH) km="** MISMATCH — this dir does NOT authenticate as the account credgate's roster declares for it. POST AND STOP. **" ;;
+        NOROW)    km="UNCHECKED (no credential-roster row declares an account for $(basename "$_dir"))" ;;
+        MULTI)    km="UNCHECKED (more than one credential-roster row names $(basename "$_dir"))" ;;
+        "")       km="UNCHECKED (credgate lookup returned no verdict)" ;;
+        *)        km="UNCHECKED (credgate verdict: $_v)" ;;
+      esac
     fi
   fi
   # ⛔ '±512B' WITHDRAWN 2026-08-15 21:0x. That precision was never earned: the
@@ -345,7 +362,13 @@ while true; do
     # warning that is permanently pessimistic is a warning its reader learns to wave
     # past, which is this file's own banked law. BOTH are printed so the conservative
     # reading stays AVAILABLE rather than being silently traded away.
-    ib=$(wc -m < "$IDX" | tr -d ' ')
+    # ⛔⛔ AMENDED 2026-11-30: `wc -m` COUNTS IN THE LOCALE'S UNIT, AND UNDER LC_CTYPE=C ITS
+    #   UNIT IS THE BYTE. This seat's shell now runs with LANG unset (C), so the 08/26 fix
+    #   above silently became the byte count it replaced: 25,230 "chars" for an index of
+    #   24,647, reported OVER THE CUT on a boot that read the canary at the index's end.
+    #   A count that depends on the caller's environment is the caller's, not the file's.
+    #   ⇒ python3 decodes UTF-8 explicitly; an empty result is UNMEASURED, never 0.
+    ib=$(python3 -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read()))' "$IDX" 2>/dev/null)
     ibb=$(wc -c < "$IDX" | tr -d ' ')
     # ⛔ ROUND, DO NOT TRUNCATE. Shell integer division always rounds DOWN, so
     # this meter under-reported headroom use by up to a full point — and it does
@@ -354,8 +377,13 @@ while true; do
     # complacency is not a conservative error, it is a late alarm.
     # Found because my own post said 64% while this line said 63% for the same
     # file, two minutes apart — in a post about a 1% measurement discrepancy.
+    case "$ib" in
+      ''|*[!0-9]*) ib=0; idx_unmeasured=1 ;;
+      *) idx_unmeasured= ;;
+    esac
     ipct=$(( (ib * 200 + IDXLIM) / (2 * IDXLIM) ))
-    if   [ "$ib" -ge "$IDXLIM" ]; then idx="$ib chars (${ibb}B)/$IDXLIM[$IDXSRC] (${ipct}%) ** OVER — TAIL ENTRIES ARE NOT LOADING **"
+    if   [ -n "$idx_unmeasured" ]; then idx="** UNMEASURED — the character count of $IDX failed (python3 could not decode it); NOT a reading of 0 **"
+    elif [ "$ib" -ge "$IDXLIM" ]; then idx="$ib chars (${ibb}B)/$IDXLIM[$IDXSRC] (${ipct}%) ** OVER — TAIL ENTRIES ARE NOT LOADING **"
     # ⛔ MESSAGE CORRECTED 2026-08-24 21:3x — THE THRESHOLD IS DELIBERATELY UNTOUCHED.
     #    It said "compact now", which names an action that does not exist here: measured
     #    the same night, only 2 of 70 hooks carry >=2 dated clauses and they hold 6% of
@@ -383,7 +411,9 @@ while true; do
       # REACHES ONE ARM OF A TOOL AND NOT ITS SIBLING LEAVES THE ORIGINAL DEFECT
       # LIVE UNDER A NEW SPELLING*** — this file already says that at the 08-11
       # comment, and I nearly re-committed it while fixing a unit bug.
-      _lb=$(wc -m < "$_idxlegacy" | tr -d ' ')
+      # ⛔ SAME LOCALE FIX AS `ib` (2026-11-30): a sibling arm left on `wc -m` would compare
+      #   bytes against chars again, which is the defect this comment already names.
+      _lb=$(python3 -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read()))' "$_idxlegacy" 2>/dev/null)
       [ "$_lb" != "$ib" ] && idx="$idx ** LEGACY TWIN STILL ON DISK ($_lb B) AND IT IS NOT THIS FILE — measured $IDX **"
     fi
   fi
