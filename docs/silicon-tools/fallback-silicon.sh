@@ -197,23 +197,40 @@ while true; do
     #   authenticate as the account ITS OWN NAME claims? That is the hazard the fleet paid
     #   for — "a login into a correctly-named directory authenticated as the WRONG account,
     #   and a 21-arm preflight passed it, because A DIRECTORY'S NAME IS NOT AN ACCOUNT."
+    # ⛔⛔ AMENDED 2026-11-30: THE EXPECTED ACCOUNT IS READ FROM credgate's OWN CREDENTIAL
+    #   ROSTER, NEVER DERIVED FROM THE DIR NAME. The name rule took `.claude-account-<x>` to mean
+    #   "the account's local part is <x>". For a dir named by a SUFFIX of the local part, that
+    #   printed MISMATCH on every sweep while the dir authenticated exactly as declared (this
+    #   seat, from 10-14 until this fix; a permanent alarm gets discounted, which is the
+    #   defect class this arm exists to prevent). The roster row that declares a dir's
+    #   account IS the claim its name was standing in for, and credgate's own `measure`
+    #   compares against it. Matched on (local transport, resolved config dir); a dir with no
+    #   row, or two, is UNCHECKED, never OK. Still VERDICT ONLY: the python prints one
+    #   token (a credgate verdict name or NOROW/MULTI) and no identity.
     cg="${CREDGATE:-}"
     _dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-    _want=$(basename "$_dir" | sed -n 's/^\.claude-account-//p')
     if [ -z "$cg" ] || [ ! -r "$cg" ]; then
       # ⛔ CONDITION (1), THE HELM'S: a MISSING CHECKER IS NOT A PASSING CHECK.
       km="UNCHECKED (CREDGATE unset or unreadable — a missing checker is not a passing check)"
-    elif [ -z "$_want" ]; then
-      km="UNCHECKED (config dir name encodes no account: $(basename "$_dir"))"
     else
-      _got=$(python3 "$cg" identity "$_dir" 2>/dev/null | awk -F'\t' 'NR==1 && $1=="OK"{split($2,a,"@"); print a[1]}')
-      if [ -z "$_got" ]; then
-        km="UNCHECKED (credgate returned no OK identity for this dir)"
-      elif [ "$_got" = "$_want" ]; then
-        km="OK (server-read identity matches the dir name; verdict only, no identity printed)"
-      else
-        km="** MISMATCH — this dir does NOT authenticate as the account its NAME claims. POST AND STOP. **"
-      fi
+      _v=$(python3 -c '
+import importlib.util as u, os, sys
+cg, d = sys.argv[1], os.path.realpath(os.path.expanduser(sys.argv[2]))
+s = u.spec_from_file_location("credgate", cg); m = u.module_from_spec(s); s.loader.exec_module(m)
+rows = [r for r in m.load_roster()
+        if r.get("transport", "").startswith("local") and r.get("declared_account")
+        and r.get("config_dir")
+        and os.path.realpath(os.path.expanduser(r["config_dir"])) == d]
+print("NOROW" if not rows else "MULTI" if len(rows) > 1 else m.measure(rows[0])[0])
+' "$cg" "$_dir" 2>/dev/null | tail -1)
+      case "$_v" in
+        PASS)     km="OK (server-read identity equals this dir's declared account in credgate's roster; verdict only, no identity printed)" ;;
+        MISMATCH) km="** MISMATCH — this dir does NOT authenticate as the account credgate's roster declares for it. POST AND STOP. **" ;;
+        NOROW)    km="UNCHECKED (no credential-roster row declares an account for $(basename "$_dir"))" ;;
+        MULTI)    km="UNCHECKED (more than one credential-roster row names $(basename "$_dir"))" ;;
+        "")       km="UNCHECKED (credgate lookup returned no verdict)" ;;
+        *)        km="UNCHECKED (credgate verdict: $_v)" ;;
+      esac
     fi
   fi
   # ⛔ '±512B' WITHDRAWN 2026-08-15 21:0x. That precision was never earned: the
