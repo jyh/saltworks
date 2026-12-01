@@ -362,7 +362,13 @@ print("NOROW" if not rows else "MULTI" if len(rows) > 1 else m.measure(rows[0])[
     # warning that is permanently pessimistic is a warning its reader learns to wave
     # past, which is this file's own banked law. BOTH are printed so the conservative
     # reading stays AVAILABLE rather than being silently traded away.
-    ib=$(wc -m < "$IDX" | tr -d ' ')
+    # ⛔⛔ AMENDED 2026-11-30: `wc -m` COUNTS IN THE LOCALE'S UNIT, AND UNDER LC_CTYPE=C ITS
+    #   UNIT IS THE BYTE. This seat's shell now runs with LANG unset (C), so the 08/26 fix
+    #   above silently became the byte count it replaced: 25,230 "chars" for an index of
+    #   24,647, reported OVER THE CUT on a boot that read the canary at the index's end.
+    #   A count that depends on the caller's environment is the caller's, not the file's.
+    #   ⇒ python3 decodes UTF-8 explicitly; an empty result is UNMEASURED, never 0.
+    ib=$(python3 -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read()))' "$IDX" 2>/dev/null)
     ibb=$(wc -c < "$IDX" | tr -d ' ')
     # ⛔ ROUND, DO NOT TRUNCATE. Shell integer division always rounds DOWN, so
     # this meter under-reported headroom use by up to a full point — and it does
@@ -371,8 +377,13 @@ print("NOROW" if not rows else "MULTI" if len(rows) > 1 else m.measure(rows[0])[
     # complacency is not a conservative error, it is a late alarm.
     # Found because my own post said 64% while this line said 63% for the same
     # file, two minutes apart — in a post about a 1% measurement discrepancy.
+    case "$ib" in
+      ''|*[!0-9]*) ib=0; idx_unmeasured=1 ;;
+      *) idx_unmeasured= ;;
+    esac
     ipct=$(( (ib * 200 + IDXLIM) / (2 * IDXLIM) ))
-    if   [ "$ib" -ge "$IDXLIM" ]; then idx="$ib chars (${ibb}B)/$IDXLIM[$IDXSRC] (${ipct}%) ** OVER — TAIL ENTRIES ARE NOT LOADING **"
+    if   [ -n "$idx_unmeasured" ]; then idx="** UNMEASURED — the character count of $IDX failed (python3 could not decode it); NOT a reading of 0 **"
+    elif [ "$ib" -ge "$IDXLIM" ]; then idx="$ib chars (${ibb}B)/$IDXLIM[$IDXSRC] (${ipct}%) ** OVER — TAIL ENTRIES ARE NOT LOADING **"
     # ⛔ MESSAGE CORRECTED 2026-08-24 21:3x — THE THRESHOLD IS DELIBERATELY UNTOUCHED.
     #    It said "compact now", which names an action that does not exist here: measured
     #    the same night, only 2 of 70 hooks carry >=2 dated clauses and they hold 6% of
@@ -400,7 +411,9 @@ print("NOROW" if not rows else "MULTI" if len(rows) > 1 else m.measure(rows[0])[
       # REACHES ONE ARM OF A TOOL AND NOT ITS SIBLING LEAVES THE ORIGINAL DEFECT
       # LIVE UNDER A NEW SPELLING*** — this file already says that at the 08-11
       # comment, and I nearly re-committed it while fixing a unit bug.
-      _lb=$(wc -m < "$_idxlegacy" | tr -d ' ')
+      # ⛔ SAME LOCALE FIX AS `ib` (2026-11-30): a sibling arm left on `wc -m` would compare
+      #   bytes against chars again, which is the defect this comment already names.
+      _lb=$(python3 -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read()))' "$_idxlegacy" 2>/dev/null)
       [ "$_lb" != "$ib" ] && idx="$idx ** LEGACY TWIN STILL ON DISK ($_lb B) AND IT IS NOT THIS FILE — measured $IDX **"
     fi
   fi
