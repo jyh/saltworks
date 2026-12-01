@@ -12,6 +12,11 @@
 #                      transitive closure, DERIVED and GATED by
 #                      docs/silicon-tools/manifest_check.sh (driven both ways: it
 #                      FAILED on this file before the repair, PASSES after).
+#   📌 2026-11-30, AFTER SUBMISSION: the ⛔ block below is STALE. test/, docs/info.md
+#      and README.md all exist, and the tree assembled from this file was submitted
+#      to the shuttle at 01e19f7. Its src/ clause describes the saltworks scaffold
+#      (SaltWorks/Silicon/TTNDF), not the assembled tree, whose src/ holds the RTL.
+#      The check is described at `source_files` below.
 #   ⛔ WHAT IS STILL   `src/` holds NO .v files at all, only config.json -- the RTL
 #      NOT TRUE, AND    lives in ../RTL/ and reaches a submission tree only through
 #      DO NOT READ      assemble.sh · there is NO test/ directory, so there is no
@@ -39,6 +44,7 @@
 #   * top_module must start with tt_um_
 # ⚠️ source_files must be kept in sync BY HAND with PROJECT_SOURCES in test/Makefile --
 #    nothing checks that they agree.
+#    📌 2026-11-30: no longer true. See the note at `source_files` below.
 yaml_version: 6
 
 project:
@@ -94,6 +100,16 @@ project:
   # test/Makefile. TTNDF HAS NO test/ DIRECTORY AT ALL, so there is nothing to agree
   # with yet — the gap is not closed, it is EMPTY. Do not read the ✅ above as
   # covering it.
+  #
+  # 📌 2026-11-30, AFTER SUBMISSION: THE PARAGRAPH ABOVE IS STALE. test/Makefile
+  # exists (in jyh/tt-neural-dataflow-fabric since 2026-08-10, in the saltworks
+  # scaffold since 2026-08-18), and docs/silicon-tools/manifest_check.sh, in the
+  # public saltworks repository (github.com/jyh/saltworks), compares its
+  # PROJECT_SOURCES with this list, as sets. It runs when assemble.sh builds the
+  # submission tree and by hand; no CI job runs it. Measured 2026-11-30 on the
+  # files at 01e19f7: 8 = 8 = 8 against the top's closure, and a PROJECT_SOURCES
+  # with ser_organ.v deleted is refused (exit 1). The stale lines are kept as
+  # written because the copy of this file the shuttle holds carries them.
   #
   # 📌 sky130_fd_sc_hd__* standard cells are NOT listed and MUST NOT BE:
   # mac_cell_signed_shell and ser_organ are kernel-emitted GATE-LEVEL netlists that
