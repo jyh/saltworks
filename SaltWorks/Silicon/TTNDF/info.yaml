@@ -64,7 +64,7 @@ project:
   # is scoped to the CELL'S COMBINATIONAL CORE, and every whole-neuron sentence carries
   # WHEN DRIVEN (the driver is the sequencer, V9/R6). "verified silicon" unqualified is
   # false at the die: the core is proved; the sequencer, wrapper and fabric are hand RTL.
-  description: "A bit-serial neural dataflow fabric: MAC cells on a self-routing banyan switch. Each cell is generated from a Lean model whose signed accumulation is proved in the Lean kernel; the combinational core it generates is proved equal to its arithmetic specification over all inputs by SAT. The shipped cell adds clear and enable gating and state flops around that core; the gating is proved on the Lean model only, and no SAT run compares the shipped cell with a specification. The signed accumulation is proved for the drive schedule the design specifies; the sequencer that produces it, the pin wrapper and the fabric glue are hand-written RTL and are not part of either proof."
+  description: "A bit-serial neural dataflow fabric: MAC cells on a self-routing banyan switch. Each cell is generated from a Lean model whose signed accumulation is proved in the Lean kernel; the combinational core it generates is proved equal to its arithmetic specification over all inputs by SAT. The shipped cell adds clear and enable gating and state flops around that core; the gating is proved on the Lean composition of the shell only, and no SAT run compares the shipped cell with a specification. The signed accumulation is proved for the drive schedule the design specifies; the sequencer that produces it, the pin wrapper and the fabric glue are hand-written RTL and are not part of either proof."
 
   language:    "Verilog"
 

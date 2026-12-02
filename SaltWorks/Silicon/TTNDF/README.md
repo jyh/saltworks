@@ -10,8 +10,8 @@ core that model generates is proved equal to its arithmetic specification over a
 inputs by SAT (saltworks'
 `docs/ledger-tools/equiv_spec.sh`). **The shipped cell,
 `src/mac_cell_signed_shell.v`, adds clear and enable gating and 64 state flops around
-that core. The gating is proved on the Lean model (saltworks' `SaltWorks/HDL/ShellRun.lean`), not
-on that file, and no SAT run compares that file with a specification.** A separate SAT
+that core. The gating is proved on the Lean composition of the shell, `shCore` (saltworks'
+`SaltWorks/HDL/ShellRun.lean`), not on that file, and no SAT run compares that file with a specification.** A separate SAT
 miter checks that the whole tile's RTL at `01e19f7`, that file included, equals the
 signed-off gate netlist (saltworks'
 `SaltWorks/Silicon/Formal/refine_w5/run_w5.sh`).
