@@ -3,10 +3,19 @@
 MAC cells on a self-routing banyan switch, with a small byte-phase processor beside
 them sharing the same 24 pins. Six-by-two tiles.
 
-**Each MAC cell is generated from a Lean model proved correct in the Lean kernel**
-([`MacCell.lean`](../../HDL/MacCell.lean), [`MacInduction.lean`](../../HDL/MacInduction.lean)),
-**and the generated netlist is then proved equivalent to its arithmetic specification
-over all inputs by SAT.** The signed accumulation is proved for the drive schedule
+**Each MAC cell is generated from a Lean model, `scellSeq`, whose signed accumulation
+is proved in the Lean kernel** (github.com/jyh/saltworks at `52fe75d`,
+`SaltWorks/HDL/MacBridge.lean`, `scellSeq_computes_signed_mac`). The combinational
+core that model generates is proved equal to its arithmetic specification over all
+inputs by SAT (saltworks'
+`docs/ledger-tools/equiv_spec.sh`). **The shipped cell,
+`src/mac_cell_signed_shell.v`, adds clear and enable gating and 64 state flops around
+that core. The gating is proved on the Lean model (saltworks' `SaltWorks/HDL/ShellRun.lean`), not
+on that file, and no SAT run compares that file with a specification.** A separate SAT
+miter checks that the whole tile's RTL at `01e19f7`, that file included, equals the
+signed-off gate netlist (saltworks'
+`SaltWorks/Silicon/Formal/refine_w5/run_w5.sh`).
+The signed accumulation is proved for the drive schedule
 the design specifies. **The sequencer that produces that schedule, the pin wrapper
 and the fabric glue are hand-written RTL and are not part of either proof** — the
 project's claim is precise about which layer it means, and so is this file.
