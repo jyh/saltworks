@@ -354,3 +354,4 @@ evidence-sw-2026-12-02-02	SaltWorks/Silicon/TTNDF/README.md	9506931518e0	SaltWor
 evidence-sw-2026-12-02-03	SaltWorks/Silicon/TTNDF/README.md	9506931518e0	SaltWorks/HDL/ShellRun.lean::shell_acc_run	a803571a2e17	evidence	paper	2026-12-02
 evidence-sw-2026-12-02-04	SaltWorks/Silicon/TTNDF/README.md	9e75a27cfb35	SaltWorks/HDL/MacBridge.lean::scellSeq_computes_signed_mac	d8d252519342	silicon	paper	2026-12-02
 evidence-sw-2026-12-02-05	SaltWorks/Silicon/TTNDF/README.md	9506931518e0	result:docs/silicon-aau-result-1006.md#verdict-with-its-limits-beside-it	237a4c512fee	evidence	paper	2026-12-02
+evidence-sw-2026-12-02-06	SaltWorks/Silicon/TTNDF/README.md	694bf065c51c	result:docs/equiv-spec-mac-core-result-1202.md#the-run-as-printed	e712ad7fc636	evidence	paper	2026-12-02
