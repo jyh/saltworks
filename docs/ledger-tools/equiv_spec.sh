@@ -30,10 +30,10 @@
 # ⇒ ALL 96 OUTPUTS of the combinational core are now proved over ALL inputs.
 #
 # ⛔ WHAT IS STILL NOT PROVED, so the shrinkage does not read as closure: this is
-# the COMBINATIONAL core. A CLOCKED cell does not exist (emitSeq, V7+V9), so
-# "every output of the cell is proved" is a sentence about a machine nobody has
-# emitted. The state elements, the sequencer and the pin wrapper remain hand RTL
-# and stay EXCLUDED BY NAME from any fabbed-is-verified sentence.
+# the COMBINATIONAL core only. The clocked cell IS emitted since 08-10 (the L2 shell, a6e1c30:
+# 64 state flops and enable gating around this core); no SAT run compares it with a spec, and
+# its gating is proved on the Lean shCore, not on the file. The sequencer and the pin wrapper
+# remain hand RTL, EXCLUDED BY NAME from any fabbed-is-verified sentence. (Corrected 2026-12-02.)
 #
 # ⛔ SILICON'S TWO TRAPS, inherited deliberately rather than rediscovered:
 #   * NEVER `yosys -q`: it produced an empty log and exit 0, which is
@@ -162,8 +162,9 @@ echo "           wsh  outs[32..63] = {w[30:0], x AND load}"
 echo "⭐ outs[0..31] NEED NO ARM: they are the SAME NETS as outs[64..95]"
 echo "   (compiler 19:48, re-verified here: 32/32 identical assigns, o0=o64=n133)."
 echo "   So the acc arm is literally a proof about the readable outputs too."
-echo "SCOPE      the COMBINATIONAL core. A clocked cell does not exist (emitSeq,"
-echo "           V7+V9), so this is not a statement about a machine on a die."
+echo "SCOPE      the COMBINATIONAL core only. The clocked shell around it (the L2"
+echo "           emission) is not checked here, so this is not a statement about a"
+echo "           machine on a die."
 
 do_arm() {   # $1 = arm name, $2 = low index, $3 = ref writer
   echo "--- ARM $1 ---"
