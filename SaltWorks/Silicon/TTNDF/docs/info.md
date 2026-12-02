@@ -47,9 +47,19 @@ validation artifact rather than a ratified design decision, and this datasheet d
 not claim otherwise.*
 
 **What is proved and what is not — stated precisely, because the distinction is the
-point of the project.** Each MAC cell is *generated from a Lean model proved correct
-in the Lean kernel*, and the generated netlist is then *proved equivalent to its
-arithmetic specification over all inputs by SAT*. The signed accumulation is proved
+point of the project.** Each MAC cell is generated from a Lean model, `scellSeq`, whose
+signed accumulation is proved in the Lean kernel (github.com/jyh/saltworks at `52fe75d`,
+`SaltWorks/HDL/MacBridge.lean`, `scellSeq_computes_signed_mac`). The combinational
+core that model generates is proved equal to its arithmetic specification over all
+inputs by SAT (saltworks'
+`docs/ledger-tools/equiv_spec.sh`). **The shipped cell,
+`src/mac_cell_signed_shell.v`, adds clear and enable gating and 64 state flops around
+that core. The gating is proved on the Lean composition of the shell, `shCore` (saltworks'
+`SaltWorks/HDL/ShellRun.lean`), not on that file, and no SAT run compares that file with a specification.** A separate SAT
+miter checks that the whole tile's RTL at `01e19f7`, that file included, equals the
+signed-off gate netlist (saltworks'
+`SaltWorks/Silicon/Formal/refine_w5/run_w5.sh`).
+The signed accumulation is proved
 for the drive schedule the design specifies. **The sequencer that produces that
 schedule, the pin wrapper, and the fabric glue are hand-written RTL and are not part
 of either proof.** A layout of this composition measures area, timing, DRC, LVS and
