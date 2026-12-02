@@ -14,6 +14,14 @@ project's claim is precise about which layer it means, and so is this file.
 The datasheet is `docs/info.md`. The pin map, tile count and source list are in
 `info.yaml`.
 
+> **📌 2026-12-01, after submission.** The sections below describe this staging
+> directory before the design was submitted, and two of their statements are no longer
+> true: `test/` exists here (since 2026-08-18), and the design this directory stages
+> was submitted to TTSKY26c from `jyh/tt-neural-dataflow-fabric@01e19f7` on 2026-09-07. That repository's README now states the submitted status (its commit
+> `7546ea311d`). `assemble.sh` copies this file into the target tree as `README.md`, so
+> assembling into that repository again would replace its README with this one. The
+> sections are kept as written, as the record of the staging.
+
 ## ⛔ THIS IS NOT A SUBMITTABLE TREE YET, AND THE TOOLING SAYS SO RATHER THAN THIS FILE
 
 `assemble.sh` **exits 3** and names what is missing. That is deliberate: an
