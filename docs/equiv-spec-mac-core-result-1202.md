@@ -92,5 +92,8 @@ SCOPE      the COMBINATIONAL core. A clocked cell does not exist (emitSeq,
 - It is not the shipped cell. `mac_cell_signed_shell.v` adds clear and enable gating and 64 state flops around this
   core; no SAT run compares that file with a specification (the README says so).
 - The sequencer, the pin wrapper and the fabric glue are hand RTL and are outside this run.
+- The SCOPE line printed above says a clocked cell does not exist. That text was already stale when this run was
+  made: the clocked shell has been emitted since 2026-08-10 (a6e1c30). The checker's text was corrected after this
+  run, so a re-run with a later checker prints a different SCOPE line; the verdict lines are the ones to compare.
 - A record that cites this section attests that a reader read the sentence against this record. It does not attest
   that the run was right; re-running the command above is how to check that.
