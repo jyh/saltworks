@@ -86,7 +86,7 @@ why M1 cannot be checked inside this file and is recorded rather than closed.
 ## ⚖️ MATERIAL OBJECTION M2 — ANSWERED PER BIT, PROVED NOT REASONED
 
 M2: `orChain b [] = ([], 0, b)` returns **net 0**
-(`orChain_nil_is_word_bit_zero`, `Decoder.lean:125`), which in the encoder's
+(`orChain_nil_is_word_bit_zero`, `Decoder.lean:142`), which in the encoder's
 frame is one-hot LINE 0 → `isADD`. At `m = 10` that made every decoded ADD emit
 `asSelOf = 10`, failing the `asSelOf < asOps` guard: **an ADD returning ZERO
 instead of a sum.**
