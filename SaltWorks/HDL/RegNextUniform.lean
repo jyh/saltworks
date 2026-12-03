@@ -8,7 +8,7 @@ Authors: compiler seat (executor, brief #3); compiler seat (promotion, final cor
 **PROVENANCE, because the finding matters more than the file.** This was produced by an
 Opus executor against compiler brief #3, which asked for a general uniform mux lemma. Its
 first finding was that **the briefed goal was already in the tree** —
-`SaltWorks.Stack.Program.run_regNextN` (`Program.lean:7476`), general, proved and audited —
+`SaltWorks.Stack.Program.run_regNextN` (`Program.lean:7983`), general, proved and audited —
 and that `RegNext.lean:159` points at the *corollary* `sem_regNextN` without ever naming
 it. Attempt count at the briefed goal: **zero; located by reading, not proved.** The seat
 that wrote the brief had independently re-derived the same lemma and announced it as

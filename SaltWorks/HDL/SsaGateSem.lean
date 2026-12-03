@@ -18,7 +18,7 @@ from its `ssa` certificate alone.**
 DELETED.** The header shipped at `71d877f` said the uniform 32×32 statement was *"asserted
 in a docstring and nowhere in the kernel"* and that `run_ssa_gate` was *"the first tool with
 which it can be proved"*. ***BOTH ARE FALSE.*** `SaltWorks.Stack.Program.run_regNextN`
-(`Program.lean:7476`) proves exactly that statement — landed, audited, and reached by a
+(`Program.lean:7983`) proves exactly that statement — landed, audited, and reached by a
 bespoke development (`rnArr`, `run_rnArr`, `run_pointwise`, plus a parallel re-definition
 `rnInN`/`rnBaseN`/`rnPOp`/`rnQOp`). **I read `RegNext.lean`, found only samples there, and
 reported an absence about the CORPUS from a search of one FILE.**

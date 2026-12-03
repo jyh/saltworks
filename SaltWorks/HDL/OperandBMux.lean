@@ -76,7 +76,7 @@ any of them surfaced — a passing build cannot report a hole in the bar.*
   gates satisfies all three.
 
   ⚠️ **BUT `adder32` ITSELF IS PINNED, and an earlier form of this paragraph said
-  otherwise.** `sem_adder32_gen` (`Stack/Program.lean:3147`) is a whole-list
+  otherwise.** `sem_adder32_gen` (`Stack/Program.lean:4035`) is a whole-list
   equality whose RHS is `(List.range 32).map … ++ [carry]` — determined length 33
   — and `sem c ins = c.outs.map …` definitionally, so **a whole-list equality at
   even ONE environment pins `outs.length`.** The claim that nothing in the corpus
