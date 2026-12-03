@@ -169,9 +169,9 @@ L1 says never-decided is the two-idle case and cites the
    INTERIOR comparator is `StageOK`'s distinctness clause (`SeamJoinA.lean:187`),
    which is a hypothesis of B4, not a consequence of H1 alone.
 2. **The citation is to the wrong theorem.** `ceC_rejects_idle_sorts_low`
-   (`CompareExchangeC.lean:249`) is a MUTATION CONTROL: it refutes the
+   (`CompareExchangeC.lean:253`) is a MUTATION CONTROL: it refutes the
    idle-sorts-LOW mutant. The straight-through statement for two idle lines is
-   `ceC_frame_two_idle_stable` (`CompareExchangeC.lean:232`). Right conclusion,
+   `ceC_frame_two_idle_stable` (`CompareExchangeC.lean:236`). Right conclusion,
    wrong reason.
 -/
 
@@ -329,7 +329,7 @@ hypothesis changes meaning.** Exhibited below on a real 14-cycle stimulus.
 
 The assignment asks whether `StageOK`'s induction carries past the header window.
 It has no cycle index to carry past: `StageOK st tr L k` (`SeamJoinA.lean:185`)
-is indexed by the **COMPARATOR** index, and `stageOK_all` (`:329`) inducts over
+is indexed by the **COMPARATOR** index, and `stageOK_all` (`:361`) inducts over
 `k ≤ 24` — the 24 comparators of `batcher8`. Its frame clause is
 `bnCFrameAt st tr k w = cFrame true d p` with `p.length = L` — a WHOLE frame,
 payload included, for arbitrary `L`. `frames_succ_perm` (`:267`) transports whole
@@ -399,7 +399,7 @@ It cannot. `bnC_seam_runNet` (`SeamJoinB.lean:94`) concludes
     bnCOutKey st tr = runNet batcher8 (bnCInKey st tr)
 
 and `bnCOutKey` (`SeamJoinB.lean:86`) is `cDestOf ∘ (output column)`. `cDestOf`
-(`SeamJoinA.lean:45`) reads stream indices **1, 3 and 5 and nothing else**. It is
+(`SeamJoinA.lean:50`) reads stream indices **1, 3 and 5 and nothing else**. It is
 payload-blind by construction, so B4's conclusion is preserved by every
 payload-mangling transformation — including the two the landed source already
 exhibits (`ceC_pair_tie_splices_the_payload`, `SeamElement.lean:312`, and
@@ -415,10 +415,10 @@ theorem cDestOf_is_payload_blind :
 
 /-! ### ✅ …AND THE MACHINERY L3 ACTUALLY NEEDS IS ALREADY LANDED, ELSEWHERE
 
-`bnC_output_frames_are_the_fold` (`SeamTrace.lean:1242`) — *"the network's EIGHT
+`bnC_output_frames_are_the_fold` (`SeamTrace.lean:1247`) — *"the network's EIGHT
 OUTPUT FRAMES are `runNet`-over-`bnComps` applied to its eight INPUT FRAMES"* —
 is the whole-frame, payload-carrying fold, and it consumes the **same**
-`∀ k < 24, ElemSortsAt …` premise that `elemSortsAt_all` (`SeamJoinA.lean:342`)
+`∀ k < 24, ElemSortsAt …` premise that `elemSortsAt_all` (`SeamJoinA.lean:374`)
 discharges from B4's own `hrst` + `h0`. So the sorter half of L3 is a
 **three-line composition of two landed theorems**, and it is not the hseam
 discharge. Here it is. -/
@@ -451,7 +451,7 @@ theorem bnC_output_frames_at_14_cycles (st : List Bool) (w : Nat) (hw : w < 8) :
 (`output (σ (dest i)) t = input i t`) one still needs **`runNetF` to be a
 PERMUTATION of the frame vector, with `σ` the SAME permutation B4's key-level
 conclusion names.** The one-comparator version is landed —
-`frames_succ_perm` (`SeamJoinA.lean:267`):
+`frames_succ_perm` (`SeamJoinA.lean:299`):
 
 ```
 ∃ σ : Nat → Nat, (∀ w < 8, σ w < 8) ∧ (injective on [0,8)) ∧

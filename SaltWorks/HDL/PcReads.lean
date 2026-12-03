@@ -7,7 +7,7 @@ Authors: compiler seat
 
 `PcTransport` made the 33rd obligation a datapath sentence. This file pays most of it.
 
-⭐ **`sem_pcAdd` (`Program.lean:4938`) already proves the pc path computes
+⭐ **`sem_pcAdd` (`Program.lean:5434`) already proves the pc path computes
 `pc + (if BEQ-taken then off else 4)` on ALL 2^129 inputs — structurally, no `decide`, no
 `native_decide`, no sample.** So the adder, the branch mux and the equality comparator are
 **already discharged**; nothing about pc arithmetic remains.

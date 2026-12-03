@@ -82,7 +82,7 @@ fabric submitted for fabrication.
 
 ⛔ **And partial load is not merely uncovered: with a shared idle code the
 conclusion is FALSE**, which is the second pair below. That is the tile's real
-operating case and not a hypothetical — `bnCSparse` (`HDL/BatcherNetC.lean:216`)
+operating case and not a hypothetical — `bnCSparse` (`HDL/BatcherNetC.lean:214`)
 gives its five idle lines the **byte-identical** frame
 `cFrame false 0 [false, false, false]`, so no injective `v` represents it.
 

@@ -35,10 +35,10 @@ is a difference of STATEMENT:
    sites' import closures and pulling it in adds three modules (`PortLengths`, `PriorityEnc`,
    `Shifter`).  ⇒ SEAT'S CHOICE, and either way one of the two proofs should die.
 2. `rdOf_is_decode_field` IS ALSO THREE-FOLD.  `EnableX0` carries the same statement with the same
-   script under a DIFFERENT bare name, `X0.rdField_toNat` (`EnableX0.lean:71`).  A bare-name census
+   script under a DIFFERENT bare name, `X0.rdField_toNat` (`EnableX0.lean:75`).  A bare-name census
    cannot see it.  The eleven is therefore a LOWER BOUND on the duplication, not a count of it.
 3. `decode_add_rd` IS SUBSUMED, and by something already landed: `X0.writesReg_is_rd_field`
-   (`EnableX0.lean:100`) proves `rd = toReg (w.extractLsb' 7 5)` for EVERY class at once, from
+   (`EnableX0.lean:104`) proves `rd = toReg (w.extractLsb' 7 5)` for EVERY class at once, from
    `writesReg i = some rd`.  It subsumes `decode_add_rd` here AND the four `decode_{add,xor,slt,addi}_rd`
    in `EnableWriters` — five declarations, one lemma.  It is NOT re-proved in this file, because
    re-proving a landed theorem is the exact sin under audit; the right move is for the seat to
@@ -46,7 +46,7 @@ is a difference of STATEMENT:
    `decode_add_rd` is kept below at its EXACT landed shape so the ADD/Writers replacement stays
    textually exact and the re-homing can happen as a separate, independently-checkable step.
 
-`obMux_outs_len` has a partial precedent too: `OperandB.exhibit_obMux` (`OperandBMux.lean:384`)
+`obMux_outs_len` has a partial precedent too: `OperandB.exhibit_obMux` (`OperandBMux.lean:378`)
 carries `obMux.outs.length = 32` as its fifth conjunct.  A named projection is still worth having;
 noted so the seat knows the fact is not new, only unnamed.
 

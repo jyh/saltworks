@@ -339,7 +339,7 @@ theorem readTree_selects_correctly_on_sample' : rtSelectsOK 19 = true := by deci
 THIS CORPUS THAT SKIPPED THE `_on_sample` SUFFIX.** *(Math asked for this one to
 be flagged loudly, 8/7 19:02. They were right.)*
 
-**The ISA's version, `St.get_zero` (`ISA.lean:165`), is
+**The ISA's version, `St.get_zero` (`ISA.lean:314`), is
 `@[simp] theorem St.get_zero (s : St) : s.get 0 = 0` — TOTAL, no hypothesis.
 The circuit's version below is `rtBit0 7 0 = false ∧ rtBit0 19 0 = false`: two
 file contents, address 0, BIT 0.** ⇒ ***A name that matches an unconditional ISA

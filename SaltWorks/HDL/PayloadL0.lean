@@ -198,7 +198,7 @@ theorem ceC_step_input_trunc (st i : List Bool) :
 
 /-- ⭐ **THE SEED, AT ONE CYCLE.** A cycle whose input word carries the
 frame-start strobe produces the same outputs AND the same next state from any two
-initial latch states. *This is `ceC_step_reset` (`SeamElement.lean:119`) lifted
+initial latch states. *This is `ceC_step_reset` (`SeamElement.lean:124`) lifted
 off the literal `[true, x, y]` shape onto an arbitrary input word.* -/
 theorem ceC_step_strobe_erases (a b c d a' b' c' d' : Bool) (i : List Bool)
     (hi : i.getD 0 false = true) :
@@ -261,7 +261,7 @@ theorem l0_latches_are_a_function_of_the_frame (a b c d : Bool) (i : List Bool)
 
 /-- The output-side companion (which the datapath being combinational makes the
 delivery statement). *A strict generalization of the landed
-`ceFrameTrace_from_any_state` (`SeamElement.lean:126`): no frame shape, no
+`ceFrameTrace_from_any_state` (`SeamElement.lean:131`): no frame shape, no
 non-emptiness side conditions, and both states free.* -/
 theorem l0_output_agreement (a b c d a' b' c' d' : Bool) (i : List Bool)
     (rest : List (List Bool)) (hi : i.getD 0 false = true) :
@@ -420,7 +420,7 @@ theorem l0_late_strobe_differs_in_two_bits :
 /-! ### NON-VACUITY — the well-phased frame is the one that delivers correctly -/
 
 /-- ✅ **THE WELL-PHASED FIXTURE IS THE LANDED BEHAVIOUR**, derived from
-`ceC_pair_full_load_out0` (`SeamElement.lean:264`) rather than re-measured: `2 <
+`ceC_pair_full_load_out0` (`SeamElement.lean:269`) rather than re-measured: `2 <
 5` so line 0's frame leaves on `out0` verbatim. *So L0's agreement below is
 agreement on the CORRECT delivery, not agreement on garbage.* -/
 theorem l0_wellphased_delivery_is_the_landed_one :
@@ -474,12 +474,12 @@ theorem l0_routing_latches_are_header_only :
 /-- ⛔ **BUT THE FOURTH LATCH READS THE PAYLOAD, so §3's "function of the frame's
 own HEADER bits" is literally FALSE of the full latch vector.** `bothAct' =
 (!phase && (in0 && in1)) || (phase && bothAct)` (`ceC_step_decided`,
-`SeamElement.lean:110`) samples the two data wires on every even cycle, payload
+`SeamElement.lean:115`) samples the two data wires on every even cycle, payload
 cycles included: the column reads
 `[…,false,false,false,false,false,false]` against `[…,false,true,true,true,true,true,true]`.
 
 📌 **THE ROUTING CONCLUSION IS UNTOUCHED** — bit 3 is the bit
-`ceC_fourth_state_bit_is_dead` (`CompareExchangeC.lean:529`) proves nothing reads
+`ceC_fourth_state_bit_is_dead` (`CompareExchangeC.lean:533`) proves nothing reads
 under the protocol. **The repair is one word in §3**: "a function of the frame's
 own bits" (which is exactly what the coupling form gives), or "control latch"
 restricted to `[decided, swap]`. Not a defect in the hardware, and not a defect in

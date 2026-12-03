@@ -7,7 +7,7 @@ Authors: compiler seat
 
 Round 4 act 0 asked whether R9 (the `C4Spec` witness) and the stall-arm obligation are
 ONE obligation under two names. Two arms derived independently and both answered **TWO**,
-naming the same seam: the bridge `cycleRealisesStep_of_C4Spec` (`Stack/Program.lean:2306`).
+naming the same seam: the bridge `cycleRealisesStep_of_C4Spec` (`Stack/Program.lean:2345`).
 
 This file lands the one kernel object that came out of that adjudication and was not
 already in the tree: **the bridge's contrapositive**. It is a one-liner, and its value is
@@ -40,7 +40,7 @@ namespace SaltWorks.Stack.Program
 /-- ⭐ **THE BRIDGE, CONTRAPOSED — a circuit whose induced cycle map fails the
 which-cycle predicate cannot inhabit `C4Spec`.**
 
-*Dual of `cycleRealisesStep_of_C4Spec` (`Stack/Program.lean:2306`); no new mathematics,
+*Dual of `cycleRealisesStep_of_C4Spec` (`Stack/Program.lean:2345`); no new mathematics,
 and that is the point — the impossibility was already in the tree and nobody had read it
 in this direction.* -/
 theorem not_C4Spec_of_not_cycleRealises {c : SaltWorks.HDL.Circ}

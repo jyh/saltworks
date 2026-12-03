@@ -99,7 +99,7 @@ shows the cert catches it.
 The `(3,2)` analogue of the out-of-range consequence is also closed:
 `ruled_in_range` proves the emitted code is `< 3` on every input that is not
 *two* lines hot at once, so no one-hot input can ever address the spare fourth
-leaf (`ruled_spare_slot`, `RuledSizing32.lean:57`).
+leaf (`ruled_spare_slot`, `RuledSizing32.lean:63`).
 
 ## ⛔ BOUNDARY
 
@@ -362,7 +362,7 @@ theorem ruledEnc_cert_spec (env : Env) :
 
 M2's damage at `m = 10` was an out-of-range select (`asSelOf = 10 ≥ asOps`)
 taking the all-false arm: a decoded ADD returning zero. At `(3,2)` the range is
-`< 3` and there is one spare leaf (`ruled_spare_slot`, `RuledSizing32.lean:57`). -/
+`< 3` and there is one spare leaf (`ruled_spare_slot`, `RuledSizing32.lean:63`). -/
 
 /-- The select value the two ports encode, LSB first. -/
 def selVal : List Bool → Nat

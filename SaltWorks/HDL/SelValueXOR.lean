@@ -244,7 +244,7 @@ theorem core_selOut_is_isa_write_on_XOR (ins : Env) (rd a b : Fin 32) (k : Nat) 
 theorem can hold for a reason that has nothing to do with its hypothesis. -/
 
 /-- ⚠️ **TWO `seenWord`s, IDENTICAL BODIES, DIFFERENT CONSTANTS.** `SaltWorks.HDL.seenWord`
-(`C4.lean:66`) and `SaltWorks.Stack.Program.seenWord` (`Program.lean:1458`) are both
+(`C4.lean:66`) and `SaltWorks.Stack.Program.seenWord` (`Program.lean:1459`) are both
 `wordOf (fun k => ins (instrNet k))`. Everything above is stated over the FORMER (the one the
 opened namespaces resolve to); `seenWord_envWith` is proved about the LATTER. They are `rfl`,
 and saying so is cheaper than a `rw` that reports "did not find an occurrence" and reads like

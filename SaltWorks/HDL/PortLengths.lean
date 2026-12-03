@@ -64,7 +64,7 @@ That is the `①⁗` table's first row (`OperandBMux.lean:100`), and it fires fo
 ⇒ These theorems make the pin **explicit and citable in one step**. They do not
 close a hole in what the corpus knows. `OperandBMux.lean:74`'s standing claim
 that `adder32` has "`outs.length` unpinned in the corpus" is **stale**:
-`sem_adder32_gen` (`Stack/Program.lean:3147`) pins it at 33.
+`sem_adder32_gen` (`Stack/Program.lean:4035`) pins it at 33.
 
 The REAL holes are in section C.
 -/

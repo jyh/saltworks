@@ -52,7 +52,7 @@ load-bearing against a driver that hardcodes it.*
 ## Why this file exists at all, given `ceC_pair_full_load` is landed
 
 ⛔ **THE LANDED ELEMENT LEMMAS BAKE H3 INTO THEIR DRIVER, WHICH IS WHY H3 WAS
-INVISIBLE UNTIL THE ③ PASS.** `ceFrameTrace` (`SeamElement.lean:24`) is
+INVISIBLE UNTIL THE ③ PASS.** `ceFrameTrace` (`SeamElement.lean:29`) is
 
 ```
 | x :: xs, y :: ys => [true, x, y] :: ceBody xs ys        -- ceBody: [false, x, y]
@@ -67,14 +67,14 @@ conclusion is FALSE at the kernel. *A device that cannot fail proves nothing.*
 
 ## What is instantiated, not re-proved
 
-* `ceC_step_decided` (`SeamElement.lean:110`) — decided ⇒ constant-select mux,
+* `ceC_step_decided` (`SeamElement.lean:115`) — decided ⇒ constant-select mux,
   and `decided' = true`, `swap' = s`: the staying power;
-* `ceC_body_mux` / `ceC_body_mux_raw` (`:157` / `:140`) — the payload lift;
-* `ceC_step_reset` (`:119`) — the reset cycle erases the state (⇒ ∀ initial state);
+* `ceC_body_mux` / `ceC_body_mux_raw` (`:162` / `:145`) — the payload lift;
+* `ceC_step_reset` (`:124`) — the reset cycle erases the state (⇒ ∀ initial state);
 * `ceC_header_routes` (`:190`) — the six header cycles, so `hdec` is DISCHARGED
   rather than assumed (non-vacuity);
-* `ceC_frame_two_idle_stable` (`CompareExchangeC.lean:232`) — case (a)'s landed
-  form. ⚠️ `ceC_rejects_idle_sorts_low` (`:249`) is a MUTATION CONTROL about
+* `ceC_frame_two_idle_stable` (`CompareExchangeC.lean:236`) — case (a)'s landed
+  form. ⚠️ `ceC_rejects_idle_sorts_low` (`:253`) is a MUTATION CONTROL about
   `ceCIdleLow`, a one-gate mutant — a DIFFERENT DEVICE, not this statement;
 * `ceC_pair_tie_splices_the_payload` (`:307`) — case (b)'s landed form.
 
