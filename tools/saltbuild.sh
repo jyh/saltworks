@@ -72,7 +72,8 @@ except Exception:
         #   holds a mathlib build, this tree has NO packages dir yet, and both sit on one volume. The reference is named OUTSIDE
         #   this repo: $SALTBUILD_REFERENCE, else the first line of ~/.config/saltbuild/reference. Otherwise the refusal below
         #   stands, unchanged, with the reason the clone was not taken printed above it.
-        # LIMITS: it clones the reference AS IT IS at that moment (a reference mid-build would hand over a half state); the tree
+        # LIMITS: it clones the reference AS IT IS, holding the fleet flock for the copy (B9, B10), so no sanctioned build can
+        #   be writing it then; a reference left half-written by a KILLED build, or written by a bare lake, is not seen; the tree
         #   gets every package the reference holds; `cp -c` needs one APFS volume, and a failed clone refuses (its partial copy
         #   is left in place and named, so the next run refuses until it is cleaned).
         _sb_ref="${SALTBUILD_REFERENCE:-}"
@@ -109,11 +110,28 @@ except OSError as e:
 print("OK " + os.path.join(ref, rpk))
 ' "$_sb_ref" "$_sb_pk" 2>&1)
           case "$_sb_why" in
-            "OK "*) mkdir -p "$(dirname "$_sb_pk")"
-              if cp -c -R "${_sb_why#OK }" "$_sb_pk" && [ -f "$_sb_pk/mathlib/.lake/build/lib/lean/Mathlib.olean" ]; then
-                echo "saltbuild: BIRTH-CLONE: $_sb_pk cloned from the reference ${_sb_why#OK } (copy-on-write; every pin and the toolchain equal)" >&2
+            "OK "*)
+              # THE COPY IS TAKEN HOLDING THE FLEET FLOCK, NON-BLOCKING (the read of #159, @127,526,532): every sanctioned build,
+              #   the reference's included, holds that flock, so a clone can never overlap one; a held flock, or a build's marker
+              #   directory (an old-form wrapper holds only that), is "not taken" and the refusal below stands. fd 8, in a
+              #   subshell: released at its end, before the build's own acquisition on fd 9. The lock path takes the LOCK seam's
+              #   refusing form (below): unset is the fleet lock, an EMPTY value never falls back to it.
+              _sb_lk="${SALTBUILD_LOCK-/tmp/salt-fleet-build.lock}"; _sb_fl="$(command -v flock 2>/dev/null || true)"
+              if [ -z "$_sb_lk" ] || [ -z "$_sb_fl" ]; then
+                echo "saltbuild: BIRTH-CLONE not taken: the fleet lock cannot be held for the copy (SALTBUILD_LOCK set but empty, or no flock(1))" >&2
               else
-                echo "saltbuild: BIRTH-CLONE not taken: the clone failed (cp -c needs one APFS volume); a partial copy may be left at $_sb_pk" >&2
+                ( "$_sb_fl" -n 8 || exit 3
+                  [ -d "$_sb_lk" ] && exit 4
+                  mkdir -p "$(dirname "$_sb_pk")" && cp -c -R "${_sb_why#OK }" "$_sb_pk" \
+                    && [ -f "$_sb_pk/mathlib/.lake/build/lib/lean/Mathlib.olean" ] || exit 5
+                ) 8>"$_sb_lk.flk"
+                case $? in
+                  0) echo "saltbuild: BIRTH-CLONE: $_sb_pk cloned from the reference ${_sb_why#OK } (copy-on-write; every pin and the toolchain equal; the fleet lock held for the copy)" >&2 ;;
+                  3) echo "saltbuild: BIRTH-CLONE not taken: the fleet lock is held (a build may be writing the reference); run again when it is free" >&2 ;;
+                  4) echo "saltbuild: BIRTH-CLONE not taken: a build's lock marker $_sb_lk is present (a live build, or a killed one's leftover that the next build reaps)" >&2 ;;
+                  5) echo "saltbuild: BIRTH-CLONE not taken: the clone failed (cp -c needs one APFS volume); a partial copy may be left at $_sb_pk" >&2 ;;
+                  *) echo "saltbuild: BIRTH-CLONE not taken: the fleet lock file $_sb_lk.flk could not be opened" >&2 ;;
+                esac
               fi ;;
             *) echo "saltbuild: BIRTH-CLONE not taken: ${_sb_why:-the check printed nothing (no python3?)}" >&2 ;;
           esac
