@@ -66,8 +66,81 @@ except Exception:
     "DIR "*)
       _sb_pk="${_sb_ml#DIR }"
       if [ ! -f "$_sb_pk/mathlib/.lake/build/lib/lean/Mathlib.olean" ]; then
-        echo "saltbuild EXIT=77 (REFUSED: this tree has no mathlib build: copy .lake from a built worktree (cp -c on APFS), or pass --cold to build it on purpose)" >&2
-        exit 77
+        # >>> BIRTH CLONE (bus @127,244,884; tools/saltbuild-mathlib-test.sh B1-B8)
+        # A new checkout's packages are CLONED from a REFERENCE checkout (copy-on-write: seconds, ~0 new bytes) instead of being
+        #   refused, when every pin (name and rev, both lake-manifest.json files) and the lean-toolchain are equal, the reference
+        #   holds a mathlib build, this tree has NO packages dir yet, and both sit on one volume. The reference is named OUTSIDE
+        #   this repo: $SALTBUILD_REFERENCE, else the first line of ~/.config/saltbuild/reference. Otherwise the refusal below
+        #   stands, unchanged, with the reason the clone was not taken printed above it.
+        # LIMITS: it clones the reference AS IT IS, holding the fleet flock for the copy (B9, B10), so no sanctioned build can
+        #   be writing it then; a reference left half-written by a KILLED build, or written by a bare lake, is not seen; the tree
+        #   gets every package the reference holds; `cp -c` needs one APFS volume, and a failed clone refuses (its partial copy
+        #   is left in place and named, so the next run refuses until it is cleaned).
+        _sb_ref="${SALTBUILD_REFERENCE:-}"
+        if [ -z "$_sb_ref" ] && [ -f "$HOME/.config/saltbuild/reference" ]; then _sb_ref=$(head -n 1 "$HOME/.config/saltbuild/reference"); fi
+        if [ -n "$_sb_ref" ]; then
+          _sb_why=$(python3 -I -c '
+import json, os, sys
+ref, pk = sys.argv[1], sys.argv[2]
+def pins(d):
+    m = json.load(open(os.path.join(d, "lake-manifest.json")))
+    return m.get("packagesDir") or ".lake/packages", sorted((p.get("name"), p.get("rev")) for p in m.get("packages", []))
+def tc(d):
+    try:
+        return open(os.path.join(d, "lean-toolchain")).read().strip()
+    except OSError:
+        return None
+try:
+    rpk, rp = pins(ref); tpk, tp = pins(".")
+except Exception as e:
+    print("a manifest does not parse (%s)" % type(e).__name__); sys.exit()
+if not os.path.isfile(os.path.join(ref, rpk, "mathlib/.lake/build/lib/lean/Mathlib.olean")):
+    print("the reference has no mathlib build"); sys.exit()
+if rp != tp:
+    d = sorted(set(rp) ^ set(tp)); print("the pins differ: " + ", ".join("%s@%s" % (n, str(r)[:12]) for n, r in d[:4])); sys.exit()
+if tc(ref) != tc("."):
+    print("the lean-toolchain differs (%s here, %s in the reference)" % (tc("."), tc(ref))); sys.exit()
+if os.path.lexists(pk):
+    print("this tree already has %s (clean it, or pass --cold)" % pk); sys.exit()
+try:
+    if os.stat(ref).st_dev != os.stat(".").st_dev:
+        print("the reference is on another volume (a clone cannot cross volumes)"); sys.exit()
+except OSError as e:
+    print("cannot stat the reference (%s)" % e); sys.exit()
+print("OK " + os.path.join(ref, rpk))
+' "$_sb_ref" "$_sb_pk" 2>&1)
+          case "$_sb_why" in
+            "OK "*)
+              # THE COPY IS TAKEN HOLDING THE FLEET FLOCK, NON-BLOCKING (the read of #159, @127,526,532): every sanctioned build,
+              #   the reference's included, holds that flock, so a clone can never overlap one; a held flock, or a build's marker
+              #   directory (an old-form wrapper holds only that), is "not taken" and the refusal below stands. fd 8, in a
+              #   subshell: released at its end, before the build's own acquisition on fd 9. The lock path takes the LOCK seam's
+              #   refusing form (below): unset is the fleet lock, an EMPTY value never falls back to it.
+              _sb_lk="${SALTBUILD_LOCK-/tmp/salt-fleet-build.lock}"; _sb_fl="$(command -v flock 2>/dev/null || true)"
+              if [ -z "$_sb_lk" ] || [ -z "$_sb_fl" ]; then
+                echo "saltbuild: BIRTH-CLONE not taken: the fleet lock cannot be held for the copy (SALTBUILD_LOCK set but empty, or no flock(1))" >&2
+              else
+                ( "$_sb_fl" -n 8 || exit 3
+                  [ -d "$_sb_lk" ] && exit 4
+                  mkdir -p "$(dirname "$_sb_pk")" && cp -c -R "${_sb_why#OK }" "$_sb_pk" \
+                    && [ -f "$_sb_pk/mathlib/.lake/build/lib/lean/Mathlib.olean" ] || exit 5
+                ) 8>"$_sb_lk.flk"
+                case $? in
+                  0) echo "saltbuild: BIRTH-CLONE: $_sb_pk cloned from the reference ${_sb_why#OK } (copy-on-write; every pin and the toolchain equal; the fleet lock held for the copy)" >&2 ;;
+                  3) echo "saltbuild: BIRTH-CLONE not taken: the fleet lock is held (a build may be writing the reference); run again when it is free" >&2 ;;
+                  4) echo "saltbuild: BIRTH-CLONE not taken: a build's lock marker $_sb_lk is present (a live build, or a killed one's leftover that the next build reaps)" >&2 ;;
+                  5) echo "saltbuild: BIRTH-CLONE not taken: the clone failed (cp -c needs one APFS volume); a partial copy may be left at $_sb_pk" >&2 ;;
+                  *) echo "saltbuild: BIRTH-CLONE not taken: the fleet lock file $_sb_lk.flk could not be opened" >&2 ;;
+                esac
+              fi ;;
+            *) echo "saltbuild: BIRTH-CLONE not taken: ${_sb_why:-the check printed nothing (no python3?)}" >&2 ;;
+          esac
+        fi
+        # <<< BIRTH CLONE
+        if [ ! -f "$_sb_pk/mathlib/.lake/build/lib/lean/Mathlib.olean" ]; then
+          echo "saltbuild EXIT=77 (REFUSED: this tree has no mathlib build: copy .lake from a built worktree (cp -c on APFS), or pass --cold to build it on purpose)" >&2
+          exit 77
+        fi
       fi ;;
     NONE) : ;;
     *) echo "saltbuild: NOTE: lake-manifest.json could not be read here (or no python3), so the no-mathlib-build check did NOT run; proceeding" >&2 ;;
