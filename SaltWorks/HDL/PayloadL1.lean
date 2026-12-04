@@ -71,7 +71,7 @@ conclusion is FALSE at the kernel. *A device that cannot fail proves nothing.*
   and `decided' = true`, `swap' = s`: the staying power;
 * `ceC_body_mux` / `ceC_body_mux_raw` (`:162` / `:145`) — the payload lift;
 * `ceC_step_reset` (`:124`) — the reset cycle erases the state (⇒ ∀ initial state);
-* `ceC_header_routes` (`:190`) — the six header cycles, so `hdec` is DISCHARGED
+* `ceC_header_routes` (`:195`) — the six header cycles, so `hdec` is DISCHARGED
   rather than assumed (non-vacuity);
 * `ceC_frame_two_idle_stable` (`CompareExchangeC.lean:236`) — case (a)'s landed
   form. ⚠️ `ceC_rejects_idle_sorts_low` (`:253`) is a MUTATION CONTROL about

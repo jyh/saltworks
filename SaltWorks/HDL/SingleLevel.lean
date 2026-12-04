@@ -14,10 +14,10 @@ import SaltWorks.HDL.Bitwise
 > and this corpus had none"*, and that `bitNot32_sem` is *"the FIRST unconditional semantics for
 > any bitwise organ in this corpus."*
 
-⛔ **FALSE.** `SaltWorks/Stack/Program.lean` already carries `sem_bitXor32` (`:2737`),
-`sem_bitAnd32` (`:3572`), `sem_bitOr32` (`:3584`), `sem_bitNot32` (`:3596`), `sem_adder32`
-(`:3188`, *"on all 2^64 operand pairs"*), `sem_sltCirc`, `sem_pcAdd` — **and `sem_bwCirc`
-(`:3544`), which is exactly the parametric generator lemma this file deferred as
+⛔ **FALSE.** `SaltWorks/Stack/Program.lean` already carries `sem_bitXor32` (`:3621`),
+`sem_bitAnd32` (`:4491`), `sem_bitOr32` (`:4503`), `sem_bitNot32` (`:4515`), `sem_adder32`
+(`:4100`, *"on all 2^64 operand pairs"*), `sem_sltCirc`, `sem_pcAdd` — **and `sem_bwCirc`
+(`:4463`), which is exactly the parametric generator lemma this file deferred as
 elaboration-blocked.**
 📌 **How I missed it: I searched for MY naming convention (`bitNot32_sem`) in MY slot
 (`SaltWorks/HDL/`). The corpus's convention is `sem_<organ>` and the theorems are in math's
