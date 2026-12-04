@@ -319,7 +319,7 @@ def mixNextW (e : SaltWorks.HDL.Env) : Word :=
 
 /-- **THE CORE'S OUTPUT BITS — stalled bits on a stall cycle, ideal bits otherwise.**
 *Both halves come out of Program.lean's own apparatus: `decQ_cycOfBits_stalled`
-(:2389) and `cycleRealisesStepProj_of_bits` (:2282).* -/
+(:2428) and `cycleRealisesStepProj_of_bits` (:2321).* -/
 def mixBits (e : SaltWorks.HDL.Env) : List Bool :=
   if mixStalls e then stalledBits e else idealBits e
 

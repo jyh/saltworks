@@ -332,7 +332,7 @@ It has no cycle index to carry past: `StageOK st tr L k` (`SeamJoinA.lean:185`)
 is indexed by the **COMPARATOR** index, and `stageOK_all` (`:361`) inducts over
 `k ≤ 24` — the 24 comparators of `batcher8`. Its frame clause is
 `bnCFrameAt st tr k w = cFrame true d p` with `p.length = L` — a WHOLE frame,
-payload included, for arbitrary `L`. `frames_succ_perm` (`:267`) transports whole
+payload included, for arbitrary `L`. `frames_succ_perm` (`:299`) transports whole
 frames. Nothing in that induction is header-window-limited.
 -/
 
@@ -458,7 +458,7 @@ conclusion names.** The one-comparator version is landed —
   (∀ w, bnCFrameAt st tr (k+1) w = bnCFrameAt st tr k (σ w))
 ```
 
-— but its `σ` is **existential and discarded**: `stageOK_succ` (`:313`) consumes
+— but its `σ` is **existential and discarded**: `stageOK_succ` (`:345`) consumes
 it only to transport the invariant, and nothing composes the 24 per-comparator
 `σ`s into one. That composition, plus the (easy, `cKeyLE_full_load`-shaped)
 agreement of the frame-level `σ` with the key-level `runNet batcher8`, is the
