@@ -44,8 +44,8 @@ olean(){ mkdir -p "$1/$2/mathlib/.lake/build/lib/lean"; : > "$1/$2/mathlib/.lake
 n=0
 run(){ # run <repo-dir> [saltbuild args…] -> OUT (stdout+stderr), RC, and lake.pid/lake.args reset first
   local d="$1"; shift; n=$((n+1)); rm -f -- "${TD:?}/lake.pid" "${TD:?}/lake.args"
-  LK="$TD/lock-$n"; LOG="$TD/lock-$n.log"
-  OUT=$(cd "$d" && HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SEAT=mathlibtest bash "${SBX:-$SB}" "$@" 2>&1); RC=$?
+  LK="${LKX:-$TD/lock-$n}"; LOG="$TD/lock-$n.log"
+  OUT=$(cd "$d" && HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT="${MAXW:-5400}" SEAT=mathlibtest bash "${SBX:-$SB}" "$@" 2>&1); RC=$?
 }
 started(){ [ -s "$TD/lake.pid" ]; }
 
@@ -148,5 +148,24 @@ rm -f -- "${H:?}/.config/saltbuild/reference"
 pinned "$TD/b8" m1 a1; run "$TD/b8" Salt.Foo
 if [ "$RC" = 77 ] && ! started && printf '%s' "$OUT" | command grep -q 'this tree has no mathlib build'; then ok "B8 CONTROL: no reference configured ⇒ R1's refusal, unchanged"
 else no "B8 control" "rc=$RC started=$(started && echo yes || echo no)"; fi
+# B9/B10 — kent's read of #159 (@127,526,532): the clone ran BEFORE the lock, so a reference mid-build (the declared limit) was
+#   open exactly while another seat builds in it. The copy is now taken HOLDING the fleet flock, non-blocking: a held lock or a
+#   live marker is "not taken" and R1's refusal stands. LKX names the lock the run uses; MAXW bounds a wrapper that would wait.
+# B9 — the fleet flock HELD by another process (a build in the reference) ⇒ not taken: rc 77, nothing created, lake never started
+LKX="$TD/held9"; "$FLOCK" "$LKX.flk" sleep 60 & hpid=$!
+i=0; while "$FLOCK" -n "$LKX.flk" true 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+if "$FLOCK" -n "$LKX.flk" true 2>/dev/null; then no "B9 fixture" "the holder never took the flock: arm VOID"
+else
+  pinned "$TD/b9" m1 a1; MAXW=2 brun "$REF" "$TD/b9" Salt.Foo
+  if [ "$RC" = 77 ] && ! started && [ ! -e "$TD/b9/.lake" ] && printf '%s' "$OUT" | command grep -q 'not taken: the fleet lock is held'; then ok "B9 the fleet lock HELD ⇒ not taken, rc 77, nothing created, lake never started"
+  else no "B9 lock held" "rc=$RC started=$(started && echo yes || echo no) lake=$([ -e "$TD/b9/.lake" ] && echo made || echo none) :: $(printf '%s' "$OUT" | tail -2 | tr '\n' '|')"; fi
+fi
+kill "$hpid" 2>/dev/null; wait "$hpid" 2>/dev/null; unset LKX
+# B10 — the flock free but a build's MARKER present (an old-form wrapper holds only the marker) ⇒ not taken, as B9
+LKX="$TD/held10"; mkdir -p "$LKX"; echo $$ > "$LKX/pid"
+pinned "$TD/b10" m1 a1; MAXW=2 brun "$REF" "$TD/b10" Salt.Foo
+if [ "$RC" = 77 ] && ! started && [ ! -e "$TD/b10/.lake" ] && printf '%s' "$OUT" | command grep -q 'not taken: a build.s lock marker'; then ok "B10 a build's MARKER present ⇒ not taken, rc 77, nothing created"
+else no "B10 marker" "rc=$RC started=$(started && echo yes || echo no) lake=$([ -e "$TD/b10/.lake" ] && echo made || echo none) :: $(printf '%s' "$OUT" | tail -2 | tr '\n' '|')"; fi
+unset LKX
 echo "saltbuild-mathlib-test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
