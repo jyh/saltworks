@@ -93,7 +93,8 @@ for M in 0 1; do
     #     the same sweep with the retire-edge term removed:      4 corrupt        of 121
     # So R2 is VOID — but only because (B) needed a SECOND term. The (B) that existed when R1
     # was written still left 4 of 121 corrupt: `fetch_owed` is SET BY the memory retire and so
-    # is not yet high AT that edge. The complete repair is `a28eeb95`.
+    # is not yet high AT that edge. The complete repair is `a28eeb95`
+    # (added 2026-12-09: published as `a7b7381`, the same patch).
     #
     # ⛔ AND THAT IS WHY THE WITNESS COMES BACK AS A GATE RATHER THAN STAYING AN OBSERVATION:
     # "the bench did not take L7 red" was TRUE of the INCOMPLETE (B) too, for a different
