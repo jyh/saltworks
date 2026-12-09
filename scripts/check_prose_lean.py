@@ -1184,7 +1184,8 @@ def limits(stats, ledgers):
         "(CI on a pull_request); a direct push to the default branch is NOT diffed, and branch protection is what closes that",
         f"  also a claim in a headline carrier: {EXTRA_DECLARED}; a RESULTS.md is a headline carrier from epoch 2; a bare 'machine-checked' in a working doc outside a headline carrier is NOT a claim, by design",
         "  A PR THAT TOUCHES check_prose_lean.py RUNS ITS OWN CHECKER IN CI, so the ratchet cannot bind a change to the checker itself: "
-        "such a PR is reviewed by its diff, and the five repos' copies stay ONE blob",
+        "such a PR is reviewed by its diff. The copies are NOT one blob: at the forge on 2026-12-09, six repos (salt, saltworks, "
+        "saltbench, x86lean, jas, jas-spec) carried this file in four different blobs, so a change to one copy reaches no other",
         "  A BASELINE ROW LICENSES EVERY COPY of its sentence in that file (it keys on path + hash): a baselined sentence copied elsewhere in "
         "its own file stays green, with or without a migration; and TeX that never renders (\\iffalse, a comment environment) counts as prose, "
         "because only % comments are stripped. Both are older than the migration arm and are declared here, not fixed here",
@@ -1671,8 +1672,9 @@ def _self_test(scratch):
     if got != ["BASELINE-GROWN"]:
         fails.append(f"A5b a duplicate row (one license spent twice) must be refused: {got}")
     arms += 1
-    if not any("TOUCHES check_prose_lean.py" in x for x in limits({"carriers": 0, "claims": 0, "read": 0, "baselined": 0, "ledger_files": 0, "ledger_claims": 0, "docstring_claims": 0}, [])):
-        fails.append("A4 the limits line must say a PR touching the checker is reviewed by its diff")
+    if not any("TOUCHES check_prose_lean.py" in x and "reviewed by its diff" in x and "NOT one blob" in x and "reaches no other" in x
+               for x in limits({"carriers": 0, "claims": 0, "read": 0, "baselined": 0, "ledger_files": 0, "ledger_claims": 0, "docstring_claims": 0}, [])):
+        fails.append("A4 the limits line must say a PR touching the checker is reviewed by its diff and that its copies are not one blob")
     # systems' A6 and A7 (blob 820e3b8ee95a FAIL): a bare copy of a migrated piece must not ride in on the migration
     bare = cb
     a6 = texf(ca + " \\src{docs/X.md 1b} " + cb + "\n\n" + bare)
