@@ -1672,8 +1672,9 @@ def _self_test(scratch):
     if got != ["BASELINE-GROWN"]:
         fails.append(f"A5b a duplicate row (one license spent twice) must be refused: {got}")
     arms += 1
-    if not any("TOUCHES check_prose_lean.py" in x for x in limits({"carriers": 0, "claims": 0, "read": 0, "baselined": 0, "ledger_files": 0, "ledger_claims": 0, "docstring_claims": 0}, [])):
-        fails.append("A4 the limits line must say a PR touching the checker is reviewed by its diff")
+    if not any("TOUCHES check_prose_lean.py" in x and "reviewed by its diff" in x and "NOT one blob" in x and "reaches no other" in x
+               for x in limits({"carriers": 0, "claims": 0, "read": 0, "baselined": 0, "ledger_files": 0, "ledger_claims": 0, "docstring_claims": 0}, [])):
+        fails.append("A4 the limits line must say a PR touching the checker is reviewed by its diff and that its copies are not one blob")
     # systems' A6 and A7 (blob 820e3b8ee95a FAIL): a bare copy of a migrated piece must not ride in on the migration
     bare = cb
     a6 = texf(ca + " \\src{docs/X.md 1b} " + cb + "\n\n" + bare)
