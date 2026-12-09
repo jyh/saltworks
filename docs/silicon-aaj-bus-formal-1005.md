@@ -72,7 +72,7 @@ Re-run from the committed bench (`CFG=checks-deep.cfg TAG=deep`): every insn che
 consistency windows 8 → 48, liveness 8 → 56. **Same verdict: FAIL insn_lw · insn_sra · insn_srai; PASS the other 34.**
 Non-vacuity: **34/34 REACHED** (`vac.sh`). Doubling the history changed nothing.
 
-**Every figure in this file was reproduced from the committed bench (saltworks `cd180b4f`)** after the bench was
+**Every figure in this file was reproduced from the committed bench (saltworks `cd180b4f`; added 2026-12-09: published as `dd8954f`, the same patch)** after the bench was
 final: fab 3 FAIL / 34 PASS (taps 2,251/2,251 proven) · ctl_all 37/37 PASS (taps 2,283/2,283) · vac 34/34 and
 37/37 REACHED · LW shape: bmc PASS, prove PASS (k-induction), cover REACHED, mutant FAIL on the fab; on ctl_all,
 bmc and prove FAIL on `shape`.
