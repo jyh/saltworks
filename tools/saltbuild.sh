@@ -620,7 +620,7 @@ release() {
   return 0
 }
 # ⛔ Same rule as the queue trap above: release, then EXIT -- never resume into the build.
-trap release EXIT
+trap 'release; tap_clean' EXIT
 # ══ THE ORPHAN GUARD — kent #311 r2 (K2), routed 2026-10-02; DRAFT for kent's read and the helm's signature ═════════════
 # ⛔⛔ A CALLER THAT TIMES SALTBUILD OUT KILLS ONLY THIS SHELL. lake was a FOREGROUND child holding an inherited fd 9 — the
 #   fleet flock — so the lock stayed held for as long as lake ran, and a proof that never terminates wedged every seat's
@@ -644,15 +644,137 @@ lake_group_kill(){
   [ -n "$_watch_pid" ] && kill -KILL "$_watch_pid" 2>/dev/null
   return 0
 }
+# >>> DIAGNOSTIC COUNTS (desk AKE, 2026-12-16; tools/saltbuild-counts-test.sh)
+# ⛔ A NEEDLE FOR ONE ORDER READS 0 ON THE OTHER, AND 0 READS AS CLEAN. `lake build` prints `error: F:L:C:` / `warning: F:L:C:`;
+#   `lake env lean` prints `F:L:C: error(tag):` / `F:L:C: warning:`. Every seat typed its own needle, and a one-order one passed
+#   four linted files. This run's own output is counted as it passes, and one line is printed directly above EXIT:
+#     saltbuild COUNTS err=N (lake A + lean B; plain P) warn=M (lake C + lean D; plain Q)
+#   A and C: the tag leads the line. B and D: the position leads it. P and Q: the lines that contain the word at all, which is
+#   what `grep -c error` reads, so err=0 beside a plain 3 says LOOK. The line carries neither word, so it moves no such grep.
+#   In the audit arm the line sums the import build's diagnostics and the audited file's.
+# IT GOES TO STDERR (to the one file, when stdout and stderr are one): callers read this wrapper's STDOUT as data (the HDL
+#   emitters' RTL, x86lean's lean_route), and stdout is byte for byte what it was.
+# HOW: lake writes into a FIFO; a small python3 counter passes every byte on, unchanged and in order, and counts whole lines.
+#   One FIFO when stdout and stderr are one file, so their order holds; two otherwise.
+# ⛔ NOT `tee`: a reader that waits for END-OF-FILE waits for every process holding the output, so a stray child of lake would
+#   hold this shell, AND THE FLEET LOCK, for as long as it lived. The counter is TOLD that lake has exited (fd 7 closes, as it
+#   also does when this shell dies), passes on what is already in the pipe, and ends. A reader slower than lake still gets
+#   every byte before EXIT.
+# ⛔ THE COUNTER MUST NOT BREAK ITS SUBJECT: lake starts only after the counter says it is ready; with no python3, no FIFO or no
+#   answer in 10 s, lake runs exactly as it did before and the line says `not taken (why)`, never 0. The exit code is lake's.
+# LIMITS, declared: nothing is counted when stdout is a terminal (a tap would change what lake prints); a message that QUOTES a
+#   diagnostic is counted as one; a line is read up to its first MiB; if the counter itself is killed mid-run, lake's next
+#   write fails; what a stray child writes after lake has exited is lost; a SIGKILL leaves one small directory in TMPDIR.
+SB_TAP='import os, re, select, sys
+d, pairs = sys.argv[1], [a.split(":") for a in sys.argv[2:]]
+AT = rb":[0-9]+:[0-9]+(-[0-9]+:[0-9]+)?:"
+TAG = rb"(\([^)]*\))?:"
+KINDS = (b"error", b"warning")
+LAKE = [re.compile(b"^" + k + TAG + b" .*" + AT) for k in KINDS]
+LEAN = [re.compile(AT + b" " + k + TAG) for k in KINDS]
+COLOUR = re.compile(rb"\x1b\[[0-9;]*m")
+n = [0] * 6
+def line(s):
+    s = COLOUR.sub(b"", s)
+    for i in (0, 1): n[3 * i + 2] += KINDS[i] in s
+    for i in (0, 1):
+        if LAKE[i].search(s): n[3 * i] += 1; return
+    hits = sorted((m.start(), i) for i, m in ((i, LEAN[i].search(s)) for i in (0, 1)) if m)
+    if hits: n[3 * hits[0][1] + 1] += 1
+def put(fd, b):
+    b = memoryview(b)
+    while b:
+        try: b = b[os.write(fd, b):]
+        except BlockingIOError: select.select([], [fd], [])
+def main():
+    ctl, out, rest = os.open(d + "/c", os.O_RDONLY), {}, {}
+    for name, fd in pairs:
+        f = os.open(d + "/" + name, os.O_RDWR); out[f] = int(fd); rest[f] = b""
+    nl, cut, done, left = {}, 0, False, 1 << 20
+    open(d + "/ready", "w").close()
+    while left > 0:
+        r = select.select(list(out) + ([] if done else [ctl]), [], [], 0 if done else None)[0]
+        if done and not r: break
+        if ctl in r: done = True; r.remove(ctl)
+        for f in r:
+            b = os.read(f, 65536)
+            if done: left -= len(b)
+            parts = (rest[f] + b).split(b"\n"); rest[f] = parts.pop()[:1 << 20]
+            for s in parts: line(s)
+            nl[out[f]] = b[-1:] != b"\n"
+            try: put(out[f], b)
+            except OSError: os.close(f); del out[f]; cut = 1
+    for s in rest.values():
+        if s: line(s)
+    with open(d + "/n", "w") as h: h.write(" ".join(str(int(x)) for x in n + [cut, nl.get(1, 0)]) + "\n")
+try: main()
+except BaseException: os._exit(3)
+'
+_tap_dir=""; _tap_pid=""; _tap_how=""; _tap_one=0; _tap_open=0; SB_TAPNO=""; _tap_n=(0 0 0 0 0 0)
+tap_clean(){ if [ -n "$_tap_dir" ]; then rm -rf -- "${_tap_dir:?}" 2>/dev/null; _tap_dir=""; fi; return 0; }
+tap_start(){ # -> _tap_how: one | two | out (stderr is a terminal) | "" (lake runs untapped, SB_TAPNO says why)
+  local i=0 pairs="o:1"
+  _tap_how=""
+  if [ -t 1 ]; then SB_TAPNO="stdout is a terminal"; return 0; fi
+  if ! command -v python3 >/dev/null 2>&1; then SB_TAPNO="no python3"; return 0; fi
+  _tap_dir=$(mktemp -d "${TMPDIR:-/tmp}/sb-tap.XXXXXX" 2>/dev/null)
+  if [ -z "$_tap_dir" ] || ! mkfifo "$_tap_dir/o" "$_tap_dir/e" "$_tap_dir/c" 2>/dev/null || ! { exec 7<>"$_tap_dir/c"; } 2>/dev/null; then
+    SB_TAPNO="no FIFO could be made under TMPDIR"; tap_clean; return 0
+  fi
+  if [ /dev/fd/1 -ef /dev/fd/2 ]; then _tap_how=one; _tap_one=1
+  elif [ -t 2 ]; then _tap_how=out
+  else _tap_how=two; pairs="o:1 e:2"; fi
+  # its own process group, as lake and the watchdog have; INT and TERM ignored, so it can pass lake's last bytes on.
+  set -m
+  # shellcheck disable=SC2086  # one word per pair, split on purpose
+  ( trap '' INT TERM; exec 9>&- 7>&- </dev/null; exec python3 -I -c "$SB_TAP" "$_tap_dir" $pairs ) &
+  _tap_pid=$!
+  set +m
+  while [ ! -e "$_tap_dir/ready" ] && [ "$i" -lt 400 ] && kill -0 "$_tap_pid" 2>/dev/null; do sleep 0.025; i=$((i+1)); done
+  if [ ! -e "$_tap_dir/ready" ]; then
+    kill -KILL "$_tap_pid" 2>/dev/null; wait "$_tap_pid" 2>/dev/null
+    exec 7>&-; _tap_pid=""; _tap_how=""; SB_TAPNO="the counter did not start"; tap_clean
+  fi
+  return 0
+}
+tap_stop(){ # lake has exited: tell the counter, wait for its last byte, add its numbers
+  local rc a i
+  [ -n "$_tap_how" ] || return 0
+  exec 7>&-
+  wait "$_tap_pid" 2>/dev/null; rc=$?
+  _tap_pid=""; _tap_how=""
+  if [ "$rc" = 0 ] && read -r -a a < "$_tap_dir/n" && [ "${#a[@]}" = 8 ]; then
+    for i in 0 1 2 3 4 5; do _tap_n[$i]=$(( ${_tap_n[$i]} + ${a[$i]} )); done
+    [ "${a[6]}" = 0 ] || SB_TAPNO="a reader of this output went away"
+    _tap_open=${a[7]}
+  else SB_TAPNO="the counter ended early, rc $rc"; fi
+  tap_clean
+}
+tap_line(){ # the COUNTS line
+  local _sb_cl
+  if [ -n "$SB_TAPNO" ]; then _sb_cl="saltbuild COUNTS not taken ($SB_TAPNO)"
+  else _sb_cl="saltbuild COUNTS err=$(( _tap_n[0] + _tap_n[1] )) (lake ${_tap_n[0]} + lean ${_tap_n[1]}; plain ${_tap_n[2]}) warn=$(( _tap_n[3] + _tap_n[4] )) (lake ${_tap_n[3]} + lean ${_tap_n[4]}; plain ${_tap_n[5]})"; fi
+  # One file: through fd 1, after a newline if lake's last line had none. Otherwise stderr, and stdout is not touched.
+  # ⛔ IN A SUBSHELL: before this line the wrapper wrote nothing to stderr after lake, so a stderr whose reader had gone could not
+  #   touch EXIT. A write there now takes SIGPIPE, and that must end only this subshell (evidence's read of 3701221, arm C17).
+  if [ "$_tap_one" = 1 ]; then ( [ "$_tap_open" = 0 ] || echo; echo "$_sb_cl" ); else ( echo "$_sb_cl" >&2 ); fi
+}
+# <<< DIAGNOSTIC COUNTS
 run_lake(){ # run_lake <argv…> -> lake's own exit code
   local sb_pid=$$
+  tap_start
   set -m
-  "$@" 9>&- &
+  case "$_tap_how" in
+    one) "$@" 9>&- 7>&- >"$_tap_dir/o" 2>&1 & ;;
+    two) "$@" 9>&- 7>&- >"$_tap_dir/o" 2>"$_tap_dir/e" & ;;
+    out) "$@" 9>&- 7>&- >"$_tap_dir/o" & ;;
+    *)   "$@" 9>&- & ;;
+  esac
   _lake_pid=$!
   # ⛔ `set +m` comes AFTER the watchdog, not here (kent's read of 4d19cb7, driven): with it here the watchdog shared the
   #   wrapper's group while lake had its own, so a caller's killpg on the wrapper (bench's target.py escalates to it) took
   #   the watchdog and spared lake, leaving a build running with no lock and no watchdog. Both get their own groups now.
-  ( exec 9>&- >/dev/null 2>&1 </dev/null
+  ( exec 9>&- 7>&- >/dev/null 2>&1 </dev/null
     trap '' INT TERM
     while kill -0 "$sb_pid" 2>/dev/null; do sleep 1; done
     kill -TERM -- "-$_lake_pid" 2>/dev/null; sleep 2; kill -KILL -- "-$_lake_pid" 2>/dev/null ) &
@@ -661,6 +783,7 @@ run_lake(){ # run_lake <argv…> -> lake's own exit code
   wait "$_lake_pid"; local rc=$?
   kill -KILL "$_watch_pid" 2>/dev/null; wait "$_watch_pid" 2>/dev/null   # KILL: the watchdog ignores INT/TERM by design
   _lake_pid=""; _watch_pid=""
+  tap_stop
   return "$rc"
 }
 trap '_sb_signalled=1; lake_group_kill; release; exit 130' INT
@@ -738,5 +861,6 @@ EXIT=$?
     "${START:-n/a}" "${PRE_HEAD:-n/a}" "${PRE_DIRTY:-?}" \
     "${POST_DIRTY:-?}" "$([ "$MODE" = audit ] && echo " | prebuild=$SB_PREBUILD")" >> "$AUDITLOG"
 } 2>/dev/null || true
+tap_line
 echo "saltbuild EXIT=$EXIT"
 exit $EXIT
