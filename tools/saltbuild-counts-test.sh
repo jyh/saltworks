@@ -351,7 +351,8 @@ PY
   mutant "one file, COUNTS through fd 2"   "C5 one file opened twice"         '_tap_how=one; _tap_one=1' '_tap_how=one'
   mutant "the counter takes a TERM"        "C15 a TERM"                       '( trap '"''"' INT TERM; exec 9>&- 7>&- </dev/null' '( exec 9>&- 7>&- </dev/null'
   mutant "the directory is left behind"    "C16 a TERM"                       "trap 'release; tap_clean' EXIT" 'trap release EXIT'
-  mutant "COUNTS on stdout"                "C5 two streams: stdout"           'else echo "$_sb_cl" >&2; fi' 'else echo "$_sb_cl"; fi'
+  mutant "COUNTS on stdout"                "C5 two streams: stdout"           'else ( echo "$_sb_cl" >&2 ); fi' 'else ( echo "$_sb_cl" ); fi'
+  mutant "COUNTS not in a subshell"        "C17"                              'else ( echo "$_sb_cl" >&2 ); fi' 'else echo "$_sb_cl" >&2; fi'
 else
   arms
 fi

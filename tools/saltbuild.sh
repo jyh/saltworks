@@ -651,6 +651,7 @@ lake_group_kill(){
 #     saltbuild COUNTS err=N (lake A + lean B; plain P) warn=M (lake C + lean D; plain Q)
 #   A and C: the tag leads the line. B and D: the position leads it. P and Q: the lines that contain the word at all, which is
 #   what `grep -c error` reads, so err=0 beside a plain 3 says LOOK. The line carries neither word, so it moves no such grep.
+#   In the audit arm the line sums the import build's diagnostics and the audited file's.
 # IT GOES TO STDERR (to the one file, when stdout and stderr are one): callers read this wrapper's STDOUT as data (the HDL
 #   emitters' RTL, x86lean's lean_route), and stdout is byte for byte what it was.
 # HOW: lake writes into a FIFO; a small python3 counter passes every byte on, unchanged and in order, and counts whole lines.
@@ -754,7 +755,9 @@ tap_line(){ # the COUNTS line
   if [ -n "$SB_TAPNO" ]; then _sb_cl="saltbuild COUNTS not taken ($SB_TAPNO)"
   else _sb_cl="saltbuild COUNTS err=$(( _tap_n[0] + _tap_n[1] )) (lake ${_tap_n[0]} + lean ${_tap_n[1]}; plain ${_tap_n[2]}) warn=$(( _tap_n[3] + _tap_n[4] )) (lake ${_tap_n[3]} + lean ${_tap_n[4]}; plain ${_tap_n[5]})"; fi
   # One file: through fd 1, after a newline if lake's last line had none. Otherwise stderr, and stdout is not touched.
-  if [ "$_tap_one" = 1 ]; then [ "$_tap_open" = 0 ] || echo; echo "$_sb_cl"; else echo "$_sb_cl" >&2; fi
+  # ⛔ IN A SUBSHELL: before this line the wrapper wrote nothing to stderr after lake, so a stderr whose reader had gone could not
+  #   touch EXIT. A write there now takes SIGPIPE, and that must end only this subshell (evidence's read of 3701221, arm C17).
+  if [ "$_tap_one" = 1 ]; then ( [ "$_tap_open" = 0 ] || echo; echo "$_sb_cl" ); else ( echo "$_sb_cl" >&2 ); fi
 }
 # <<< DIAGNOSTIC COUNTS
 run_lake(){ # run_lake <argv…> -> lake's own exit code
