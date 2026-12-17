@@ -28,6 +28,8 @@
 #   C14 the reader goes away (`| head -1`): the wrapper ends, the lock is free, and the cut count is not given as a count
 #   C15 lake and the counter run with the lock's fd CLOSED (control: the wrapper holds it open)
 #   C16 the wrapper is SIGKILLed: lake and the counter are gone within 5 s, and the lock is free; a TERM also leaves no directory
+#   C17 stderr is a pipe whose reader has gone (evidence's LOW 1 on 3701221): the COUNTS line there must not take the wrapper with
+#       it; EXIT is still stdout's last line and the exit code is lake's (before #164 the wrapper wrote nothing to stderr after lake)
 #   CM  MUTANTS on a copy, each of which must turn an arm red; a mutation that matches nothing is ROTTED and fails
 set -u
 SB="${1:-$(cd "$(dirname "$0")" && pwd)/saltbuild.sh}"
@@ -300,7 +302,18 @@ a=$(ls "$TD/t16" | wc -l | tr -d ' '); kill -TERM "$w"; wait "$w"; b=$?; k=0; lp
 is "C16 a TERM: rc 143, lake gone, and the counter's directory (control: 1 while it ran) is removed" "1 143 gone 0" "$a $b $(alive "$lp" && echo ALIVE || echo gone) $(ls "$TD/t16" | wc -l | tr -d ' ')"
 }
 
-arms(){ local a; for a in ${ONLY:-C1 C2 C3 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16}; do "arm_$a"; done; }
+# ── C17: a closed stderr (evidence's read of 3701221, LOW 1, driven by its brokenerr.py) ──
+arm_C17(){
+fresh; STUB='echo out-line; exit 0'
+( cd "$R" && BASH_ENV= HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec python3 -I -c '
+import os, subprocess, sys
+r, w = os.pipe(); os.close(r)
+try: print(subprocess.run(["bash", sys.argv[1]], stdin=subprocess.DEVNULL, stdout=open(sys.argv[2], "wb"), stderr=w, timeout=60).returncode)
+except subprocess.TimeoutExpired: print("timeout")' "${SBX:-$SB}" "$TD/c17.out" ) > "$TD/c17.rc" 2>/dev/null
+is "C17 stderr's reader gone: the wrapper ends with lake's rc 0, and stdout's last line is EXIT" "0 saltbuild EXIT=0" "$(cat "$TD/c17.rc") $(tail -1 "$TD/c17.out")"
+}
+
+arms(){ local a; for a in ${ONLY:-C1 C2 C3 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17}; do "arm_$a"; done; }
 
 if [ -z "${SBX:-}" ] && [ "${2:-}" != "--no-mutants" ]; then
   echo "saltbuild-counts-test: arms against $SB"
