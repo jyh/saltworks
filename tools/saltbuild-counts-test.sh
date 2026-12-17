@@ -29,7 +29,8 @@
 #   C15 lake and the counter run with the lock's fd CLOSED (control: the wrapper holds it open)
 #   C16 the wrapper is SIGKILLed: lake and the counter are gone within 5 s, and the lock is free; a TERM also leaves no directory
 #   C17 stderr is a pipe whose reader has gone (evidence's LOW 1 on 3701221): the COUNTS line there must not take the wrapper with
-#       it; EXIT is still stdout's last line and the exit code is lake's (before #164 the wrapper wrote nothing to stderr after lake)
+#       it; EXIT is still stdout's last line and the exit code is lake's (before #164 the wrapper wrote nothing to stderr after lake).
+#       Lake exits 3, not 0, so the arm pins that the rc is lake's (evidence's NOTE 1 on 704f7a3): an rc of 0 can come from anywhere
 #   CM  MUTANTS on a copy, each of which must turn an arm red; a mutation that matches nothing is ROTTED and fails
 set -u
 SB="${1:-$(cd "$(dirname "$0")" && pwd)/saltbuild.sh}"
@@ -304,13 +305,16 @@ is "C16 a TERM: rc 143, lake gone, and the counter's directory (control: 1 while
 
 # ── C17: a closed stderr (evidence's read of 3701221, LOW 1, driven by its brokenerr.py) ──
 arm_C17(){
-fresh; STUB='echo out-line; exit 0'
+# A red reading 141 with no out-line is NOT this fix: under `set -m` the forked child writes "child setpgid ... Operation not permitted" to the
+#   fd 2 it inherited, before its own redirections, and with no reader there dies by SIGPIPE before exec (evidence's LOW 1 on 704f7a3: 7 in 1,766
+#   runs on one macOS box, master and the fix alike; the fork race itself is a lane item against saltbuild.sh, not this arm's).
+fresh; STUB='echo out-line; exit 3'
 ( cd "$R" && BASH_ENV= HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec python3 -I -c '
 import os, subprocess, sys
 r, w = os.pipe(); os.close(r)
 try: print(subprocess.run(["bash", sys.argv[1]], stdin=subprocess.DEVNULL, stdout=open(sys.argv[2], "wb"), stderr=w, timeout=60).returncode)
 except subprocess.TimeoutExpired: print("timeout")' "${SBX:-$SB}" "$TD/c17.out" ) > "$TD/c17.rc" 2>/dev/null
-is "C17 stderr's reader gone: the wrapper ends with lake's rc 0, and stdout's last line is EXIT" "0 saltbuild EXIT=0" "$(cat "$TD/c17.rc") $(tail -1 "$TD/c17.out")"
+is "C17 stderr's reader gone: the wrapper ends with lake's rc 3, and stdout's last line is EXIT" "3 saltbuild EXIT=3" "$(cat "$TD/c17.rc") $(tail -1 "$TD/c17.out")"
 }
 
 arms(){ local a; for a in ${ONLY:-C1 C2 C3 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17}; do "arm_$a"; done; }
@@ -353,6 +357,7 @@ PY
   mutant "the directory is left behind"    "C16 a TERM"                       "trap 'release; tap_clean' EXIT" 'trap release EXIT'
   mutant "COUNTS on stdout"                "C5 two streams: stdout"           'else ( echo "$_sb_cl" >&2 ); fi' 'else ( echo "$_sb_cl" ); fi'
   mutant "COUNTS not in a subshell"        "C17"                              'else ( echo "$_sb_cl" >&2 ); fi' 'else echo "$_sb_cl" >&2; fi'
+  mutant "the rc is not lake's"            "C17"                              '  return "$rc"' '  return 0'
 else
   arms
 fi
