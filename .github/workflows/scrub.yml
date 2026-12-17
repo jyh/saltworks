@@ -564,6 +564,10 @@ jobs:
           cat orphan.out
           if grep -q '^SKIP' orphan.out; then echo "the orphan guard SKIPPED (no flock): a skip is not a pass"; exit 1; fi
           exit $rc
+      # ADDED 2026-12-16 (bench, desk AKE): the wrapper counts its own run's diagnostics in both orders. Its SKIP exits 3.
+      - name: saltbuild diagnostic counts (both orders; transparent; mutants)
+        if: success() || failure()
+        run: bash tools/saltbuild-counts-test.sh
 
   verification-claims:
     name: a public verification claim names its check
