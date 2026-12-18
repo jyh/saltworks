@@ -85,9 +85,9 @@ theorem cycles_sort_scoped {cyc : SaltWorks.HDL.Env → SaltWorks.HDL.Env}
   rw [dataRegs_map_get, key]
   exact batcher8_sortsTo_word v
 
-/-- ⭐⭐⭐⭐ **THE END-TO-END THEOREM FOR THE COMPOSED CORE — IT SORTS.** No predicate
-hypothesis: `THE_POSITIVE_HALF` supplies it. The surviving hypotheses are exactly the ones
-`sorts_of_C4` already had — the entry state and memory-freedom along the trajectory. -/
+/-- **SUPERSEDED: cite `CoreSortsPinned.core_sorts_every_input`.** This statement does not say which `K` it picks, and for
+every stream some `K ≤ 120` makes `FeedsProgram … K` false, so it holds whatever it concludes (`CoreSortsPinned.any_conclusion`).
+Its proof builds the halting count. The predicate comes from `THE_POSITIVE_HALF`; the other hypotheses are `sorts_of_C4`'s. -/
 theorem core_sorts (nextW : SaltWorks.HDL.Env → Word) (pad : SaltWorks.HDL.Env)
     {ins : SaltWorks.HDL.Env} {v : Fin 8 → Word} (hentry : EntryLoaded ins v)
     (hmf : ∀ k, MemFree (seenWord (cycles (cycOfCirc core nextW pad) k ins))) :

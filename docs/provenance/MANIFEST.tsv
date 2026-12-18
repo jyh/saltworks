@@ -29,7 +29,11 @@ born	SaltWorks/Stack/Program.lean	b2bf183b7b04290a88479cca9859238f803ca383
 # ⚖️ 2026-10-25 (O88, saltworks batch 10) — the blob row RE-PINNED again, after one intentional
 #   docstring edit (Program.lean:5865, "is another line" -> "was another line"; code-equal under
 #   lean_mask, lines kept). Previous value: bd7704a772aa363eb9dfb738437fff2e5bbae118.
-blob	SaltWorks/Stack/Program.lean	3b8b1b68053613e3cdcbdd0fa92453a7d2cc71b5
+# ⚖️ 2026-12-18 (O114, the sorting theorems' step count) — the blob row RE-PINNED again, after one intentional
+#   docstring edit (the titles of `cycles_sort`, `sorts_of_C4` and `sorts_of_fieldwise` point at
+#   HDL/CoreSortsPinned.lean, and two sentences on a zero-reading ROM are corrected; code-equal after
+#   comments are stripped, lines kept). Previous value: 3b8b1b68053613e3cdcbdd0fa92453a7d2cc71b5.
+blob	SaltWorks/Stack/Program.lean	c552e40102f7ab8067ab9b1d48714aefedc1fae5
 # ⚖️ 2026-09-11 — s2/README.md's sha256 was REGENERATED, deliberately and not silently.
 #   Its transcript row was amended to say the file is WITHHELD and why (desk row KB,
 #   the saltworks lead's call). This header's standing instruction is "Regenerate after

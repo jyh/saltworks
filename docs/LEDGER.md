@@ -3584,3 +3584,26 @@ retire/`en` bit OUT) and fifth (R9b dates) are recorded in its §1 and §4.
 * **The sitting table's B.2 limit (1)** still reads "R10-3 AS DRAFTED, not as ratified",
   which the adoption falsifies. That table is silicon's; the amendment is routed to its
   owner, not taken here.
+
+---
+
+## 2026-12-18 — The sorting theorems, with their step count pinned (`HDL/CoreSortsPinned.lean`)
+
+**What is proved.** `core_sorts_every_input`: for every eight input words, the composed core `CorePlace.core`, started from the
+entry state that holds them and fed the sort program by `nextRom`, has their signed-sorted permutation in its data registers from some
+cycle `K ≤ 120` on. It has no hypothesis. `core_sorts_pinned` is the form for any word source, and `core_hypotheses_hold_together`
+shows that its hypotheses hold at once, on the whole 120-instruction program, for every input.
+
+**What it replaces, and why.** The entries above for `cycles_sort`, `sorts_of_C4` and `sorts_of_fieldwise`, and the 2026-09-02 entry for
+`cycles_sort_scoped`, `core_sorts` and their clock forms, describe statements of the shape *there is a `K ≤ 120` such that, if the stream
+feeds the program for exactly `K` cycles, the registers are sorted*. The statement picks `K` and does not say which. Feeding for 0 cycles
+needs word 0 to be refused by the decoder, and feeding for 1 cycle needs it to be an instruction, so one of the two conditions is false
+for every stream, and that `K` satisfies the statement whatever it concludes (`any_conclusion`; `sorts_of_C4_free` and `core_sorts_free`
+are the corpus's own statements with no hypothesis used). The proofs are right: each takes the halting count from `exists_halting_count`.
+The statements did not export it. The new ones export the first halt, which is unique (`haltsFirstAt_unique`); the halt alone would not
+do (`halt_alone_is_still_free`).
+
+**Also corrected.** A source read by program counter alone does not feed the program: a refused word still advances the counter, which
+wraps, and the program is shown again. `nextRom` stays quiet once it has shown a refused word.
+
+**Not changed.** The object is `CorePlace.core`, the Lean-composed circuit, not `core32.v`. No theorem relates them.
