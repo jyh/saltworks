@@ -1389,8 +1389,8 @@ the end computes garbage while satisfying every obligation stated before today.
 **The good news, and it is a theorem rather than a hope:** the obligation is
 cheap. `runWords_get_of_undecodable` says an undecodable word touches no
 register at all, so *any* word the decoder rejects is a safe filler — and
-`decode_zero` says the all-zero word is one. ⇒ **a ROM that reads zero outside
-`[0, 480)` discharges it**, and `noisy_tail_overwrites` is the control showing a
+`decode_zero` says the all-zero word is one. ⇒ **a source that shows zero from the halt on
+discharges it** (a ROM read by pc alone does so until the pc wraps; `CoreSortsPinned.nextRom` latches), and `noisy_tail_overwrites` is the control showing a
 tile that instead re-presents a live instruction destroys the answer.
 
 ### What "n cycles" is, on each side
@@ -2029,8 +2029,8 @@ theorem runWords_get_eq_runFor {code : List Instr} {ws : Nat → Word} {s : St}
   rw [runWords_add, runWords_eq_runFor K hfeed.1]
   exact runWords_get_of_undecodable d r (fun k _ => hfeed.2 (K + k) (by omega))
 
-/-- **The all-zero word is undecodable** — so a ROM reading zero off the end of
-the program discharges `FeedsProgram`'s second half. The cheapest possible
+/-- **The all-zero word is undecodable** — so a source showing zero from the halt on
+discharges `FeedsProgram`'s second half. The cheapest possible
 answer to the obligation the section note names. -/
 theorem decode_zero : decode 0 = none := by decide +kernel
 
@@ -2146,7 +2146,7 @@ theorem exists_halting_count (s : St) (hpc : s.pc = 0) :
   rw [hkpc, if_pos (by omega), show (4 * 0 + 20 * 24) / 4 = 120 by omega]
   exact List.getElem?_eq_none (by rw [batcherSort_length])
 
-/-- ⭐⭐ **THE C5 SENTENCE, over C4 as a hypothesis.** *Given one-cycle
+/-- **THE C5 SENTENCE, over C4 as a hypothesis. It does not export `K`: cite `HDL/CoreSortsPinned.lean`.** *Given one-cycle
 equivalence, a netlist reset into the entry state and fed the program for `K`
 cycles and quiet words after, the eight data registers — read off the wires
 through `decQ` at ANY cycle count `N ≥ K` — are a signed-sorted permutation of
@@ -2365,7 +2365,7 @@ theorem outs_length_of_C4Spec {c : SaltWorks.HDL.Circ} (h : SaltWorks.HDL.C4Spec
   have hh := congrArg List.length (h (fun _ => false))
   rwa [SaltWorks.HDL.sem, List.length_map, encD_length] at hh
 
-/-- ⭐⭐⭐ **THE END-TO-END THEOREM — GIVEN C4, THE COMPILED CIRCUIT SORTS.**
+/-- **GIVEN C4, THE COMPILED CIRCUIT SORTS. It does not export `K`: cite `HDL/CoreSortsPinned.lean`.**
 
 *A circuit satisfying C4, wired so its output ports drive the state flops, reset
 into the entry state and fed the program: the eight data registers, read off the
@@ -3185,7 +3185,7 @@ theorem cycleRealisesStep_of_fieldwise {c : SaltWorks.HDL.Circ}
     CycleRealisesStepProj (cycOfCirc c nextW pad) seenWord :=
   cycleRealisesStep_of_C4Spec (c4Spec_of_fieldwise hlen hregs hpc) nextW pad
 
-/-- ⭐⭐⭐ **THE END-TO-END THEOREM, FROM THE FIELDS.** `sorts_of_C4` with its
+/-- **FROM THE FIELDS. It does not export `K`: cite `HDL/CoreSortsPinned.lean`.** `sorts_of_C4` with its
 `C4Spec` premise replaced by the 33 field obligations — so the surviving
 hypotheses are `CoreConforms` (whose own `outs.length` conjunct supplies the
 count), the 33 fields, the reset and the instruction path. *Nothing about the
