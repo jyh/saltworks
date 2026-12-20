@@ -642,6 +642,10 @@ lake_group_kill(){
     kill -TERM -- "-$_lake_pid" 2>/dev/null; sleep 1; kill -KILL -- "-$_lake_pid" 2>/dev/null
   fi
   [ -n "$_watch_pid" ] && kill -KILL "$_watch_pid" 2>/dev/null
+  # A counter that never said ready (a python3 that hangs) ignores TERM like a ready one, and is killed only by tap_start's own 10 s
+  #   give-up; a signal inside that wait ended this shell and left it holding the caller's output (gemini's guest read of #164, LOW 3;
+  #   arm C19). A READY counter is not killed here: it ends when fd 7 closes, after passing on lake's last bytes.
+  [ -n "$_tap_pid" ] && [ ! -e "$_tap_dir/ready" ] && kill -KILL "$_tap_pid" 2>/dev/null
   return 0
 }
 # >>> DIAGNOSTIC COUNTS (desk AKE, 2026-12-16; tools/saltbuild-counts-test.sh)
@@ -710,19 +714,22 @@ def main():
 try: main()
 except BaseException: os._exit(3)
 '
-_tap_dir=""; _tap_pid=""; _tap_how=""; _tap_one=0; _tap_open=0; SB_TAPNO=""; _tap_n=(0 0 0 0 0 0)
+_tap_dir=""; _tap_pid=""; _tap_how=""; _tap_one=0; _tap_open=0; SB_TAPNO=""; _tap_n=(0 0 0 0 0 0); _tap_scope=""
 tap_clean(){ if [ -n "$_tap_dir" ]; then rm -rf -- "${_tap_dir:?}" 2>/dev/null; _tap_dir=""; fi; return 0; }
 tap_start(){ # -> _tap_how: one | two | out (stderr is a terminal) | "" (lake runs untapped, SB_TAPNO says why)
   local i=0 pairs="o:1"
   _tap_how=""
+  # ⛔ BEFORE THE EARLY RETURNS: with `> f 2> f` (one file opened twice) and no counter, the untapped line went to fd 2 at offset 0,
+  #   over lake's first line (gemini's guest read of #164, LOW 1; arm C18).
+  if [ /dev/fd/1 -ef /dev/fd/2 ]; then _tap_one=1; fi
   if [ -t 1 ]; then SB_TAPNO="stdout is a terminal"; return 0; fi
   if ! command -v python3 >/dev/null 2>&1; then SB_TAPNO="no python3"; return 0; fi
   _tap_dir=$(mktemp -d "${TMPDIR:-/tmp}/sb-tap.XXXXXX" 2>/dev/null)
   if [ -z "$_tap_dir" ] || ! mkfifo "$_tap_dir/o" "$_tap_dir/e" "$_tap_dir/c" 2>/dev/null || ! { exec 7<>"$_tap_dir/c"; } 2>/dev/null; then
     SB_TAPNO="no FIFO could be made under TMPDIR"; tap_clean; return 0
   fi
-  if [ /dev/fd/1 -ef /dev/fd/2 ]; then _tap_how=one; _tap_one=1
-  elif [ -t 2 ]; then _tap_how=out
+  if [ /dev/fd/1 -ef /dev/fd/2 ]; then _tap_how=one
+  elif [ -t 2 ]; then _tap_how=out; _tap_scope=" of stdout only (stderr is a terminal)"
   else _tap_how=two; pairs="o:1 e:2"; fi
   # its own process group, as lake and the watchdog have; INT and TERM ignored, so it can pass lake's last bytes on.
   set -m
@@ -753,7 +760,7 @@ tap_stop(){ # lake has exited: tell the counter, wait for its last byte, add its
 tap_line(){ # the COUNTS line
   local _sb_cl
   if [ -n "$SB_TAPNO" ]; then _sb_cl="saltbuild COUNTS not taken ($SB_TAPNO)"
-  else _sb_cl="saltbuild COUNTS err=$(( _tap_n[0] + _tap_n[1] )) (lake ${_tap_n[0]} + lean ${_tap_n[1]}; plain ${_tap_n[2]}) warn=$(( _tap_n[3] + _tap_n[4] )) (lake ${_tap_n[3]} + lean ${_tap_n[4]}; plain ${_tap_n[5]})"; fi
+  else _sb_cl="saltbuild COUNTS err=$(( _tap_n[0] + _tap_n[1] )) (lake ${_tap_n[0]} + lean ${_tap_n[1]}; plain ${_tap_n[2]}) warn=$(( _tap_n[3] + _tap_n[4] )) (lake ${_tap_n[3]} + lean ${_tap_n[4]}; plain ${_tap_n[5]})$_tap_scope"; fi
   # One file: through fd 1, after a newline if lake's last line had none. Otherwise stderr, and stdout is not touched.
   # ⛔ IN A SUBSHELL: before this line the wrapper wrote nothing to stderr after lake, so a stderr whose reader had gone could not
   #   touch EXIT. A write there now takes SIGPIPE, and that must end only this subshell (evidence's read of 3701221, arm C17).
