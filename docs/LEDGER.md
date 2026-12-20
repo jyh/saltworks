@@ -1,6 +1,6 @@
 # saltworks — LEDGER (append-only, flags-style honesty)
 
-> *Erratum, 2026-10-22: this is a dated record and is kept as written. Line 3580 says that `C4SpecD core` is refuted "under every scope". The Lean says less: `not_C4SpecD_core` (`SaltWorks/HDL/C4Refuted.lean`) states `¬ C4SpecD core`, with no scope in it, by a width argument (`core` has `stWidth` outputs and `C4SpecD` requires `stWidthD`). No scoped form of `C4SpecD` is defined in this repository, so no theorem here says anything about the D form under a scope. The width argument suggests that a scoped D form stating the whole-state equation (`∀ ins, scope ins → sem core ins = encDD …`) would also fail for any scope that admits at least one input (a scope that admits none would make it hold vacuously); that is an argument, not a result, and it does not reach a D form of this repository's own scoped notion, `CycleRealisesStepOrStallsOn`, which compares register and pc values only. Found by the O88 post-mortem (council 2026-10-21; form ruled 2026-10-22).*
+> *Erratum, 2026-10-22: this is a dated record and is kept as written. Line 3580 says that `C4SpecD core` is refuted "under every scope". The Lean says less: `not_C4SpecD_core` (`SaltWorks/HDL/C4Refuted.lean`) states `¬ C4SpecD core`, with no scope in it, by a width argument (`core` has `stWidth` outputs and `C4SpecD` requires `stWidthD`). No scoped form of `C4SpecD` is defined in this repository, so no theorem here says anything about the D form under a scope. The width argument suggests that a scoped D form stating the whole-state equation (`∀ ins, scope ins → sem core ins = encDD …`) would also fail for any scope that admits at least one input (a scope that admits none would make it hold vacuously); that is an argument, not a result, and it does not reach a D form of this repository's own scoped notion, `CycleRealisesStepOrStallsOn`, which compares register and pc values only. Found by the O88 post-mortem (council 2026-10-21; form ruled 2026-10-22).* *Erratum, 2026-12-20: lines 1688 and 1811 say that a ROM reading zero outside the program discharges `FeedsProgram`. A ROM read by program counter alone does so only until the counter wraps: a refused word still adds 4 to the counter, so from 480 it is back at 0 after 1,073,741,704 zero words, and the program's first word is live there (`pc_wraps_to_zero`, `romAt_zero_live` in `SaltWorks/HDL/CoreSortsPinned.lean`). `nextRom` there stays quiet once it has shown a refused word.*
 
 Per `docs/SEATS.md`: one entry per landed node, written to be useful to whoever
 has to distrust it later. Record what landed, attempt counts, what was FOUND vs
@@ -3607,3 +3607,21 @@ do (`halt_alone_is_still_free`).
 wraps, and the program is shown again. `nextRom` stays quiet once it has shown a refused word.
 
 **Not changed.** The object is `CorePlace.core`, the Lean-composed circuit, not `core32.v`. No theorem relates them.
+
+---
+
+## 2026-12-20 — Receipts for the other five sorting statements, and the counter's wrap (`HDL/CoreSortsPinned.lean`)
+
+**What is proved.** `cycles_sort_free`, `sorts_of_fieldwise_free`, `cycles_sort_scoped_free`, `cycles_sort_scoped_clocks_free` and
+`core_sorts_clocks_free`: each of the five earlier statements that the entry above gave no receipt for is its own statement, proved by
+`any_conclusion` with no hypothesis used. With `sorts_of_C4_free` and `core_sorts_free` that makes all seven. `refused_words_advance_pc`,
+`pc_wraps_to_zero` and `romAt_zero_live`: a refused word adds 4 to the counter, so 1,073,741,704 zero words take it from 480 back to 0,
+and the program's first word is a live instruction there. That is why `nextRom` latches.
+
+**Where they come from.** Two non-author reads of the entry above. The first proved all eight in a scratch file and left them to be
+lifted. The second found the docstrings below.
+
+**Also corrected, in comments only, with line counts kept.** The docstrings of `cycles_sort_scoped`, `cycles_sort_scoped_clocks` and
+`core_sorts_clocks` now point at `HDL/CoreSortsPinned.lean`, as the other four did. The header of `HDL/CoreSorts.lean` no longer
+presents `core_sorts` as the end-to-end theorem. `nextRom_reads_the_core_pc` no longer says that the source needs no model of the
+instruction set, because its latch asks the decoder. The erratum at the head of this file names lines 1688 and 1811.

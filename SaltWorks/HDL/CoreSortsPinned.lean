@@ -11,7 +11,8 @@
   (`cycles_sort`, `sorts_of_C4`, `sorts_of_fieldwise` in `Stack/Program.lean`; `cycles_sort_scoped`, `core_sorts` and their clock forms
   in `HDL/CoreSorts.lean`). `K` is chosen by the statement and only `K ≤ 120` is said of it. `FeedsProgram … 0` asks that word 0 is
   refused by the decoder and `FeedsProgram … 1` that word 0 is an encoded instruction, so at least one of them is false for every
-  stream, and choosing that `K` satisfies the statement whatever its conclusion says (`any_conclusion`). Their proofs do build the
+  stream, and choosing that `K` satisfies the statement whatever its conclusion says (`any_conclusion`; each of the seven has its
+  receipt below, its own statement proved with no hypothesis used). Their proofs do build the
   halting count; the statements do not export it. They are true, and nothing here says a proof is wrong. Cite this file's forms.
 
   Exporting the halt alone would not do: `runFor` stays halted, so `K = 120` would satisfy it, and there the stream contract fails
@@ -56,6 +57,37 @@ theorem sorts_of_C4_free : type_of% @sorts_of_C4 := by
 theorem core_sorts_free : type_of% @core_sorts := by
   intro nextW pad ins v _ _
   exact any_conclusion _ _ _ (fun K N => K ≤ stepsIn (fun _ => false) (cycOfCirc core nextW pad) ins N)
+    (fun N => SortsTo (List.ofFn v) (dataRegs.map (SaltWorks.HDL.decQ (cycles (cycOfCirc core nextW pad) N ins)).get))
+
+/-! Receipts for the other five earlier statements, in the same form as the two above: each is the earlier statement itself, with
+`any_conclusion` and no hypothesis used. They come from a non-author read of saltworks #167. -/
+
+/-- Receipt: `cycles_sort` (`Stack/Program.lean`). -/
+theorem cycles_sort_free : type_of% @cycles_sort := by
+  intro cyc wordAt _ ins v _ _
+  exact any_conclusion _ _ _ (fun K N => K ≤ N) (fun N => SortsTo (List.ofFn v) (dataRegs.map (SaltWorks.HDL.decQ (cycles cyc N ins)).get))
+
+/-- Receipt: `sorts_of_fieldwise` (`Stack/Program.lean`). -/
+theorem sorts_of_fieldwise_free : type_of% @sorts_of_fieldwise := by
+  intro c _ _ _ nextW pad ins v _ _
+  exact any_conclusion _ _ _ (fun K N => K ≤ N)
+    (fun N => SortsTo (List.ofFn v) (dataRegs.map (SaltWorks.HDL.decQ (cycles (cycOfCirc c nextW pad) N ins)).get))
+
+/-- Receipt: `cycles_sort_scoped` (`HDL/CoreSorts.lean`). -/
+theorem cycles_sort_scoped_free : type_of% @cycles_sort_scoped := by
+  intro cyc wordAt _ ins v _ _
+  exact any_conclusion _ _ _ (fun K N => K ≤ stepsIn (fun _ => false) cyc ins N)
+    (fun N => SortsTo (List.ofFn v) (dataRegs.map (SaltWorks.HDL.decQ (cycles cyc N ins)).get))
+
+/-- Receipt: `cycles_sort_scoped_clocks` (`HDL/CoreSorts.lean`). -/
+theorem cycles_sort_scoped_clocks_free : type_of% @cycles_sort_scoped_clocks := by
+  intro cyc wordAt _ ins v _ _
+  exact any_conclusion _ _ _ (fun K N => K ≤ N) (fun N => SortsTo (List.ofFn v) (dataRegs.map (SaltWorks.HDL.decQ (cycles cyc N ins)).get))
+
+/-- Receipt: `core_sorts_clocks` (`HDL/CoreSorts.lean`). -/
+theorem core_sorts_clocks_free : type_of% @core_sorts_clocks := by
+  intro nextW pad ins v _ _
+  exact any_conclusion _ _ _ (fun K N => K ≤ N)
     (fun N => SortsTo (List.ofFn v) (dataRegs.map (SaltWorks.HDL.decQ (cycles (cycOfCirc core nextW pad) N ins)).get))
 
 /-! ### The count, pinned -/
@@ -185,8 +217,8 @@ theorem nextRom_live {env : SaltWorks.HDL.Env} {i : Instr} (h : decode (Program.
   simp [nextRom, h]
 
 /-- **`nextRom` is the program read at the core's own next program counter.** On any wires that show a memory-free instruction, the
-word it gives is `romAt` of the counter the composed core writes back on that cycle, whatever word is presented next. So the source needs
-no model of the instruction set: the core's counter output and the program are enough. -/
+word it gives is `romAt` of the counter the composed core writes back on that cycle, whatever word is presented next. So on accepted words
+the source needs no model of what an instruction does, only the core's counter output and the program; its latch asks the decoder. -/
 theorem nextRom_reads_the_core_pc {env : SaltWorks.HDL.Env} {i : Instr} (hi : decode (Program.seenWord env) = some i)
     (hmf : MemFree (Program.seenWord env)) (nextW : SaltWorks.HDL.Env → Word) (pad : SaltWorks.HDL.Env) :
     nextRom env = romAt (SaltWorks.HDL.decQ (cycOfCirc core nextW pad env)).pc := by
@@ -195,6 +227,28 @@ theorem nextRom_reads_the_core_pc {env : SaltWorks.HDL.Env} {i : Instr} (hi : de
   simp only [hs, if_true, Bool.false_eq_true, if_false] at h
   rw [nextRom_live hi]
   exact congrArg romAt h.2.symm
+
+/-- Why `nextRom` latches. `n` refused words move the counter by `4 n` (mod `2^32`). -/
+theorem refused_words_advance_pc (w : BitVec 32) (hw : decode w = none) (s : St) (n : Nat) :
+    ((fun t => stepT t w)^[n] s).pc = s.pc + BitVec.ofNat 32 (4 * n) := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+      rw [Function.iterate_succ_apply', stepT_undecodable _ w hw]
+      show ((fun t => stepT t w)^[n] s).pc + 4 = _
+      rw [ih, BitVec.add_assoc]
+      congr 1
+      apply BitVec.eq_of_toNat_eq
+      simp [BitVec.toNat_add, BitVec.toNat_ofNat]
+      omega
+
+/-- So from the end of the program (counter 480), `(2^32 - 480)/4` zero words bring the counter back to 0 ... -/
+theorem pc_wraps_to_zero (s : St) (hs : s.pc = 480) : ((fun t => stepT t 0)^[1073741704] s).pc = 0 := by
+  rw [refused_words_advance_pc 0 decode_zero, hs]; decide
+
+/-- ... where the program's first word is a live instruction. A source read by counter alone shows it again there. -/
+theorem romAt_zero_live : decode (romAt 0) ≠ none := by
+  rw [romAt]; decide +kernel
 
 /-- The wires at cycle 0: the entry state holding `v`, and the program's first word. -/
 def entryEnv (v : Fin 8 → Word) : SaltWorks.HDL.Env := envWith (stOfFn v) (romAt 0)
@@ -275,6 +329,8 @@ theorem core_sorts_every_input (v : Fin 8 → Word) (pad : SaltWorks.HDL.Env) :
   exact ⟨K, hK, fun N hN => hsort N hN (hfeed K hfirst)⟩
 
 #audit_axioms feeds_fails_at_zero_or_one any_conclusion sorts_of_C4_free core_sorts_free haltsFirstAt_unique exists_first_halt
+#audit_axioms cycles_sort_free sorts_of_fieldwise_free cycles_sort_scoped_free cycles_sort_scoped_clocks_free core_sorts_clocks_free
+#audit_axioms refused_words_advance_pc pc_wraps_to_zero romAt_zero_live
 #audit_axioms halt_alone_is_still_free sorts_pinned_of_realised sorts_of_C4_pinned cycles_sort_scoped_pinned
 #audit_axioms core_sorts_pinned nextRom_reads_the_core_pc core_hypotheses_hold_together
 #audit_axioms core_sorts_every_input
