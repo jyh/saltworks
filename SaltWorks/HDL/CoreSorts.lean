@@ -1,5 +1,5 @@
 /-
-  ⭐⭐⭐⭐ `core_sorts` — THE END-TO-END THEOREM, FIRING FOR THE FIRST TIME.
+  `core_sorts`, the end-to-end statement as first written. SUPERSEDED: cite `HDL/CoreSortsPinned.lean` (`core_sorts_every_input`).
 
   `sorts_of_C4` has stood in this tree unable to fire for `core`, and the reason was never
   a missing proof: its premise is `C4Spec core`, which is FALSE. R10-3's scope replaces that
@@ -45,7 +45,7 @@ theorem cycles_realise_steps_of_memFree_scoped
   cycles_realise_steps_scoped h (fun k => wordAt (cycles cyc k ins)) ins
     (fun _ => rfl) hmf n
 
-/-- ⭐⭐⭐ **`cycles_sort`, SCOPED AND IN T8's UNIT.** Same conclusion; two changes to what
+/-- **`cycles_sort`, SCOPED AND IN T8's UNIT. It does not export `K`: cite `HDL/CoreSortsPinned.lean`.** Same conclusion; two changes to what
 sits above it. The cycle predicate is the SCOPED one, and **the bound is on ISA STEPS
 REALISED** — `K ≤ stepsIn stalls cyc ins N`, never `K ≤ N` — as the R10 sitting of
 2026-09-02 ruled under T8 (helm minute, bare filename `2026-09-02-R10-SITTING-minute.md`,
@@ -110,7 +110,7 @@ reads the old shape still gets the old shape, and gets it as a THEOREM rather th
 second axiomatisation.** The derivation is `guard_reduces`, and it is derived from the
 stall declaration `fun _ => false` — the core's own, under R10-2 — and from nothing else. -/
 
-/-- The clock-guard reading of `cycles_sort_scoped`, DERIVED. -/
+/-- The clock-guard reading of `cycles_sort_scoped`, DERIVED. It does not export `K`: cite `HDL/CoreSortsPinned.lean`. -/
 theorem cycles_sort_scoped_clocks {cyc : SaltWorks.HDL.Env → SaltWorks.HDL.Env}
     {wordAt : SaltWorks.HDL.Env → Word}
     (h : CycleRealisesStepOrStallsOn (fun ins => memFreeB (wordAt ins)) cyc wordAt
@@ -125,7 +125,7 @@ theorem cycles_sort_scoped_clocks {cyc : SaltWorks.HDL.Env → SaltWorks.HDL.Env
   obtain ⟨K, hK, hmain⟩ := cycles_sort_scoped h hentry hmf
   exact ⟨K, hK, fun N hN => hmain N ((guard_reduces cyc ins K N).mpr hN)⟩
 
-/-- The clock-guard reading of `core_sorts`, DERIVED. -/
+/-- The clock-guard reading of `core_sorts`, DERIVED. It does not export `K`: cite `HDL/CoreSortsPinned.lean`. -/
 theorem core_sorts_clocks (nextW : SaltWorks.HDL.Env → Word) (pad : SaltWorks.HDL.Env)
     {ins : SaltWorks.HDL.Env} {v : Fin 8 → Word} (hentry : EntryLoaded ins v)
     (hmf : ∀ k, MemFree (seenWord (cycles (cycOfCirc core nextW pad) k ins))) :
