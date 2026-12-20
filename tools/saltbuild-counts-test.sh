@@ -31,6 +31,10 @@
 #   C17 stderr is a pipe whose reader has gone (evidence's LOW 1 on 3701221): the COUNTS line there must not take the wrapper with
 #       it; EXIT is still stdout's last line and the exit code is lake's (before #164 the wrapper wrote nothing to stderr after lake).
 #       Lake exits 3, not 0, so the arm pins that the rc is lake's (evidence's NOTE 1 on 704f7a3): an rc of 0 can come from anywhere
+#   C18 ONE log opened TWICE (> f 2> f) and the counter cannot start (no FIFO; no python3): lake's first line survives, and the
+#       COUNTS line goes after it (gemini's guest read of #164, its LOW 1: the line was written over lake's first line)
+#   C19 a TERM while the counter has not said it is ready: the counter (a python3 that hangs) does not outlive the wrapper
+#       (the guest's LOW 3: it held the caller's output open, 25.3 s against 1.5 s before #164)
 #   CM  MUTANTS on a copy, each of which must turn an arm red; a mutation that matches nothing is ROTTED and fails
 set -u
 SB="${1:-$(cd "$(dirname "$0")" && pwd)/saltbuild.sh}"
@@ -243,7 +247,9 @@ while True:
     out += b
 os.waitpid(pid, 0); open(e["TD"]+"/c11.log", "wb").write(out.replace(b"\r\n", b"\n"))'
 is "C11 a terminal: lake still sees it; COUNTS not taken" "lake-sees-a-terminal|saltbuild COUNTS not taken (stdout is a terminal)|saltbuild EXIT=0" "$(tail -3 "$TD/c11.log" | tr '\n' '|' | sed 's/|$//')"
-fresh; STUB='[ -t 2 ] && echo lake-stderr-is-a-terminal; echo "error: A.lean:1:2: x"'
+# gemini's LOW 1 on #164: lake's stderr is not counted here (an unknown target is printed there and read err=0 beside EXIT=1), so the
+#   line says whose count it is. The stub's second error goes to stderr and is NOT counted.
+fresh; STUB='[ -t 2 ] && echo lake-stderr-is-a-terminal; echo "error: A.lean:1:2: x"; echo "error: B.lean:1:2: on stderr" >&2'
 export TD R H LK STUB; SBT="${SBX:-$SB}" python3 -I -c '
 import os, pty, signal, sys
 signal.alarm(60); e = os.environ
@@ -258,7 +264,7 @@ while True:
     if not b: break
     out += b
 os.waitpid(pid, 0); open(e["TD"]+"/c11b.err", "wb").write(out.replace(b"\r\n", b"\n"))'
-is "C11 stderr alone a terminal: lake still sees it, stdout is counted" "lake-stderr-is-a-terminal saltbuild COUNTS err=1 (lake 1 + lean 0; plain 1) $Z" "$(command grep -o 'lake-stderr-is-a-terminal' "$TD/c11b.out") $(counts "$TD/c11b.err")"
+is "C11 stderr alone a terminal: lake still sees it, stdout is counted, and the line says stdout only" "lake-stderr-is-a-terminal saltbuild COUNTS err=1 (lake 1 + lean 0; plain 1) $Z of stdout only (stderr is a terminal)" "$(command grep -o 'lake-stderr-is-a-terminal' "$TD/c11b.out") $(counts "$TD/c11b.err")"
 }
 # ── C12: the audit arm ──
 arm_C12(){
@@ -317,7 +323,41 @@ except subprocess.TimeoutExpired: print("timeout")' "${SBX:-$SB}" "$TD/c17.out" 
 is "C17 stderr's reader gone: the wrapper ends with lake's rc 3, and stdout's last line is EXIT" "3 saltbuild EXIT=3" "$(cat "$TD/c17.rc") $(tail -1 "$TD/c17.out")"
 }
 
-arms(){ local a; for a in ${ONLY:-C1 C2 C3 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17}; do "arm_$a"; done; }
+# ── C18: one log opened twice, and the counter cannot start (gemini's guest read of #164, LOW 1, driven by its a2-head.sh) ──
+arm_C18(){
+# `> f 2> f` opens the file twice: two descriptors, two offsets. The one-file test ran only on the tapped path, so with no FIFO (or no
+#   python3) the untapped line went to fd 2, at offset 0, over lake's first line. The test now runs before either early return.
+mkdir -p "$TD/ro18"; chmod 500 "$TD/ro18"
+STUB='printf "FIRST-LINE-1234567890-ABCDEFGHIJKLMNOPQRSTUVWXYZ\nSECOND\n"'
+ft(){ # ft <label> <log> <why>
+  # the wrapper's own queue line is written before lake, on its own; it is not this arm's subject and is set aside by name.
+  is "C18 one file opened twice, $1: lake's first line survives, COUNTS after it, EXIT last" "FIRST-LINE-1234567890-ABCDEFGHIJKLMNOPQRSTUVWXYZ|SECOND|saltbuild COUNTS not taken ($3)|saltbuild EXIT=0" "$(LC_ALL=C command grep -a -v -E '^(saltbuild LOCK|saltqueue: )' "$2" | tr '\n' '|' | sed 's/|$//')"
+}
+if [ "$(id -u)" = 0 ]; then echo "  note: C18 no FIFO not run as root"; else
+  fresh; TMPDIR="$TD/ro18" W > "$TD/c18.log" 2> "$TD/c18.log"; ft "no FIFO" "$TD/c18.log" "no FIFO could be made under TMPDIR"; fi
+mkdir -p "$TD/nopy18"; for t in bash cat cut date dirname basename readlink flock git grep mkdir mkfifo mktemp mv ps rm rmdir sed shasum sleep tail tr touch uname head sort awk ls wc env printf; do q=$(command -v "$t" 2>/dev/null) && ln -sf "$q" "$TD/nopy18/$t"; done
+fresh; PATH="$TD/nopy18" W > "$TD/c18b.log" 2> "$TD/c18b.log"; ft "no python3" "$TD/c18b.log" "no python3"
+}
+# ── C19: a TERM before the counter is ready (gemini's guest read of #164, LOW 3, driven by its a4-head.sh) ──
+arm_C19(){
+# The counter is started with INT and TERM ignored (it must pass lake's last bytes on), and that disposition survives its exec. One that
+#   never says ready (a python3 that hangs) was killed only by tap_start's own 10 s give-up; a TERM inside that wait ended the wrapper and
+#   left it running, holding the caller's output open. The stub records its pid and sleeps (bounded: 60 s).
+B19="$TD/bin19"; mkdir -p "$B19"
+printf '#!/bin/bash
+echo $$ > "%s/c19.py.pid"
+echo $$ >> "%s/strays"
+exec sleep 60
+' "$TD" "$TD" > "$B19/python3"; chmod +x "$B19/python3"
+fresh; rm -f -- "${TD:?}/c19.py.pid"; STUB='echo ok'
+( cd "$R" && BASH_ENV= PATH="$B19:$PATH" HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec bash "${SBX:-$SB}" ) > "$TD/c19.log" 2>&1 &
+w=$!; KEEP="$KEEP $w"; k=0; while [ ! -s "$TD/c19.py.pid" ] && [ "$k" -lt 100 ]; do sleep 0.05; k=$((k+1)); done
+pp=$(cat "$TD/c19.py.pid" 2>/dev/null); sleep 0.2; kill -TERM "$w"; wait "$w"; b=$?
+k=0; while alive "$pp" && [ "$k" -lt 20 ]; do sleep 0.1; k=$((k+1)); done
+is "C19 a TERM while the counter is not ready: the wrapper ends 143 and the counter (control: it started) is gone" "started 143 gone" "$([ -n "$pp" ] && echo started || echo NOT-STARTED) $b $(alive "$pp" && echo ALIVE || echo gone)"
+}
+
+arms(){ local a; for a in ${ONLY:-C1 C2 C3 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17 C18 C19}; do "arm_$a"; done; }
 
 if [ -z "${SBX:-}" ] && [ "${2:-}" != "--no-mutants" ]; then
   echo "saltbuild-counts-test: arms against $SB"
