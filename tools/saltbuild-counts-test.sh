@@ -32,7 +32,8 @@
 #       it; EXIT is still stdout's last line and the exit code is lake's (before #164 the wrapper wrote nothing to stderr after lake).
 #       Lake exits 3, not 0, so the arm pins that the rc is lake's (evidence's NOTE 1 on 704f7a3): an rc of 0 can come from anywhere
 #   C18 ONE log opened TWICE (> f 2> f) and the counter cannot start (no FIFO; no python3): lake's first line survives, and the
-#       COUNTS line goes after it (gemini's guest read of #164, its LOW 1: the line was written over lake's first line)
+#       COUNTS line goes after it (gemini's guest read of #164, its LOW 2: the line was written over lake's first line). Its mirror,
+#       lake on stderr only, is DECLARED, not driven: there the line lands over lake's text, as EXIT did at base (kent's LOW-3)
 #   C19 a TERM while the counter has not said it is ready: the counter (a python3 that hangs) does not outlive the wrapper
 #       (the guest's LOW 3: it held the caller's output open, 25.3 s against 1.5 s before #164)
 #   C20 a TERM while a READY counter still holds lake's bytes: the caller still gets lake's last line (kent's read of #172, LOW-1:
@@ -333,7 +334,7 @@ except subprocess.TimeoutExpired: print("timeout")' "${SBX:-$SB}" "$TD/c17.out" 
 is "C17 stderr's reader gone: the wrapper ends with lake's rc 3, and stdout's last line is EXIT" "3 saltbuild EXIT=3" "$(cat "$TD/c17.rc") $(tail -1 "$TD/c17.out")"
 }
 
-# ── C18: one log opened twice, and the counter cannot start (gemini's guest read of #164, LOW 1, driven by its a2-head.sh) ──
+# ── C18: one log opened twice, and the counter cannot start (gemini's guest read of #164, LOW 2, driven by its a2-head.sh) ──
 arm_C18(){
 # `> f 2> f` opens the file twice: two descriptors, two offsets. The one-file test ran only on the tapped path, so with no FIFO (or no
 #   python3) the untapped line went to fd 2, at offset 0, over lake's first line. The test now runs before either early return.
@@ -388,9 +389,7 @@ e=$(LC_ALL=C command grep -c '^counter rc=' "$TD/c20.ends" 2>/dev/null); k9=$(LC
 is "C20 a TERM while the counter is READY: the wrapper ends 143 and the counter ends by itself, not by SIGKILL (ends · KILLed)" "143 1 0" "$b ${e:-0} ${k9:-0}"
 }
 # ── C21: a TERM before ready, and the python3 FORKS (kent's read of #172, LOW-2) ──
-arm_C21(){
-# C19's python3 execs sleep, so killing its pid kills it. A launcher that forks and waits leaves a child in the counter's process group
-#   (set -m gave it one), holding the caller's output: killed by pid, the child lived 24.8 s. Want the child gone with the wrapper.
+mk_b21(){ # a python3 that is a launcher: it forks a sleeper (bounded: 25 s), records its pid, and waits
 B21="$TD/bin21"; mkdir -p "$B21"
 printf '#!/bin/bash
 echo $$ >> "%s/strays"
@@ -398,12 +397,24 @@ sleep 25 &
 echo $! > "%s/c21.child.pid"; echo $! >> "%s/strays"
 wait
 ' "$TD" "$TD" "$TD" > "$B21/python3"; chmod +x "$B21/python3"
+}
+arm_C21(){
+# C19's python3 execs sleep, so killing its pid kills it. A launcher that forks and waits leaves a child in the counter's process group
+#   (set -m gave it one), holding the caller's output: killed by pid, the child lived 24.8 s. Want the child gone with the wrapper.
+mk_b21
 fresh; rm -f -- "${TD:?}/c21.child.pid"; STUB='echo ok'
 ( cd "$R" && BASH_ENV= PATH="$B21:$PATH" HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec bash "${SBX:-$SB}" ) > "$TD/c21.log" 2>&1 &
 w=$!; KEEP="$KEEP $w"; k=0; while [ ! -s "$TD/c21.child.pid" ] && [ "$k" -lt 100 ]; do sleep 0.05; k=$((k+1)); done
 cp=$(cat "$TD/c21.child.pid" 2>/dev/null); sleep 0.2; kill -TERM "$w"; wait "$w"; b=$?
 k=0; while alive "$cp" && [ "$k" -lt 20 ]; do sleep 0.1; k=$((k+1)); done
 is "C21 a TERM while a FORKING counter is not ready: the wrapper ends 143 and the counter's child (control: it started) is gone" "started 143 gone" "$([ -n "$cp" ] && echo started || echo NOT-STARTED) $b $(alive "$cp" && echo ALIVE || echo gone)"
+}
+arm_C21b(){
+# C21b: no signal; tap_start gives up after its 10 s wait and kills the counter the same way, so its child must go there too.
+mk_b21; fresh; rm -f -- "${TD:?}/c21.child.pid"; STUB='echo ok'
+( cd "$R" && BASH_ENV= PATH="$B21:$PATH" HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec bash "${SBX:-$SB}" ) > "$TD/c21b.log" 2>&1; b=$?
+cp=$(cat "$TD/c21.child.pid" 2>/dev/null); k=0; while alive "$cp" && [ "$k" -lt 20 ]; do sleep 0.1; k=$((k+1)); done
+is "C21b a FORKING counter that never says ready: the give-up kills its child too, lake still runs (started · rc · child · not taken)" "started 0 gone 1" "$([ -n "$cp" ] && echo started || echo NOT-STARTED) $b $(alive "$cp" && echo ALIVE || echo gone) $(LC_ALL=C command grep -a -c 'COUNTS not taken (the counter did not start)' "$TD/c21b.log")"
 }
 # ── C22: a HUP before ready (kent's read of #172, LOW-2: no HUP trap) ──
 arm_C22(){
@@ -422,18 +433,21 @@ pp=$(cat "$TD/c22.py.pid" 2>/dev/null); sleep 0.2; kill -HUP "$w"; wait "$w"; b=
 k=0; while alive "$pp" && [ "$k" -lt 20 ]; do sleep 0.1; k=$((k+1)); done
 is "C22 a HUP while the counter is not ready: the wrapper ends 129 and the counter (control: it started) is gone" "started 129 gone" "$([ -n "$pp" ] && echo started || echo NOT-STARTED) $b $(alive "$pp" && echo ALIVE || echo gone)"
 }
-arms(){ local a; for a in ${ONLY:-C1 C2 C3 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17 C18 C19 C20 C21 C22}; do "arm_$a"; done; }
+arms(){ local a; for a in ${ONLY:-C1 C2 C3 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17 C18 C19 C20 C21 C21b C22}; do "arm_$a"; done; }
 
 if [ -z "${SBX:-}" ] && [ "${2:-}" != "--no-mutants" ]; then
   echo "saltbuild-counts-test: arms against $SB"
   arms
   M="$TD/mut"; mkdir -p "$M"; cp "$(dirname "$SB")"/*.sh "$M/" 2>/dev/null
-  mutant(){ # mutant <name> <the red arm's label, its id first> <old> <new>; only that arm is run, on the copy
-    python3 -I - "$SB" "$M/saltbuild.sh" "$3" "$4" <<'PY' || { no "CM $1" "ROTTED: the target text does not occur exactly once"; return; }
+  mutant(){ # mutant <name> <the red arm's label, its id first> <old> <new> [<old2> <new2>]; only that arm is run, on the copy
+    #   A second pair makes one mutant of two edits (a MOVE: kent's W1); each old must occur exactly once, or it is ROTTED.
+    python3 -I - "$SB" "$M/saltbuild.sh" "${@:3}" <<'PY' || { no "CM $1" "ROTTED: the target text does not occur exactly once"; return; }
 import sys
-src = open(sys.argv[1]).read(); old, new = sys.argv[3], sys.argv[4]
-if src.count(old) != 1: sys.exit(1)
-open(sys.argv[2], "w").write(src.replace(old, new, 1))
+src = open(sys.argv[1]).read(); edits = sys.argv[3:]
+for old, new in zip(edits[0::2], edits[1::2]):
+    if src.count(old) != 1: sys.exit(1)
+    src = src.replace(old, new, 1)
+open(sys.argv[2], "w").write(src)
 PY
     mo=$(ONLY="${2%% *}" SBX="$M/saltbuild.sh" bash "$0" "$SB" --no-mutants 2>&1); mr=$(printf '%s\n' "$mo" | command grep '^  FAIL' | command grep -cF -- "FAIL $2")
     if [ "$mr" -gt 0 ]; then ok "CM $1: $2 is red"
@@ -458,7 +472,16 @@ PY
   mutant "colour codes left in"            "C1 every bucket"                  's = COLOUR.sub(b"", s)' 'pass'
   mutant "no newline before COUNTS"        "C5 one stream"                    '[ "$_tap_open" = 0 ] || echo; echo "$_sb_cl"' 'echo "$_sb_cl"'
   mutant "one file, COUNTS through fd 2"   "C5 one file opened twice"         'then _tap_one=1; fi' 'then :; fi'
-  mutant "the one-file test only when tapped" "C18"                           'then _tap_one=1; fi' 'then :; fi'
+  # The test back after the early returns, the tapped path untouched (kent's W1). The mutant above deletes the test everywhere; this
+  #   one is the placement C18 is about, and it turns C18 alone red (his NOTE-3: the two were one text under two names).
+  mutant "the one-file test only when tapped" "C18"                           'if [ /dev/fd/1 -ef /dev/fd/2 ]; then _tap_one=1; fi
+  if [ -t 1 ]' 'if [ -t 1 ]' 'if [ /dev/fd/1 -ef /dev/fd/2 ]; then _tap_how=one' 'if [ /dev/fd/1 -ef /dev/fd/2 ]; then _tap_how=one; _tap_one=1'
+  mutant "a ready counter is killed too"   "C20"                              '[ -n "$_tap_pid" ] && [ ! -e "$_tap_dir/ready" ] && kill -KILL' '[ -n "$_tap_pid" ] && kill -KILL'
+  mutant "the unready counter by pid"      "C21"                              'kill -KILL -- "-$_tap_pid" 2>/dev/null
+  return 0' 'kill -KILL "$_tap_pid" 2>/dev/null
+  return 0'
+  mutant "no HUP trap"                     "C22"                              "trap '_sb_signalled=1; lake_group_kill; release; exit 129' HUP" ': no HUP trap'
+  mutant "the give-up by pid"              "C21b"                             'kill -KILL -- "-$_tap_pid" 2>/dev/null; wait' 'kill -KILL "$_tap_pid" 2>/dev/null; wait'
   mutant "the count's scope not said"      "C11 stderr alone"                 '_tap_how=out; _tap_scope=' '_tap_how=out; : _tap_scope='
   mutant "an unready counter outlives a TERM" "C19"                           '[ -n "$_tap_pid" ] && [ ! -e "$_tap_dir/ready" ] && kill -KILL' '[ -n "$_tap_pid" ] && false && kill -KILL'
   mutant "the counter takes a TERM"        "C15 a TERM"                       '( trap '"''"' INT TERM; exec 9>&- 7>&- </dev/null' '( exec 9>&- 7>&- </dev/null'

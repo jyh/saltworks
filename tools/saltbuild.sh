@@ -644,8 +644,10 @@ lake_group_kill(){
   [ -n "$_watch_pid" ] && kill -KILL "$_watch_pid" 2>/dev/null
   # A counter that never said ready (a python3 that hangs) ignores TERM like a ready one, and is killed only by tap_start's own 10 s
   #   give-up; a signal inside that wait ended this shell and left it holding the caller's output (gemini's guest read of #164, LOW 3;
-  #   arm C19). A READY counter is not killed here: it ends when fd 7 closes, after passing on lake's last bytes.
-  [ -n "$_tap_pid" ] && [ ! -e "$_tap_dir/ready" ] && kill -KILL "$_tap_pid" 2>/dev/null
+  #   arm C19). A READY counter is not killed here: it ends when fd 7 closes, after passing on lake's last bytes (arm C20).
+  #   Its whole process GROUP is killed (set -m gave it one): killed by pid, a python3 that is a launcher, forking and waiting, left
+  #   its child holding the caller's output for 24.8 s (kent's read of #172, LOW-2; arm C21).
+  [ -n "$_tap_pid" ] && [ ! -e "$_tap_dir/ready" ] && kill -KILL -- "-$_tap_pid" 2>/dev/null
   return 0
 }
 # >>> DIAGNOSTIC COUNTS (desk AKE, 2026-12-16; tools/saltbuild-counts-test.sh)
@@ -720,7 +722,7 @@ tap_start(){ # -> _tap_how: one | two | out (stderr is a terminal) | "" (lake ru
   local i=0 pairs="o:1"
   _tap_how=""
   # ⛔ BEFORE THE EARLY RETURNS: with `> f 2> f` (one file opened twice) and no counter, the untapped line went to fd 2 at offset 0,
-  #   over lake's first line (gemini's guest read of #164, LOW 1; arm C18).
+  #   over lake's first line (gemini's guest read of #164, LOW 2; arm C18).
   if [ /dev/fd/1 -ef /dev/fd/2 ]; then _tap_one=1; fi
   if [ -t 1 ]; then SB_TAPNO="stdout is a terminal"; return 0; fi
   if ! command -v python3 >/dev/null 2>&1; then SB_TAPNO="no python3"; return 0; fi
@@ -739,7 +741,7 @@ tap_start(){ # -> _tap_how: one | two | out (stderr is a terminal) | "" (lake ru
   set +m
   while [ ! -e "$_tap_dir/ready" ] && [ "$i" -lt 400 ] && kill -0 "$_tap_pid" 2>/dev/null; do sleep 0.025; i=$((i+1)); done
   if [ ! -e "$_tap_dir/ready" ]; then
-    kill -KILL "$_tap_pid" 2>/dev/null; wait "$_tap_pid" 2>/dev/null
+    kill -KILL -- "-$_tap_pid" 2>/dev/null; wait "$_tap_pid" 2>/dev/null   # the group, as in lake_group_kill (C21)
     exec 7>&-; _tap_pid=""; _tap_how=""; SB_TAPNO="the counter did not start"; tap_clean
   fi
   return 0
@@ -762,6 +764,9 @@ tap_line(){ # the COUNTS line
   if [ -n "$SB_TAPNO" ]; then _sb_cl="saltbuild COUNTS not taken ($SB_TAPNO)"
   else _sb_cl="saltbuild COUNTS err=$(( _tap_n[0] + _tap_n[1] )) (lake ${_tap_n[0]} + lean ${_tap_n[1]}; plain ${_tap_n[2]}) warn=$(( _tap_n[3] + _tap_n[4] )) (lake ${_tap_n[3]} + lean ${_tap_n[4]}; plain ${_tap_n[5]})$_tap_scope"; fi
   # One file: through fd 1, after a newline if lake's last line had none. Otherwise stderr, and stdout is not touched.
+  # ⚠️ DECLARED (kent's read of #172, LOW-3): `> f 2> f` opens the file TWICE, two offsets. Through fd 1 is right when lake writes on
+  #   stdout (C18) and wrong when it writes on stderr only: then this line, like EXIT before it (base too), lands over lake's text.
+  #   No write by this wrapper can be right for both; that shape never read clean. Use `> f 2>&1`.
   # ⛔ IN A SUBSHELL: before this line the wrapper wrote nothing to stderr after lake, so a stderr whose reader had gone could not
   #   touch EXIT. A write there now takes SIGPIPE, and that must end only this subshell (evidence's read of 3701221, arm C17).
   if [ "$_tap_one" = 1 ]; then ( [ "$_tap_open" = 0 ] || echo; echo "$_sb_cl" ); else ( echo "$_sb_cl" >&2 ); fi
@@ -795,6 +800,10 @@ run_lake(){ # run_lake <argv…> -> lake's own exit code
 }
 trap '_sb_signalled=1; lake_group_kill; release; exit 130' INT
 trap '_sb_signalled=1; lake_group_kill; release; exit 143' TERM
+# HUP as INT and TERM (kent's read of #172, LOW-2; arm C22): untrapped, bash died by it, its EXIT trap ran (release; tap_clean) and
+#   lake_group_kill did not, so an unready counter lived on holding the caller's output (24.8 s), and lake's group waited for the
+#   watchdog's ~1 s. The queue phase above needs no HUP trap: its EXIT trap releases the ticket (measured on bash 3.2).
+trap '_sb_signalled=1; lake_group_kill; release; exit 129' HUP
 export LEAN_NUM_THREADS=4
 CAP=24000
 if [ "$1" = "--cap" ]; then CAP="$2"; shift 2; fi
