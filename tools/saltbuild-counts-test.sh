@@ -35,7 +35,14 @@
 #       COUNTS line goes after it (gemini's guest read of #164, its LOW 1: the line was written over lake's first line)
 #   C19 a TERM while the counter has not said it is ready: the counter (a python3 that hangs) does not outlive the wrapper
 #       (the guest's LOW 3: it held the caller's output open, 25.3 s against 1.5 s before #164)
+#   C20 a TERM while a READY counter still holds lake's bytes: the caller still gets lake's last line (kent's read of #172, LOW-1:
+#       his mutant W3, the ready clause dropped from the counter's kill, left the suite green)
+#   C21 a TERM before ready, the python3 a launcher that FORKS and waits: its child does not outlive the wrapper (LOW-2: the counter
+#       was killed by pid, not by its group, and the child held the caller's output 24.8 s)
+#   C22 a HUP before ready: the counter does not outlive the wrapper (LOW-2: there was no HUP trap, 24.8 s)
 #   CM  MUTANTS on a copy, each of which must turn an arm red; a mutation that matches nothing is ROTTED and fails
+#   ⚠️ HARNESS NOISE (kent's read of #172, NOTE-1): under `set -m` a forked child may print "<script>: child setpgid (N to N): Operation
+#       not permitted" on the wrapper's stderr (the fleet map's false-zero rule 6). C5 and C9 set that one line aside BY ITS SHAPE.
 set -u
 SB="${1:-$(cd "$(dirname "$0")" && pwd)/saltbuild.sh}"
 FLOCK="$(command -v flock)" || { echo "SKIP: no flock(1) on PATH — saltbuild itself refuses to run here (exit 3: NOT a pass)"; exit 3; }
@@ -140,6 +147,7 @@ import re, sys
 d = sys.argv[1]; rd = lambda n: open(d + "/" + n, "rb").read()
 o, e = rd("c5.out"), rd("c5.err")
 o = re.sub(rb"^(saltqueue:[^\n]*\n)+", b"", o)          # the queue's own lines come before lake's
+e = re.sub(rb"^[^\n]*: child setpgid \([0-9]+ to [0-9]+\): Operation not permitted\n", b"", e, flags=re.M)   # NOTE-1: harness noise, by its shape
 print("stdout", "exact" if o == rd("raw.out") + b"saltbuild EXIT=0\n" else "DIFFERS %r" % o[-200:])
 m = re.fullmatch(re.escape(rd("raw.err")) + rb"\n?saltbuild COUNTS [^\n]*\n", e)
 print("stderr", "exact" if m else "DIFFERS %r" % e[-300:])
@@ -206,7 +214,9 @@ while True:
     x = os.read(a, 65536)
     if not x: break
     out += x
-print(p.wait(), out.count(b"z"), out.count(b"error: A.lean"), open(td + "/c9b.err").read().strip()[:22])
+import re   # NOTE-1: the harness's setpgid line set aside by its shape, not by position
+err = re.sub(r"^[^\n]*: child setpgid \([0-9]+ to [0-9]+\): Operation not permitted\n", "", open(td + "/c9b.err").read(), flags=re.M)
+print(p.wait(), out.count(b"z"), out.count(b"error: A.lean"), err.strip()[:22])
 PY
 is "C9 a NON-BLOCKING stdout with a slow reader gets every byte" "0 400000 1 saltbuild COUNTS err=1" "$(cat "$TD/c9b.verdict")"
 }
@@ -357,7 +367,62 @@ k=0; while alive "$pp" && [ "$k" -lt 20 ]; do sleep 0.1; k=$((k+1)); done
 is "C19 a TERM while the counter is not ready: the wrapper ends 143 and the counter (control: it started) is gone" "started 143 gone" "$([ -n "$pp" ] && echo started || echo NOT-STARTED) $b $(alive "$pp" && echo ALIVE || echo gone)"
 }
 
-arms(){ local a; for a in ${ONLY:-C1 C2 C3 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17 C18 C19}; do "arm_$a"; done; }
+# ── C20: a TERM while the counter is READY (kent's read of #172, LOW-1: his mutant W3, the ready clause dropped from the kill, left the
+#   suite green) ──
+arm_C20(){
+# A ready counter ignores TERM and ends by itself when fd 7 closes, after passing on what it holds; W3 KILLs it at the TERM. Bytes are a
+#   weak witness here (measured r330: with a FIFO stdout lake blocks at the 16 KB pipe and the counter holds nothing at the TERM), so the
+#   arm reads the counter's own end: python3 is a shim that runs the real one as its child and records the child's exit status. Ended by
+#   itself, the shim writes its line; KILLed (by pid or by group), the shim writes nothing. The rc is not pinned (after a TERM the tap
+#   directory is gone before the counter writes its numbers, so it ends rc 3), only that it ended by itself and not by SIGKILL.
+B20="$TD/bin20"; mkdir -p "$B20"; RP=$(command -v python3)
+printf '#!/bin/bash
+"%s" "$@"; echo "counter rc=$?" >> "%s/c20.ends"
+' "$RP" "$TD" > "$B20/python3"; chmod +x "$B20/python3"
+fresh; rm -f -- "${TD:?}/c20.ends"; STUB='echo ok; exec sleep 30'
+( cd "$R" && BASH_ENV= PATH="$B20:$PATH" HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec bash "${SBX:-$SB}" ) > "$TD/c20.log" 2>&1 &
+w=$!; KEEP="$KEEP $w"; k=0; while [ ! -s "$TD/lake.pid" ] && [ "$k" -lt 100 ]; do sleep 0.05; k=$((k+1)); done
+sleep 0.3; kill -TERM "$w"; wait "$w"; b=$?
+k=0; while [ ! -s "$TD/c20.ends" ] && [ "$k" -lt 50 ]; do sleep 0.1; k=$((k+1)); done
+e=$(LC_ALL=C command grep -c '^counter rc=' "$TD/c20.ends" 2>/dev/null); k9=$(LC_ALL=C command grep -c '^counter rc=137$' "$TD/c20.ends" 2>/dev/null)
+is "C20 a TERM while the counter is READY: the wrapper ends 143 and the counter ends by itself, not by SIGKILL (ends · KILLed)" "143 1 0" "$b ${e:-0} ${k9:-0}"
+}
+# ── C21: a TERM before ready, and the python3 FORKS (kent's read of #172, LOW-2) ──
+arm_C21(){
+# C19's python3 execs sleep, so killing its pid kills it. A launcher that forks and waits leaves a child in the counter's process group
+#   (set -m gave it one), holding the caller's output: killed by pid, the child lived 24.8 s. Want the child gone with the wrapper.
+B21="$TD/bin21"; mkdir -p "$B21"
+printf '#!/bin/bash
+echo $$ >> "%s/strays"
+sleep 25 &
+echo $! > "%s/c21.child.pid"; echo $! >> "%s/strays"
+wait
+' "$TD" "$TD" "$TD" > "$B21/python3"; chmod +x "$B21/python3"
+fresh; rm -f -- "${TD:?}/c21.child.pid"; STUB='echo ok'
+( cd "$R" && BASH_ENV= PATH="$B21:$PATH" HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec bash "${SBX:-$SB}" ) > "$TD/c21.log" 2>&1 &
+w=$!; KEEP="$KEEP $w"; k=0; while [ ! -s "$TD/c21.child.pid" ] && [ "$k" -lt 100 ]; do sleep 0.05; k=$((k+1)); done
+cp=$(cat "$TD/c21.child.pid" 2>/dev/null); sleep 0.2; kill -TERM "$w"; wait "$w"; b=$?
+k=0; while alive "$cp" && [ "$k" -lt 20 ]; do sleep 0.1; k=$((k+1)); done
+is "C21 a TERM while a FORKING counter is not ready: the wrapper ends 143 and the counter's child (control: it started) is gone" "started 143 gone" "$([ -n "$cp" ] && echo started || echo NOT-STARTED) $b $(alive "$cp" && echo ALIVE || echo gone)"
+}
+# ── C22: a HUP before ready (kent's read of #172, LOW-2: no HUP trap) ──
+arm_C22(){
+# INT and TERM were trapped; HUP was not, so bash died by it (its EXIT trap still ran, measured on bash 3.2) without killing the counter,
+#   which ignores only INT and TERM and is in its own group. Want C19's outcome for a HUP: 129, and the counter gone.
+B22="$TD/bin22"; mkdir -p "$B22"
+printf '#!/bin/bash
+echo $$ > "%s/c22.py.pid"
+echo $$ >> "%s/strays"
+exec sleep 60
+' "$TD" "$TD" > "$B22/python3"; chmod +x "$B22/python3"
+fresh; rm -f -- "${TD:?}/c22.py.pid"; STUB='echo ok'
+( cd "$R" && BASH_ENV= PATH="$B22:$PATH" HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec bash "${SBX:-$SB}" ) > "$TD/c22.log" 2>&1 &
+w=$!; KEEP="$KEEP $w"; k=0; while [ ! -s "$TD/c22.py.pid" ] && [ "$k" -lt 100 ]; do sleep 0.05; k=$((k+1)); done
+pp=$(cat "$TD/c22.py.pid" 2>/dev/null); sleep 0.2; kill -HUP "$w"; wait "$w"; b=$?
+k=0; while alive "$pp" && [ "$k" -lt 20 ]; do sleep 0.1; k=$((k+1)); done
+is "C22 a HUP while the counter is not ready: the wrapper ends 129 and the counter (control: it started) is gone" "started 129 gone" "$([ -n "$pp" ] && echo started || echo NOT-STARTED) $b $(alive "$pp" && echo ALIVE || echo gone)"
+}
+arms(){ local a; for a in ${ONLY:-C1 C2 C3 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17 C18 C19 C20 C21 C22}; do "arm_$a"; done; }
 
 if [ -z "${SBX:-}" ] && [ "${2:-}" != "--no-mutants" ]; then
   echo "saltbuild-counts-test: arms against $SB"
