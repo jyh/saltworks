@@ -216,3 +216,33 @@ was caught by the duplicate-input guard.
 * **per-cone equivalence against the RTL — now unblocked on every cone**, which
   is the point of all of the above: `FabricCut.lean` puts all 80 at ≤ 21 bits,
   and the 24-bit ceiling was the only thing standing in the way.
+
+## Added 2026-12-22: both files can be made again from a public netlist
+
+GitHub deleted the pinned run's artifact after 90 days. The shuttle's repository,
+`TinyTapeout/tinytapeout-sky-26c`, has the same bytes (md5 as pinned above) in its
+history, at commit `33b44a18` of 2026-08-07. Only the history has them: this design
+is not on the shuttle, its slot was reused on 2026-08-21, and "will fabricate" above
+is no longer true.
+
+The command under "The artifact, pinned" writes `[0..7]` for eight names; the
+importer wants each bit named. This is the whole of it, from the repository's root:
+
+```bash
+f=tt_um_saltworks_banyan.v; d=$(mktemp -d)
+curl -fsSL -o "$d/$f" https://raw.githubusercontent.com/TinyTapeout/tinytapeout-sky-26c/33b44a1838d6f223fdc4464c5934bb07bcff9072/projects/tt_um_saltworks_banyan/$f
+echo "40b8dfc2b46057d3d8726ea4b469d6fedec858460cfce0139557b8c2fc2edd24  $d/$f" | shasum -a 256 -c -
+b() { for i in 0 1 2 3 4 5 6 7; do printf ',%s[%d]' "$1" "$i"; done; }
+ins="ena,rst_n$(b ui_in)$(b uio_in)"
+outs="$(b uo_out)$(b uio_out)$(b uio_oe)"; outs=${outs#,}
+imp() { python3 SaltWorks/Silicon/Importer/import_netlist.py "$d/$f" --top tt_um_saltworks_banyan --inputs "$ins" --outputs "$outs" "$@"; }
+imp --name fabricNL    --out "$d/Fabric.lean"
+imp --name fabricCutNL --out "$d/FabricCut.lean" --cut 'fabric\.w[01]\['
+diff SaltWorks/Silicon/Imported/Fabric.lean    "$d/Fabric.lean"
+diff SaltWorks/Silicon/Imported/FabricCut.lean "$d/FabricCut.lean"
+```
+
+The two files are not byte-identical to the committed ones, because the importer has
+grown since. In each, every definition that the committed file has comes back
+unchanged; `diff` shows three new name tables (`_out_names`, `_outs_omitted`,
+`_in_names`), the definition of `_ndesign_out` in another place, and new comments.
