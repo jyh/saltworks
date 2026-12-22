@@ -658,5 +658,7 @@ jobs:
         if: success() || failure()
         run: |
           BASE=""
-          if [ "${{ github.event_name }}" = "pull_request" ]; then BASE="--base origin/${{ github.base_ref }}"; fi
+          # row 297 (saltbench #534, kent's F4 on saltbench #533): the REMOTE-TRACKING ref in full. "origin/<base>" was outranked by a tag
+          #   or local head of that name, which then chose the commit the baseline and ledgers may only shrink against.
+          if [ "${{ github.event_name }}" = "pull_request" ]; then BASE="--base refs/remotes/origin/${{ github.base_ref }}"; fi
           python3 scripts/check_prose_lean.py --verbose $BASE
