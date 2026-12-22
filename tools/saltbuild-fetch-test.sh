@@ -26,7 +26,7 @@ set -u
 SB="${1:-$(cd "$(dirname "$0")" && pwd)/saltbuild.sh}"
 # ⛔ A SKIP IS NOT A PASS: exit 3, as the mathlib test does.
 FLOCK="$(command -v flock)" || { echo "SKIP: no flock(1) on PATH — saltbuild itself refuses to run here (exit 3: NOT a pass)"; exit 3; }
-TD="$(mktemp -d "${TMPDIR:-/tmp}/sb-fetch.XXXXXX")"
+TD="$(mktemp -d "${TMPDIR:-/tmp}/sb-fetch.XXXXXX")" || { echo "no scratch folder: nothing was run" >&2; exit 1; }; [ -d "$TD" ] || exit 1
 pass=0; fail=0
 ok(){ printf '  PASS %s\n' "$1"; pass=$((pass+1)); }
 no(){ printf '  FAIL %s — %s\n' "$1" "$2"; fail=$((fail+1)); }
