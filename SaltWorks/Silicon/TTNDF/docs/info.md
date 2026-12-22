@@ -27,8 +27,9 @@ payload. `sof` (on `uio_in[6]`) realigns every counter in the design to frame ze
 so a host that loses sync recovers by pulsing one pin.
 
 **The computation.** A 22-frame timetable drives a **2-2-1 schedule**: three cells
-compute two hidden units and one output. Cells 0–2 carry the demo; cell 3 is
-clocked but idle, present so the array is uniform. Each cell accumulates a signed
+compute two hidden units and one output. Cells 0–2 carry the demo. Cell 3
+is instantiated in the RTL so that the array is uniform, but nothing uses its output,
+and synthesis removed it: the signed-off netlist holds cells 0–2 only. Each cell accumulates a signed
 product bit-serially, with the sign handled on the final cycle of the frame. Three
 serialiser organs read the accumulators back out onto the fabric.
 
