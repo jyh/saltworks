@@ -374,6 +374,14 @@ jobs:
         run: python docs/ledger-tools/selftest.py
       - name: the provenance bundle binds what it names (as born, and as pinned now)
         run: bash docs/provenance/verify.sh
+      # SaltWorks/HDL/BusFSM.lean transcribes busadapt8.v BY HAND, and this check exists for the day
+      #   the source moves. The source moved 52 seconds after the last re-pin (221928a2, a7b7381a,
+      #   2026-09-06), and the check was red on master until 2026-12-22, unread, for no job ran it.
+      #   The selftest runs first; it needs the history, for two of its arms are landed commits.
+      - name: the check on the bus adapter's Lean transcription can still go red
+        run: bash docs/ledger-tools/rtl_transcription_drift.sh --selftest
+      - name: the bus adapter has not moved under its Lean transcription
+        run: bash docs/ledger-tools/rtl_transcription_drift.sh
 
   pr-descriptions:
     name: no private-record path in PR titles/bodies (the forge-side prose)

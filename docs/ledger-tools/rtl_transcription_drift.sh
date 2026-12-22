@@ -4,7 +4,8 @@
 # TRANSCRIPTION.
 #
 #   rtl_transcription_drift.sh            # check
-#   rtl_transcription_drift.sh --selftest # drive all three gates, red-first
+#   rtl_transcription_drift.sh --selftest # drive all three gates, red-first; it pins a copy of
+#                                         #   its own, so it speaks on a tree that has drifted too
 #   rtl_transcription_drift.sh --print    # print the watched region (auditable)
 #   rtl_transcription_drift.sh --pin      # emit the pin line for BusFSM.lean
 #
@@ -184,23 +185,32 @@ echo "── rtl_transcription_drift SELFTEST ───────────�
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 FAIL=0
 ok() { echo "  $1  $2"; }
-bad() { echo "  ⛔ $1  $2"; FAIL=1; }
+bad() { echo "  ⛔ $1  ${2:-}"; FAIL=1; }
 
-# (ii) THE CURRENT TREE MUST PASS — else the rule is not satisfiable.
-if out=$("$0" 2>&1); then ok "✅" "(ii) current tree PASSES        exit=0"
-else bad "(ii) current tree FAILED — rule not satisfiable:"; echo "$out"; fi
+# ⛔ THE SELFTEST PINS A COPY OF ITS OWN (2026-12-22). It used to drive the tree's own pin, so on a
+#   tree that had drifted, arm (ii) went red, and `bad` then died on an unset $2 before any other
+#   arm ran: the selftest could not speak in the one state it exists for. And arm (i) proved
+#   nothing there, for EVERY file trips against a stale pin. Whether THE TREE has drifted is what
+#   the plain call answers; this answers whether the plain call can be believed.
+PINNED_LEAN="$TMP/pinned.lean"
+{ grep -v 'RTL-PIN' "$LEAN"; "$0" --pin; } > "$PINNED_LEAN"
+check() { LEAN_OVERRIDE="$PINNED_LEAN" RTL_OVERRIDE="${1:-$RTL}" "$0" 2>&1; }
+
+# (ii) THE RTL AT ITS OWN PIN MUST PASS — else the rule is not satisfiable.
+if out=$(check); then ok "✅" "(ii) an RTL at its pin PASSES   exit=0"
+else bad "(ii) an RTL at its own pin FAILED — rule not satisfiable:"; echo "$out"; fi
 
 # (i) A MUTATION OF THE TRANSCRIBED RTL MUST TRIP THE ARM.
-cp "$RTL" "$TMP/mut.v"
 # flip the store beat's set value: a one-token LOGIC change, no comment touched.
-sed -i '' 's/if (kind == T_STORE) store_beat <= 1.b1;/if (kind == T_STORE) store_beat <= 1'"'"'b0;/' "$TMP/mut.v"
+# (no `sed -i ''`: GNU sed reads the '' as the script, and this now runs on Linux too)
+sed 's/if (kind == T_STORE) store_beat <= 1.b1;/if (kind == T_STORE) store_beat <= 1'"'"'b0;/' "$RTL" > "$TMP/mut.v"
 if cmp -s "$RTL" "$TMP/mut.v"; then
   bad "(i) MUTATION DID NOT APPLY — the fixture built no mutant, so a RED below"
   echo "        would accuse the code for the fixture's defect. ABORTING that arm."
 else
-  if RTL_OVERRIDE="$TMP/mut.v" "$0" >/dev/null 2>&1; then
-    bad "(i) mutated RTL PASSED — the arm cannot fail, so its green is worthless"
-  else ok "✅" "(i) mutated RTL TRIPS the arm   exit=1"; fi
+  rc=$(check "$TMP/mut.v" >/dev/null; echo $?)
+  [ "$rc" = "1" ] && ok "✅" "(i) mutated RTL TRIPS the arm   exit=1" \
+                  || bad "(i) mutated RTL gave exit=$rc, expected 1 (0 = the arm cannot fail)"
 fi
 
 # (i-control) A COMMENT-ONLY CHANGE MUST **NOT** TRIP IT.
@@ -254,18 +264,14 @@ fi
 
 # (iii) A BROKEN EXTRACTOR MUST REFUSE, NOT PASS.
 printf 'module x; endmodule\n' > "$TMP/tiny.v"
-if RTL_OVERRIDE="$TMP/tiny.v" "$0" >/dev/null 2>&1; then
-  bad "(iii) a 1-line RTL PASSED — the vacuous pass is live"
-else
-  rc=$(RTL_OVERRIDE="$TMP/tiny.v" "$0" >/dev/null 2>&1; echo $?)
-  [ "$rc" = "3" ] && ok "✅" "(iii) undersized region REFUSED  exit=3" \
-                  || bad "(iii) refused with exit=$rc, expected 3 (REFUSE, not DRIFT)"
-fi
+rc=$(check "$TMP/tiny.v" >/dev/null; echo $?)
+[ "$rc" = "3" ] && ok "✅" "(iii) undersized region REFUSED  exit=3" \
+                || bad "(iii) a 1-line RTL gave exit=$rc, expected 3 (REFUSE; 0 = the vacuous pass)"
 
 # (iii-b) A LARGE REGION MISSING AN ANCHOR MUST ALSO REFUSE.
 #   Size alone is not evidence the region is the RIGHT region.
 sed 's/always @(posedge clk)/always @(negedge NOPE)/' "$RTL" > "$TMP/noanchor.v"
-rc=$(RTL_OVERRIDE="$TMP/noanchor.v" "$0" >/dev/null 2>&1; echo $?)
+rc=$(check "$TMP/noanchor.v" >/dev/null; echo $?)
 [ "$rc" = "3" ] && ok "✅" "(iii-b) anchor-less region REFUSED exit=3" \
                 || bad "(iii-b) anchor-less region gave exit=$rc, expected 3"
 
