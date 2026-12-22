@@ -600,6 +600,12 @@ jobs:
       - name: env_probe --selftest
         if: success() || failure()
         run: sh tools/env_probe.sh --selftest
+      - name: harden_run.sh, what it does with Docker (seven cases, stubs only)
+        if: success() || failure()
+        run: bash docs/silicon-tools/harden_docker_test.sh
+      - name: harden_run.sh, its verdict (nine cases)
+        if: success() || failure()
+        run: sh docs/silicon-tools/harden_verdict_test.sh
       - name: saltqueue_selftest
         if: success() || failure()
         run: bash tools/saltqueue_selftest.sh
