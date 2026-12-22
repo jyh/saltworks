@@ -29,7 +29,7 @@ END='TEMPORAL-OWNERSHIP-TABLE v1 · END'
 
 [ $# -ge 1 ] || { echo "usage: table_identical.sh FILE [FILE...]" >&2; exit 3; }
 
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) && [ -d "$TMP" ] || { echo "no scratch folder: nothing was run" >&2; exit 3; }; trap 'rm -rf -- "${TMP:?}"' EXIT
 CANON="$1"; shift
 [ -f "$CANON" ] || { echo "⛔ table_identical: canonical not found: $CANON" >&2; exit 3; }
 cp "$CANON" "$TMP/0.region"

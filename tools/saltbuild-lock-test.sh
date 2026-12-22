@@ -16,9 +16,9 @@ HERE="$(cd "$(dirname "$0")" && pwd -P)"
 SB="${1:-$HERE/saltbuild.sh}"
 case "$(basename "$SB")" in saltbuild.sh) ;; *) SB="$HERE/saltbuild.sh" ;; esac
 [ -r "$SB" ] || { echo "ABORT: no saltbuild.sh at $SB" >&2; exit 2; }
-TD=$(mktemp -d "${TMPDIR:-/tmp}/sblock.XXXXXX") || exit 2
+TD=$(mktemp -d "${TMPDIR:-/tmp}/sblock.XXXXXX") && [ -d "$TD" ] || { echo "no scratch folder: nothing was run" >&2; exit 2; }
 KEEP=""
-cleanup(){ for p in $KEEP; do kill "$p" 2>/dev/null; done; rm -rf "$TD"; }
+cleanup(){ for p in $KEEP; do kill "$p" 2>/dev/null; done; rm -rf -- "${TD:?}"; }
 trap cleanup EXIT
 pass=0; fail=0
 ok(){ pass=$((pass+1)); printf '  ok   %s\n' "$1"; }

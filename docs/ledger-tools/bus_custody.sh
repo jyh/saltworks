@@ -30,7 +30,7 @@ SELFSHA=$(shasum -a 256 "$SELF" | cut -c1-16)
 STAMPF="${TMPDIR:-/tmp}/bus_custody_selftest_${SELFSHA}"
 
 if [ "${1:-}" = "--selftest" ]; then
-  T=$(mktemp -d); FIRED=0; TOTAL=0; FAILED=""
+  T=$(mktemp -d) && [ -d "$T" ] || { echo "no scratch folder: nothing was run" >&2; exit 1; }; FIRED=0; TOTAL=0; FAILED=""
   mk() { printf 'a control body line\nsecond line\nthird line\n' > "$T/b.md"; }
   arm() { # name, expected-exit, body, bracket
     TOTAL=$((TOTAL+1)); : > "$T/bus"
@@ -191,11 +191,11 @@ if [ "${1:-}" = "--selftest" ]; then
   echo "        the fourth-eyes reviewer drove it with a cat shim. NOT self-drivable."
   echo
   if [ -n "$FAILED" ]; then
-    echo "⛔ SELFTEST FAILED — arms:$FAILED"; rm -f "$STAMPF"; rm -rf "$T"; exit 1; fi
+    echo "⛔ SELFTEST FAILED — arms:$FAILED"; rm -f "$STAMPF"; rm -rf -- "${T:?}"; exit 1; fi
   printf 'ARMS=%s/%s UNDRIVABLE=2 SHA=%s\n' "$FIRED" "$TOTAL" "$SELFSHA" > "$STAMPF"
   echo "✅ SELFTEST PASSED — ARMS=$FIRED/$TOTAL fired, 2 declared undrivable"
   echo "   stamp written for script sha256/16=$SELFSHA"
-  rm -rf "$T"; exit 0
+  rm -rf -- "${T:?}"; exit 0
 fi
 
 # The selftest drives this script recursively; its children must bypass the gate the
