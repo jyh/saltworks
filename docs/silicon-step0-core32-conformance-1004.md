@@ -2,8 +2,8 @@
 
 silicon, 2026-10-04 (helm route @75,145,900, the Captain's word 15:1x: *"we've made mistakes here before,
 I'm not that confident we have a SRA/SRAI bug"*). **Status: PUBLIC since 2026-10-05**, by council's ruling
-that day, as the receipt for the README's correction; written 2026-10-04, section (D) added 2026-10-05, and
-otherwise unedited. The erratum that draws on it is [`ERRATUM-core32-2026-10-05.md`](ERRATUM-core32-2026-10-05.md).
+that day, as the receipt for the README's correction; written 2026-10-04, section (D) added 2026-10-05,
+section (E) and the notes in square brackets added 2026-12-22, and otherwise unedited. The erratum that draws on it is [`ERRATUM-core32-2026-10-05.md`](ERRATUM-core32-2026-10-05.md).
 
 ## Verdict, with its limits beside it
 
@@ -11,9 +11,9 @@ otherwise unedited. The erratum that draws on it is [`ERRATUM-core32-2026-10-05.
 |---|---|---|
 | **(A) SRA / SRAI** | **DEFECT CONFIRMED on the signed-off gate-level netlist.** Both return a LOGICAL shift: `-16 >>> 2` = `3ffffffc` (RV32I: `fffffffc`). | Functional sky130 cell models, unit delay, no SDF. The die is the GDS; the netlist is what signoff LVS matched it to. |
 | (A) refinement | **Two independent defects, and SRAI carries both.** (1) OP-IMM `alu_op = {1'b0,funct3}` drops funct7[5], so SRAI decodes as SRLI. (2) `$signed(rf1) >>> …` sits inside a `?:` chain whose other arms are unsigned, so Verilog's context rules make it logical. Fix only (1): SRAI still logical. Fix only (2): SRA right, SRAI still logical. | Both proven by single-edit RTL controls through the identical bench, not by reading. |
-| **NEW — LW** | **DEFECT on RTL and GL: LW writes the PREVIOUS load's word.** `busadapt8` captures the in-flight word into `rdata_r` at the load loop's phase-3 edge; `core32` writes `rd` from `rdata_r` at that same edge. Three loads of `11111111/22222222/33333333` give `00000000/11111111/22222222`. | Under the datasheet's own in-phase host (§7). No host protocol can repair it in general: the word written is always the one captured one load earlier. **Measured workaround: issue the LW twice; the second returns the right word** (if no other load intervenes). |
-| **(B) rv32ui** | **27 PASS / 5 FAIL of 32 scored tests**, RTL and GL **identical, cycle for cycle**, on all 32 (and on the 9 excluded ones in a pre-runner pass). Per instruction (below): **28 of 31 in-scope instructions conform; SRA, SRAI, LW do not.** | Self-checking riscv-tests, not riscv-arch-test signatures (see Population). Simulation samples operands; it is not a proof. |
-| (B) attribution | `lui` fails only because its test 3 uses SRA; `sw` fails only because its readback is a LW. Each passes when ONLY the guilty path is patched. | Attribution is by control, not by reading the test. |
+| **NEW — LW** | **DEFECT on RTL and GL: LW writes the PREVIOUS load's word.** `busadapt8` captures the in-flight word into `rdata_r` at the load loop's phase-3 edge; `core32` writes `rd` from `rdata_r` at that same edge. Three loads of `11111111/22222222/33333333` give `00000000/11111111/22222222`. | Under the datasheet's own in-phase host (§7). No host protocol can repair it in general: the word written is always the one captured one load earlier. **Measured workaround: issue the LW twice; the second returns the right word** (if no other load intervenes) [2026-12-22: and no store to the loaded address, section (E)]. |
+| **(B) rv32ui** | **27 PASS / 5 FAIL of 32 scored tests**, RTL and GL **identical, cycle for cycle** [2026-12-22: the same result after the same total number of cycles, which is what the script compares], on all 32 (and on the 9 excluded ones in a pre-runner pass). Per instruction (below): **28 of 31 in-scope instructions conform; SRA, SRAI, LW do not.** | Self-checking riscv-tests, not riscv-arch-test signatures (see Population). Simulation samples operands; it is not a proof. |
+| (B) attribution | `lui` fails only because its test 3 uses SRA [2026-12-22: SRAI; the test writes `sra` with a constant, and the assembler encodes that as SRAI]; `sw` fails only because its readback is a LW. Each passes when ONLY the guilty path is patched. | Attribution is by control, not by reading the test. |
 | **(C) riscv-formal** | **PRICED, NOT RUN** (below). Core-level ≈ half a day and would NOT see the LW defect; plane-level ≈ 1–2 days and would. | Estimates, not measurements. |
 
 ## Window, tools, objects
@@ -22,7 +22,7 @@ otherwise unedited. The erratum that draws on it is [`ERRATUM-core32-2026-10-05.
 - **DUT (GL):** gds run `34058427540` (headSha `01e19f7`, conclusion success), artifact `tt_submission`; `tt_um_saltworks_ndf_c32.v` sha256 `38a4686f264fe814…209c`, 5,418,922 B, powered netlist. Its `pdk.json`: LibreLane 3.0.5, sky130A `8afc8346…`; **the cell models used are that exact PDK version** (the runner refuses otherwise).
 - **Tools:** Icarus Verilog 13.0 · riscv64-elf-gcc 16.1.0 (`-march=rv32i -mabi=ilp32`) · riscv-tests `bcffa2b` · Python 3 for the expected values. Yosys was NOT used for any GL reading here (the helm's earlier GL-like reading was a yosys `synth -flatten`; this one is the signed-off netlist).
 - **Bench:** `SaltWorks/Silicon/Sim/conformance/tb_host.v` — one host for RTL and GL. **Results are read ONLY at the pins:** every result is a SW reassembled from `uo_out` over its address and data loops, typed by `uio_out[1:0]`. The host keeps its own phase counter and checks it against the pins at phases 1–3 (`phase_mismatch=0` on every run). Address: probes use pins only (image < 256 B, low address byte latched); rv32ui uses `+addrnet`, taking the full address from the keep-nets `pc_q`/`alu_y`, which survive by name in the GL netlist — that read chooses WHICH word is served and never touches a result.
-- **Reproduce:** `OUT=<scratch> sh SaltWorks/Silicon/Sim/conformance/run_step0.sh` (≈60 s; fetches the netlist and riscv-tests if absent, the netlist since 2026-12-22 from the shuttle's repository, because the run's artifact expired on 2026-12-05; verifies every object's hash first). The tables below are its output, pasted unedited.
+- **Reproduce:** `OUT=<scratch> sh SaltWorks/Silicon/Sim/conformance/run_step0.sh` (≈60 s; fetches the netlist and riscv-tests if absent, the netlist since 2026-12-22 from the shuttle's repository, because the run's artifact expired on 2026-12-05; verifies every object's hash first [2026-12-22: it checks two, `core32.v` and the netlist; the other sources are taken at commit `01e19f7`; and `TTDIR` must name a clone of the chip's repository]). The tables below are its output, pasted unedited.
 
 ## Population and the excluded set (declared before scoring)
 
@@ -37,7 +37,7 @@ otherwise unedited. The erratum that draws on it is [`ERRATUM-core32-2026-10-05.
 | ADD SUB AND OR XOR SLL SRL SLT SLTU | PASS | their rv32ui tests, RTL = GL |
 | ADDI ANDI ORI XORI SLLI SRLI SLTI SLTIU | PASS | their rv32ui tests, RTL = GL |
 | BEQ BNE BLT BGE BLTU BGEU · JAL JALR · AUIPC | PASS | their rv32ui tests, RTL = GL |
-| LUI | PASS (attributed) | `lui` FAILS test 3 = `lui; sra`; PASSES whole under `ctl_shift`, which edits only the shifter |
+| LUI | PASS (attributed) | `lui` FAILS test 3 = `lui; sra` [2026-12-22: encoded as SRAI]; PASSES whole under `ctl_shift`, which edits only the shifter [2026-12-22: and the line that decodes SRAI] |
 | SW | PASS (attributed) | every probe store lands the right word at the right address at the pins; `sw` PASSES under `ctl_all`, whose only non-shift edit is the LOAD path |
 | **SRA** | **FAIL** | rv32ui test 3; probe rows; GL = RTL |
 | **SRAI** | **FAIL** | rv32ui test 3; probe rows; GL = RTL |
@@ -125,7 +125,7 @@ otherwise unedited. The erratum that draws on it is [`ERRATUM-core32-2026-10-05.
 *Added the day after the verdict, for the chip datasheet's erratum. Same bench, same objects, same pins-only reading; `+addrnet` for the address because the program exceeds 256 B. Reproduced by section (D) of `run_step0.sh`.*
 
 - **SRA / SRAI → five instructions, every one of them conforming** (SRLI, SUB, XOR, SRL/SRLI): `srli s,x,31 ; sub s,x0,s ; xor t,x,s ; srl t,t,n ; xor rd,t,s` (SRAI: `srli t,t,k` in the fourth slot). `s` and `t` must be distinct from each other and from `x` and `n`.
-- **LW → issue it twice**, `rd ≠ rs1`, with no other LOAD between the two. By the RTL only a load loop writes `rdata_r` (busadapt8.v :230), so stores and other instructions may sit between them; a store between was MEASURED (row 3), the rest is read from the code.
+- **LW → issue it twice**, `rd ≠ rs1`, with no other LOAD between the two. By the RTL only a load loop writes `rdata_r` (busadapt8.v :230), so stores and other instructions may sit between them; a store between was MEASURED (row 3), the rest is read from the code. [2026-12-22: the store of row 3 goes to another address. A store to the LOADED address may not sit between them: `rd` then gets the word from before the store, section (E).]
 - **Controls:** the same program on `ctl_all` (a corrected core) gives byte-identical stores, so the sequences are right on a conforming core too; and a MUTANT probe with the first pair reduced to a single LW stores `00000000` for that row on RTL, so this table can say ❌.
 - **Limit:** simulation samples operands (15 rows); it is not a proof that the sequences hold for every input. The SRA identity itself (`x >>a n == ((x ^ s) >>l n) ^ s`, `s` = the sign mask) is standard and holds for all 32-bit `x` and `n` in 0..31.
 
@@ -147,6 +147,25 @@ otherwise unedited. The erratum that draws on it is [`ERRATUM-core32-2026-10-05.
 | SRAI_W 0x80000000,4 | `f8000000` | `f8000000` ✅ | `f8000000` ✅ | `f8000000` ✅ |
 | SRAI_W 0x12345678,8 | `00123456` | `00123456` ✅ | `00123456` ✅ | `00123456` ✅ |
 | SRAI_W 0x87654321,8 | `ff876543` | `ff876543` ✅ | `ff876543` ✅ | `ff876543` ✅ |
+| run | | halted=1 phase_mismatch=0 | halted=1 phase_mismatch=0 | halted=1 phase_mismatch=0 |
+
+## (E) A store between the two LWs, and `rd = rs1` — measured 2026-12-22
+
+*Added when a reader found that the one store measured in (D) goes to another address, and that (D) leaves out `rd = rs1`. Same bench, same objects; the program fits in 256 B, so the host takes the address from the pins too. Printed by section (E) of `run_step0.sh`; every table above came out unchanged in the same run.*
+
+- **A store to the loaded address between the two LWs is lost to the load:** the second LW writes the word that the first one captured, which is the word from before the store. A corrected core returns the stored word, so the sequence is not equivalent there.
+- **`rd = rs1`:** make the first of the two `lw x0, off(rs1)`. The core requests the word whatever `rd` is (core32.v :141), and the adapter captures it (busadapt8.v :230); only the register write looks at `rd` (core32.v :93).
+- **Controls:** the two rows marked ❌ are the ones that must fail on this design, and `ctl_all` passes all six.
+
+### workaround_probe2  (pins-only; every value is a STORE reassembled from uo_out)
+| row | RV32I expects | rtl | gl | ctl_all |
+|---|---|---|---|---|
+| LW×2, a store to another address between | `11111111` | `11111111` ✅ | `11111111` ✅ | `11111111` ✅ |
+| LW×2, a store to the LOADED address between | `aaaa5555` | `22222222` ❌ | `22222222` ❌ | `aaaa5555` ✅ |
+| LW×2 of that address, after the store | `aaaa5555` | `aaaa5555` ✅ | `aaaa5555` ✅ | `aaaa5555` ✅ |
+| LW x0, then LW with rd = rs1 | `33333333` | `33333333` ✅ | `33333333` ✅ | `33333333` ✅ |
+| LW x0, then LW with rd ≠ rs1 | `11111111` | `11111111` ✅ | `11111111` ✅ | `11111111` ✅ |
+| a single LW with rd = rs1 | `33333333` | `11111111` ❌ | `11111111` ❌ | `33333333` ✅ |
 | run | | halted=1 phase_mismatch=0 | halted=1 phase_mismatch=0 | halted=1 phase_mismatch=0 |
 
 ## (C) riscv-formal — the price (not run)
