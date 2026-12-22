@@ -14,7 +14,10 @@
 # human maintains drifts. This script makes the copy instead, every time, so the
 # submission tree is derived rather than asserted.
 #
-# What this does NOT produce: `.github/workflows/`, `.devcontainer/`, `.vscode/`
+# What this does NOT produce: `README.md`. The published repository has its own page,
+# and since December 2026 the one here is about this directory.
+#
+# Nor these: `.github/workflows/`, `.devcontainer/`, `.vscode/`
 # and `LICENSE` come from TinyTapeout's template repo verbatim and must not be
 # hand-written — create the repo FROM the template, then run this over it.
 set -e -u
@@ -36,7 +39,6 @@ cp "$HERE/test/test.py"             "$TARGET/test/test.py"
 cp "$HERE/test/requirements.txt"    "$TARGET/test/requirements.txt"
 cp "$HERE/test/gl_local.sh"         "$TARGET/test/gl_local.sh"
 cp "$HERE/test/README.md"           "$TARGET/test/README.md"
-cp "$HERE/README.md"                "$TARGET/README.md"
 cp "$HERE/docs/submission-checklist.md" "$TARGET/docs/submission-checklist.md"
 cp "$HERE/docs/hardening-choices.md"    "$TARGET/docs/hardening-choices.md"
 

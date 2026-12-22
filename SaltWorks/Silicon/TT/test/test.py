@@ -1,21 +1,22 @@
 # SPDX-FileCopyrightText: 2026 Jason Hickey
 # SPDX-License-Identifier: Apache-2.0
 """
-Cocotb testbench for `tt_um_saltworks_banyan` — the verified 8x8 bit-serial
-banyan fabric.
+Cocotb testbench for `tt_um_saltworks_banyan` — an 8x8 bit-serial banyan fabric
+whose 2x2 element is verified.
 
 WHAT THIS RUNS, AND WHY THESE CASES
 -----------------------------------
 The 255 stimuli below are **the same 255 the Lean certificate quantifies over**
-(`SaltWorks.Silicon.Equiv.FabricRoutes.fabric_routes`, `allScenarios`): every
+(`fabric_routes`, `allScenarios`, in saltworks
+`SaltWorks/Silicon/Equiv/FabricRoutes.lean`, about a Lean model of the fabric): every
 non-empty subset of {0..7} in increasing order, sources concentrated on lines
 0..n-1. Same frames, same payloads, same expected outputs — one suite checked by
-the Lean kernel, the other by a simulator against real gates.
+the Lean kernel, the other by a simulator on the RTL or on gates.
 
 **MOST OF THEM ARE PARTIAL LOAD, and that is the design constraint, not an
 accident.** At full load sortedness forces dest = id, every switch sits straight,
-and a broken element passes. (Compiler seat's R4-full-load-collapse finding,
-8/6 — a certificate that only runs full load is vacuous.) Partial load is also
+and a broken element can pass. (Compiler seat's R4-full-load-collapse finding,
+8/6.) Partial load is also
 what produces idle ports at interior stages, which is precisely what the routing
 bug found on 8/6 at 10:52 exploited.
 
@@ -24,7 +25,7 @@ WHEN THIS RUNS AGAINST GATES
 `GATES=yes make` — and TinyTapeout's `gds` workflow does exactly that
 automatically in its `gl_test` job, against the **powered** post-layout netlist
 (`powered_netlists: true` for this shuttle). So this file is what checks the
-netlist that is actually fabricated, and it is the same file that checks the RTL.
+netlist that TinyTapeout's flow makes, and it is the same file that checks the RTL.
 
 WHAT THE THIRD TEST IS FOR
 --------------------------
@@ -109,11 +110,13 @@ def elem_out_buggy(e, i0, i1):
 
         assign out0 = (sel0 == 1'b0) ? in0 : in1;
 
+        assign out1 = (sel1 == 1'b1) ? in1 : in0;
+
     A plain mux on the address bit, with no activity gating. With port 0 idle,
     sel0 stays 0, out0 takes in0 unconditionally, and an active packet on in1
     bound for out0 is SILENTLY DROPPED."""
     _a0, _a1, s0, s1 = e
-    return ((i1 if s0 else i0), (i0 if s1 else i1))
+    return ((i1 if s0 else i0), (i1 if s1 else i0))
 
 
 def _stage_out(fs, s, w, elem_fn):

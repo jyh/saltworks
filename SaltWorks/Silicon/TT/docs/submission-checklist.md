@@ -20,6 +20,24 @@
 > *is*. The rows that stop work (blockers) are the ones to re-derive first, because a false
 > blocker produces no activity to inspect and so is never noticed.
 
+> **Added 2026-12-22: this is a record of 2026-08-06, not a state.** The design was
+> submitted on 2026-08-07. On 2026-08-20 the neural-dataflow fabric was submitted in
+> its place, and this design was not fabricated. The text below is as it was. Among
+> the points in it that no longer hold, or never did:
+>
+> - **P3, "nor in Lean".** Since 2026-08-07 Batcher's network is proved to sort in Lean
+>   (`batcher8_sorts`, in saltworks). It is not in this design. The routing condition is
+>   packets on lines 0 to n-1 with increasing destinations: see `info.md`.
+> - **P5.** `src/config.json` is TinyTapeout's whole template file, with one value changed
+>   since: see `hardening-choices.md`.
+> - **P6.** The two Verilog files that are copied from saltworks have no licence
+>   header. The repository's `LICENSE` covers them.
+> - **P8 and C.1.** `tools-ref` was never pinned.
+> - **C.1, C.2 and D** speak of a proof about the fabric's netlist, or about the one that
+>   TinyTapeout's flow makes. Neither proof was made. The proof reads the netlist of the
+>   2×2 element, from our own synthesis run.
+> - **C.4** is closed: the repository is public, and all its Actions pass.
+
 ## A. Prepared by the fleet — no account, no card
 
 | # | Item | State |

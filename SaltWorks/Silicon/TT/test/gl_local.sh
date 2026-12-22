@@ -10,7 +10,8 @@
 # the `gds` workflow -- which is blocking for submission. Finding an X-propagation
 # or reset problem here costs a minute; finding it there costs a CI cycle.
 #
-# ⚠️ WHAT THIS IS NOT. It is NOT the artifact the equivalence proof targets:
+# ⚠️ WHAT THIS IS NOT. It is not the netlist that TinyTapeout's flow makes (and the
+# equivalence proof reads neither: it reads the 2x2 element's own netlist):
 #   * UNPOWERED -- so `-DGL_TEST` is deliberately NOT passed, and neither the
 #     cell models nor our top module carry VPWR/VGND. TT's shuttle builds POWERED
 #     netlists (`powered_netlists: true`), and CI runs the powered form.
