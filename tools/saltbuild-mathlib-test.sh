@@ -22,7 +22,7 @@ set -u
 SB="${1:-$(cd "$(dirname "$0")" && pwd)/saltbuild.sh}"
 # ⛔ A SKIP IS NOT A PASS: exit 3, so a caller that reads only the return code cannot take "nothing ran" for green (the helm's read of #125, LOW 1).
 FLOCK="$(command -v flock)" || { echo "SKIP: no flock(1) on PATH — saltbuild itself refuses to run here (exit 3: NOT a pass)"; exit 3; }
-TD="$(mktemp -d "${TMPDIR:-/tmp}/sb-mathlib.XXXXXX")"
+TD="$(mktemp -d "${TMPDIR:-/tmp}/sb-mathlib.XXXXXX")" || { echo "no scratch folder: nothing was run" >&2; exit 1; }; [ -d "$TD" ] || exit 1
 pass=0; fail=0
 ok(){ printf '  PASS %s\n' "$1"; pass=$((pass+1)); }
 no(){ printf '  FAIL %s — %s\n' "$1" "$2"; fail=$((fail+1)); }

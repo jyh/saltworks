@@ -13,7 +13,7 @@
 # shown to discriminate.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/saltqueue-selftest.XXXXXX")"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/saltqueue-selftest.XXXXXX")" || { echo "no scratch folder: nothing was run" >&2; exit 1; }; [ -d "$TMP" ] || exit 1
 trap 'rm -rf "$TMP"' EXIT
 LOCK="$TMP/lock"
 . "$HERE/saltqueue.sh"
