@@ -25,7 +25,8 @@ consumers, and the compiler's IR/spec modules — truncated at exactly two named
 boundaries:
 
 1. `SaltWorks/Stack/Program.lean` (9,318 lines) — imported by `StraightLine.lean`
-   but EXCLUDED: it is the executive+app stack row's file; counting it here would
+   but EXCLUDED: it is the application row's file (this line said "executive+app
+   stack" until 2026-12-21: see the last section); counting it here would
    double-count across rows (the overlap hazard named in the 8/14 size-table audit).
 2. `SaltWorks/Tactic/AuditAxioms.lean` — imported by `ISA.lean` but EXCLUDED:
    corpus-wide audit-gate infrastructure, belonging to no size row.
@@ -100,4 +101,34 @@ for f in fs:
         for s in range(5067, x - 1, -1): dp[k][s] += dp[k - 1][s - x]
 print(len(fs), dp[13][5067])   # 123 36883243374452
 PY
+```
+
+## The other Lean rows, recounted 2026-12-21
+
+The size table of arXiv:2608.21356 (versions 1 and 2) has three more Lean rows. Each is
+one directory at `3602d5f` (2026-08-12), and each count reproduces to the line. Two of
+them have a wrong name:
+
+| Row as printed | Lines | What the lines are |
+|---|---|---|
+| Verified executive + application stack | 11,001 | `SaltWorks/Stack/`, 5 files: the sorting program, its specification and its proofs, and gate-level proofs about processor circuit blocks designed in Lean (adder, PC, ALU select, register read and write, decoder, immediates). The second part is `Program.lean` lines 3310 to 8947, about half of the row. **No file there is about the executive.** |
+| Silicon flow: importer, equivalence, cell models | 4,251 | `SaltWorks/Silicon/`, 20 files. 1,765 of the lines, the 7 files of `Imported/`, are generated netlists. **The importer is not in the count:** it is Python (`SaltWorks/Silicon/Importer/`). |
+| Certificates (systems side) | 1,884 | `SaltWorks/Certs/`, 6 files; one, `Compiler.lean` (321 lines), is also in the compiler row, and `Executive.lean` (320 lines) is in this row only |
+
+The executive is `SaltWorks/HDL/ExecutiveX0.lean`, `ExecutiveX1.lean` and
+`ExecutiveX2.lean`: 711 lines at the same commit. The compiler's list above gives 5,493
+lines there (5,510 at `c63e695`, two days later).
+
+The table's Verilog row, "Agent-written RTL", has the right count and the wrong name: see
+the addendum of `docs/silicon-figure3-verilog-split-0812.md`.
+
+```sh
+c=3602d5f
+count() { git ls-tree -r --name-only $c -- "$@" | grep '\.lean$' | while read f; do git show $c:$f; done | wc -l; }
+count SaltWorks/Stack      # 11001
+count SaltWorks/Silicon    # 4251
+count SaltWorks/Silicon/Imported    # 1765
+count SaltWorks/Certs      # 1884
+count SaltWorks/HDL/ExecutiveX0.lean SaltWorks/HDL/ExecutiveX1.lean SaltWorks/HDL/ExecutiveX2.lean   # 711
+count SaltWorks/Certs/Compiler.lean SaltWorks/HDL/{CompileE,CompileS,WhileSim,WhileScheme,IteScheme,BlockCalc,RegMap,TinyRustN0,StraightLine,ISA}.lean   # 5493
 ```
