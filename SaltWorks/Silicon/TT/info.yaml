@@ -6,14 +6,14 @@
 #   * all 24 pinout keys must be present (may be empty) and >=1 non-empty
 #   * top_module must start with tt_um_
 # ⚠️ source_files must be kept in sync BY HAND with PROJECT_SOURCES in
-#    test/Makefile -- nothing checks that they agree.
+#    test/Makefile -- nothing in TinyTapeout's flow checks that they agree.
 yaml_version: 6
 
 project:
   title:       "Verified 2x2 element in the 8x8 fabric of a bit-serial Batcher-banyan switch"
   author:      "Jason Hickey"
   discord:     ""
-  description: "A self-routing 8x8 packet switch fabric of twelve 2x2 elements, whose element's gate netlist is proved equivalent to its Lean specification inside the Lean kernel. Recreates the banyan half of US Patent 4,910,730 (1988)."
+  description: "A self-routing 8x8 packet switch fabric of twelve 2x2 elements, whose element's gate netlist is proved equivalent to its Lean specification inside the Lean kernel. Follows the banyan half of US Patent 4,910,730 (filed 1988, issued 1990)."
   language:    "Verilog"
   clock_hz:    25000000
 
@@ -27,7 +27,7 @@ project:
     - "banyan_fabric.v"
     - "bitserial_switch.v"
 
-# Frame format (docs/silicon-frame-protocol-0806.md):
+# Frame format (docs/silicon-frame-protocol-0806.md in github.com/jyh/saltworks):
 #   cycle 0 ACT, 1 a2 | cycle 2 ACT, 3 a1 | cycle 4 ACT, 5 a0 | cycle 6+ payload
 # The activity bit is repeated once per stage because an interior stage can only
 # latch a ROUTED activity bit and upstream has not decided at cycle 0.

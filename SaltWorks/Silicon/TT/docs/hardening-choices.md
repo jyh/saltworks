@@ -1,16 +1,17 @@
-# `src/config.json` — why these two numbers, and why nothing else
+# `src/config.json` — two of its settings, and why they suit this design
 
-JSON has no comments, and `src/config.json` is read by a schema-validating tool.
-Commentary belongs here, not in there: a `"//"` key is a setting to a parser that
-does not know it is a joke, and duplicate `"//"` keys are not even reliably legal
-JSON. The file ships with exactly two keys.
+`src/config.json` is TinyTapeout's template file with one value changed: `CLOCK_PERIOD`
+was the template's 20 until 2026-08-09, and the submitted design was hardened with
+that. Our notes on the file are here, not in it. The first commit of this design, on 2026-08-06, had those two keys
+alone, and hardening failed: without the template's `FP_SIZING: absolute` the die came
+out smaller than the pin frame. Commit `f9a8ca0`, nine minutes later, restored the
+file.
 
-## `CLOCK_PERIOD: 20`
+## `CLOCK_PERIOD: 40`
 
-20 ns is 50 MHz — **deliberately faster than the 25 MHz `info.yaml` requests**,
-so signoff carries ~2× setup margin over the rate we claim. The core is nowhere
-near binding: the data path is three stages of two-way muxing, a handful of gate
-delays.
+40 ns is 25 MHz, the rate that `info.yaml` requests. The submitted design used 20 ns,
+twice as fast, and its signoff had no setup violation at that. The core is nowhere near
+binding: the data path is three stages of two-way muxing, a handful of gate delays.
 
 The real ceiling is not the core, it is the pad: **the TT pad's maximum OUTPUT
 rate is 33 MHz, half its input ceiling**, and a bit-serial fabric toggles every
@@ -24,8 +25,8 @@ margin as safety.
 
 ## `PL_TARGET_DENSITY_PCT: 60`
 
-TT's docs say 60; TT's FAQ says 62. They disagree, and 60 is the documented
-default. It is not a close call here either way: the wrapper synthesizes to
+60 is TinyTapeout's default. The file's own comment says that values up to 80 have
+worked for some users; the FAQ says around 62. It is not a close call here either way: the wrapper synthesizes to
 **268 cells / 2,143 µm² — 11.9 % of one tile, 3.0 % of the four bought**, so
 placement density is far from binding.
 
