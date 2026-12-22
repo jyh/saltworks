@@ -10,13 +10,15 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 TTDIR=${TTDIR:-$HOME/projects/claude/seats/silicon/tt-neural-dataflow-fabric}
 OUT=${OUT:?set OUT to a scratch directory}; mkdir -p "$OUT/rtl"
-REF=01e19f7; RUN=34058427540
+REF=01e19f7
 GL_SHA256=38a4686f264fe8143f2a1e6939bd2058c14c28abd5d77a05f9f85fd3aede209c
+GL_URL=https://raw.githubusercontent.com/TinyTapeout/tinytapeout-sky-26c/17b56199e6b77b35e2da9fd6bbbd2fe21506d846/projects/tt_um_saltworks_ndf_c32/tt_um_saltworks_ndf_c32.v
 PDKV=8afc8346a57fe1ab7934ba5a6056ea8b43078e71
 SRCS="tt_um_saltworks_ndf_c32.v banyan_fabric.v bitserial_switch.v busadapt8.v core32.v mac_cell_signed_shell.v plane32bus.v ser_organ.v"
 for f in $SRCS; do git -C "$TTDIR" show "$REF:src/$f" > "$OUT/rtl/$f"; done
 GLNL=${GLNL:-$OUT/gl/tt_submission/tt_um_saltworks_ndf_c32.v}
-[ -f "$GLNL" ] || gh run download "$RUN" -R jyh/tt-neural-dataflow-fabric -n tt_submission -D "$OUT/gl"
+# the run's own artifact expired on 2026-12-05; the shuttle's repository serves the same bytes (the sha256 below decides)
+[ -f "$GLNL" ] || { mkdir -p "$(dirname "$GLNL")"; curl -fsSL -o "$GLNL" "$GL_URL"; }
 [ "$(shasum -a 256 "$GLNL" | cut -d' ' -f1)" = "$GL_SHA256" ] || { echo "⛔ netlist sha256 mismatch"; exit 2; }
 LIB=$(find "$HOME/.volare" -path "*$PDKV/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib" 2>/dev/null | head -1)
 [ -n "$LIB" ] || { echo "⛔ sky130A $PDKV liberty not found"; exit 2; }

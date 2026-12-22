@@ -47,7 +47,7 @@ The full-width emission needs a shift-enable port on serSeq (+32 selects, 99
 this feeds measures area/timing/DRC/LVS/antenna, which that choice does not move.
 """
 
-CELLS = 3          # cells 0-2 carry the 2-2-1 demo; cell 3 is clocked-but-idle
+CELLS = 3          # cells 0-2 carry the 2-2-1 demo; cell 3 is in the RTL, tied off, and synthesis removes it
 NBITS = 32
 
 # ── RUNG-ZERO VARIANT, ADDED 2026-08-18 ────────────────────────────────────────

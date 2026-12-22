@@ -9,6 +9,11 @@ the ruled top. Everything else describes the fabric/neuron complex, which both
 candidate tops carried unchanged.
 -->
 
+> **📌 2026-12-22, after submission.** This is the staging copy of the datasheet, from before the
+> design was submitted. The datasheet of the submitted design is `docs/info.md` in
+> `jyh/tt-neural-dataflow-fabric`. It is longer, it has the erratum on `SRA`, `SRAI` and `LW`, and
+> it describes the cocotb bench, which this copy says does not exist.
+
 ## How it works
 
 This is a **bit-serial neural dataflow fabric**: signed multiply-accumulate cells
@@ -62,8 +67,9 @@ signed-off gate netlist (saltworks'
 `SaltWorks/Silicon/Formal/refine_w5/run_w5.sh`).
 The signed accumulation is proved
 for the drive schedule the design specifies. **The sequencer that produces that
-schedule, the pin wrapper, and the fabric glue are hand-written RTL and are not part
-of either proof.** A layout of this composition measures area, timing, DRC, LVS and
+schedule, the pin wrapper, and the fabric glue are agent-written RTL: neither proof of the
+cell covers them, and the tile's miter compares them with the netlist, not with a
+specification.** A layout of this composition measures area, timing, DRC, LVS and
 antenna — it is not a functional demo and not a proof of the whole.
 
 ## How to test
