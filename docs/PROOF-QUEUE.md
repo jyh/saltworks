@@ -84,7 +84,7 @@ been wrong **with every placement certificate still green** | a field that resis
 > **📌 NAMED DEBT, PROVEN AND SCHEDULED (not lost, not silently shipped).** The parallel fan-out
 > minted **11 duplicated helpers** across the seven Q4/Q7 modules. A shared module proving each
 > ONCE is **built and seat-verified** (`Built=1 Replayed=0`, 13 ticks) — with the replacement claim
-> *machine-checked*: 24 `CallsiteCheck` rows restate each original copy and prove it by the shared
+> *machine-checked*: 23 `CallsiteCheck` rows ("24" until 2026-12-21) restate each original copy and prove it by the shared
 > lemma, so a lemma serving only one caller would have failed to elaborate. 9 of 11 are
 > byte-identical; 2 differ in PROOF only, not statement.
 > ⛔ **It is deliberately NOT landed yet: landing `Shared` unwired would create a THIRD copy of each

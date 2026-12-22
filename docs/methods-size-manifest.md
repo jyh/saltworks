@@ -5,7 +5,7 @@ Captain's cleanup ruling. The historical figure **5,067 lines / 13 files was not
 reproducible**: the 13-file list was recorded nowhere, no canonical reading of the
 compiler neighborhood produces it (named-modules gives 10 files / 5,189; adding the
 certificate file gives 11 / 5,510; the true import closure gives 39 / 24,338), and
-subset-sum over the corpus shows 145 distinct 13-file subsets summing to 5,067 — the
+about 37 trillion sets of 13 Lean files sum to 5,067 (corrected 2026-12-21 from "145") — the
 pair identifies nothing. From this date forward the row is derived from THIS file
 list and never re-derived from prose.
 
@@ -78,7 +78,26 @@ No 13-file reading reproduces it and none was forced. The compiler neighborhood
 enumerated above has 11 files totaling 5,510 — already ABOVE 5,067 — so no
 extension of the normative list to 13 files can sum to 5,067, and no principled
 13-file subset of it exists (a subset of 13 would exceed the list's size). The
-8/14 size-table audit found 145 distinct 13-file subsets of the wider corpus
-summing to 5,067, with no universe or command recorded for any of them — the
+8/14 size-table audit printed 145 such subsets of the wider corpus and recorded no universe
+or command; the recount at the foot of this file gives 36,883,243,374,452 — the
 pair identifies nothing. The figure is retired as NOT INDEPENDENTLY REPRODUCIBLE
 AS PRINTED; this manifest replaces it.
+
+## The recount of 2026-12-21
+
+The number of 13-file subsets that sum to 5,067, over the 123 Lean files of `c63e695`
+(the public name of `a7935be`; `docs/ledger-tools/flip-sha-map-0816.tsv`):
+
+```sh
+python3 - <<'PY'
+import subprocess
+g = lambda *a: subprocess.run(["git", *a], capture_output=True, check=True).stdout
+fs = [f for f in g("ls-tree", "-r", "--name-only", "c63e695").decode().split("\n") if f.endswith(".lean")]
+dp = [[0] * 5068 for _ in range(14)]; dp[0][0] = 1
+for f in fs:
+    x = g("show", "c63e695:" + f).count(b"\n")
+    for k in range(13, 0, -1):
+        for s in range(5067, x - 1, -1): dp[k][s] += dp[k - 1][s - x]
+print(len(fs), dp[13][5067])   # 123 36883243374452
+PY
+```
