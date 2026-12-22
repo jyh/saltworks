@@ -9,8 +9,10 @@ method — rests on a proof kernel no hallucinated proof can pass: mathematical
 claims travel between agents as kernel-checked artifacts, and human attention is
 reserved for statements, designs, and rulings. Verification is stated link by
 link, from the Lean 4 kernel to SAT-checked equivalence at the silicon boundary.
-We include the complete accounting: theorem provenance, a pre-registered token
-meter, and an error ledger, constituted from the campaign's append-only logs.
+We include the accounting: theorem provenance; a token meter, whose counting rules
+were written down on the campaign's first morning, after the work that it counts had
+begun, and amended by dated addenda; and an error ledger, constituted from the
+campaign's append-only logs.
 
 ## Correction, 2026-10-05
 
@@ -160,8 +162,9 @@ This repository is a record first and a library second. Three kinds of documents
 live in `docs/`, and they are read differently:
 
 - **Preregistrations** ([`docs/measurement-preregistration.md`](docs/measurement-preregistration.md)
-  and the `*-PREREG-*` files): commitments written before their measurements ran —
-  including the token meter named above. Read these first when evaluating any
+  and the `*-PREREG-*` files): commitments written before their measurements ran.
+  The token meter named above is an exception: its first rules were written nine hours
+  after its window had opened (ADDENDUM 6 of that file). Read these first when evaluating any
   claimed result; the matching scores and retractions sit beside them under the
   same name stem.
 - **Evidence ledgers** (`docs/EVIDENCE-*.md`, [`docs/ledger-tools/`](docs/ledger-tools/)): the error
