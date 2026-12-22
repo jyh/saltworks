@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-# PORTED (2026-12-22) from saltbench scripts/push_range_test.py at 72032680 (saltbench #548 and #556; first ported in row 297,
+# PORTED (2026-12-22) from saltbench scripts/push_range_test.py at 16201502 (saltbench #548, #556 and #558; first ported in row 297,
 #   2026-12-20). Every line after these four is byte-equal to that file's lines 2 on, so each #NNN below is a saltbench pull
 #   request; the workflow it reads is this repo's.
-#   Check: tail -n +6 scripts/push_range_test.py | cmp - <(git -C <saltbench> show 72032680:scripts/push_range_test.py | tail -n +2)
+#   Check: tail -n +6 scripts/push_range_test.py | cmp - <(git -C <saltbench> show 16201502:scripts/push_range_test.py | tail -n +2)
 """push_range_test.py -- drive the "scan the pushed delta" steps of .github/workflows/scrub.yml on scratch repos.
 
 WHY THIS EXISTS (row 280, 2026-12-20). The range those steps compute was reasoned about and driven once by hand (rewind and no-op,
@@ -60,7 +60,12 @@ def blocks(path, step="scan the pushed delta", D="main"):
             ind = len(l) - len(l.lstrip())
             j = i + 1
             while j < len(lines) and not lines[j].strip().startswith("run: |"):
+                t = lines[j].strip()
+                if t and not t.startswith("#") and len(lines[j]) - len(lines[j].lstrip()) <= ind:
+                    j = len(lines)   # row 333: the step has ended (the next step, or the job's end) and it held no block
                 j += 1
+            if j >= len(lines):
+                continue
             run_ind = len(lines[j]) - len(lines[j].lstrip())
             body, k = [], j + 1
             while k < len(lines) and (lines[k].strip() == "" or len(lines[k]) - len(lines[k].lstrip()) > run_ind):
