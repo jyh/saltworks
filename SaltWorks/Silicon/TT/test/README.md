@@ -1,13 +1,15 @@
 # Testbench — the silicon twin of the kernel certificate
 
 `test.py` drives **the same 255 sorted, concentrated destination sets** that
-`SaltWorks.Silicon.Equiv.FabricRoutes.fabric_routes` quantifies over in the Lean
-kernel: same frames, same payloads, same expected outputs. One suite is checked
-by kernel reduction, the other by a simulator against real gates.
+`fabric_routes` (saltworks, `SaltWorks/Silicon/Equiv/FabricRoutes.lean`) quantifies
+over in the Lean kernel: same frames, same payloads, same expected outputs. The
+theorem is about a Lean model of the fabric and is checked by kernel reduction; the
+bench runs a simulator on the RTL or on gates.
 
 **254 of the 255 are partial load, and that is the design constraint.** At full
 load, sortedness forces `dest = id`, every switch sits straight, and a broken
-element passes. A suite that only ran full load would be vacuous.
+element can pass: the one with the bug of the third test below does. A suite that
+only ran full load would have missed that bug.
 
 ## Running it
 
@@ -50,7 +52,7 @@ at all about hold — see `../docs/submission-checklist.md` §C.3.
 |---|---|
 | `test_counter_alignment` | the frame counter and `valid` track the cycle index the driver *believes* it is driving. Every other test rests on that belief, so it is checked, not assumed — an off-by-one would otherwise show up as a silently mis-aligned pass |
 | `test_routes_all_255_scenarios` | every packet arrives on the line its address names, and every unaddressed line is idle, over the eight payload cycles. Frames run back to back with **no reset between them**, which additionally exercises self-initialisation |
-| `test_vectors_discriminate` | a **positive control on the STIMULI, not on the DUT**: the same vectors against a Python mirror of the element carrying the routing bug found on 8/6 at 10:52. It fails 254/255 — so the vectors bite. A suite that cannot fail proves nothing, and this one demonstrates it can, on every CI run |
+| `test_vectors_discriminate` | a **positive control on the STIMULI, not on the DUT**: the same vectors against a Python mirror of the element carrying the routing bug found on 8/6 at 10:52. It fails 247/255 — so the vectors bite — and it passes the full-load case. (An earlier mirror here also had its second output reversed, and failed 254.) A suite that cannot fail proves nothing, and this one demonstrates it can, on every CI run |
 
 The third one is deliberately narrow in what it claims. It says the vectors
 discriminate. It says nothing by itself about the DUT; the other two do that.
@@ -58,5 +60,5 @@ discriminate. It says nothing by itself about the DUT; the other two do that.
 ## Before you edit either file
 
 `PROJECT_SOURCES` here and `source_files` in `../info.yaml` **must agree, and
-nothing in TinyTapeout's flow checks that they do.** `../validate.py` does — run
-it after touching either.
+nothing in TinyTapeout's flow checks that they do.** `../validate.py` does — run it
+after touching either.
