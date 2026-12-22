@@ -892,11 +892,14 @@ def base_module(root, base):
 def base_claim_shas(bm, root, base, path, text):
     """-> the claim hashes the BASE gate sees in this one file: the base module's own scan() over a one-file repo (so a base that
     gates docstrings, or not, decides for itself), with the base's ledger prefixes."""
+    led = git_show(root, base, LEDGERS_FILE)
+    # `d` is a repository of its own: with a caller's GIT_DIR or GIT_INDEX_FILE left in the environment, `init`, `add` and the base's scan()
+    #   below act on the CALLER's (self-test W12). The caller's variables are put back; every other git call here still honours them.
+    caller = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("GIT_")}
     d = tempfile.mkdtemp(prefix="prose-lean-bview-")
     try:
         subprocess.run(["git", "-C", d, "init", "-q"], check=True, capture_output=True)
         files = {path: text}
-        led = git_show(root, base, LEDGERS_FILE)
         if led is not None:
             files[LEDGERS_FILE] = led
         for rel, txt in files.items():
@@ -910,6 +913,7 @@ def base_claim_shas(bm, root, base, path, text):
         except (Exception, SystemExit):
             return None                          # AEG G3: a crash in the BASE's scan() leaves the row UNLICENSED; it never crashes this checker
     finally:
+        os.environ.update(caller)
         shutil.rmtree(d, ignore_errors=True)
 
 
