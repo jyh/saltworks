@@ -224,7 +224,7 @@ theorem cD_ok : cD.all routesOK = true := by decide +kernel
 
 /-- **D4.** For every one of the 255 sorted, concentrated destination sets, every
 packet's payload arrives on the line its address names, and every unaddressed
-line stays idle — checked inside the kernel.
+line is idle, over the eight payload cycles — checked inside the kernel.
 
 Partial load throughout: a set of size `n < 8` leaves `8 - n` sources idle, which
 is exactly the condition that produces idle ports at interior stages. -/

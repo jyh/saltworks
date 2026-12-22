@@ -9,6 +9,11 @@ the ruled top. Everything else describes the fabric/neuron complex, which both
 candidate tops carried unchanged.
 -->
 
+> **📌 2026-12-22, after submission.** This is the staging copy of the datasheet, from before the
+> design was submitted. The datasheet of the submitted design is `docs/info.md` in
+> `jyh/tt-neural-dataflow-fabric`. It is longer, it has the erratum on `SRA`, `SRAI` and `LW`, and
+> it describes the cocotb bench, which this copy says does not exist.
+
 ## How it works
 
 This is a **bit-serial neural dataflow fabric**: signed multiply-accumulate cells
@@ -27,8 +32,9 @@ payload. `sof` (on `uio_in[6]`) realigns every counter in the design to frame ze
 so a host that loses sync recovers by pulsing one pin.
 
 **The computation.** A 22-frame timetable drives a **2-2-1 schedule**: three cells
-compute two hidden units and one output. Cells 0–2 carry the demo; cell 3 is
-clocked but idle, present so the array is uniform. Each cell accumulates a signed
+compute two hidden units and one output. Cells 0–2 carry the demo. Cell 3
+is instantiated in the RTL so that the array is uniform, but nothing uses its output,
+and synthesis removed it: the signed-off netlist holds cells 0–2 only. Each cell accumulates a signed
 product bit-serially, with the sign handled on the final cycle of the frame. Three
 serialiser organs read the accumulators back out onto the fabric.
 
@@ -61,8 +67,9 @@ signed-off gate netlist (saltworks'
 `SaltWorks/Silicon/Formal/refine_w5/run_w5.sh`).
 The signed accumulation is proved
 for the drive schedule the design specifies. **The sequencer that produces that
-schedule, the pin wrapper, and the fabric glue are hand-written RTL and are not part
-of either proof.** A layout of this composition measures area, timing, DRC, LVS and
+schedule, the pin wrapper, and the fabric glue are agent-written RTL: neither proof of the
+cell covers them, and the tile's miter compares them with the netlist, not with a
+specification.** A layout of this composition measures area, timing, DRC, LVS and
 antenna — it is not a functional demo and not a proof of the whole.
 
 ## How to test

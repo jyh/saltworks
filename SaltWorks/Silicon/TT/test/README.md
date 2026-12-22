@@ -49,7 +49,7 @@ at all about hold — see `../docs/submission-checklist.md` §C.3.
 | test | what it establishes |
 |---|---|
 | `test_counter_alignment` | the frame counter and `valid` track the cycle index the driver *believes* it is driving. Every other test rests on that belief, so it is checked, not assumed — an off-by-one would otherwise show up as a silently mis-aligned pass |
-| `test_routes_all_255_scenarios` | every packet arrives on the line its address names, and every unaddressed line stays idle. Frames run back to back with **no reset between them**, which additionally exercises self-initialisation |
+| `test_routes_all_255_scenarios` | every packet arrives on the line its address names, and every unaddressed line is idle, over the eight payload cycles. Frames run back to back with **no reset between them**, which additionally exercises self-initialisation |
 | `test_vectors_discriminate` | a **positive control on the STIMULI, not on the DUT**: the same vectors against a Python mirror of the element carrying the routing bug found on 8/6 at 10:52. It fails 254/255 — so the vectors bite. A suite that cannot fail proves nothing, and this one demonstrates it can, on every CI run |
 
 The third one is deliberately narrow in what it claims. It says the vectors
