@@ -93,9 +93,13 @@ A reader who had written none of this page compared it with the sources. These s
 - **The store.** "A store between the two `LW`s was measured and is harmless": the one store
   measured went to another address.
 - **`LUI`.** Its test was said to fail through an `SRA`. The test writes `sra` with a constant, and
-  the assembler encodes that as `SRAI`.
+  the assembler encodes that as `SRAI`. So "those two paths", whose correction makes the tests of
+  `LUI` and `SW` pass, are now "the shifts and the load path".
 - **"The other 28 conform"** stood without its two conditions, on `sof` and on the addresses.
 - **"Measured at the pins"** is true of the results, not of the addresses.
+- **"A variant with a single `LW` stores `0x00000000`"**: the record gives that variant for the
+  RTL only, and its program is not in this repository. The sentence now names a measurement that the
+  script repeats on the RTL and on the netlist.
 - **"Agree cycle for cycle on every test"**: what is compared is the result and the total number of
   cycles of each test.
 - **"Lifted from it so the two cannot drift"**: nothing compares the datasheet with this page, and

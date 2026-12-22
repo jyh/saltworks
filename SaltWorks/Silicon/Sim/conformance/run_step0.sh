@@ -93,7 +93,7 @@ for s in "$RVTESTS"/isa/rv32ui/*.S; do
     cy=$(echo "$r" | sed -n 's/.* cycles=\([0-9]*\).*/\1/p'); pm=$(echo "$r" | sed -n 's/.*phase_mismatch=\([0-9]*\).*/\1/p')
     [ "$pm" = 0 ] || { row="$row VOID(phase) |"; continue; }
     if [ "$h" = 1 ] && [ "$hv" = 00000001 ]; then row="$row PASS ($cy cyc) |"
-    elif [ "$h" = 1 ]; then row="$row **FAIL test $(( 0x$hv >> 1 ))** |"
+    elif [ "$h" = 1 ]; then row="$row **FAIL test $(( 0x$hv >> 1 ))** ($cy cyc) |"
     else row="$row TIMEOUT |"; fi
   done
   echo "$row"
