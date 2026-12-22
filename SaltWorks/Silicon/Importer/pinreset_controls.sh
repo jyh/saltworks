@@ -22,7 +22,7 @@ SELF="$(cd "$(dirname "$0")" && pwd)"
 cd "$SELF/../../.." || exit 2
 IMP=SaltWorks/Silicon/Importer/import_netlist.py
 FX=SaltWorks/Silicon/Importer/fixtures
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) && [ -d "$TMP" ] || { echo "no scratch folder: nothing was run" >&2; exit 2; }; trap 'rm -rf -- "${TMP:?}"' EXIT
 fail=0; n=0
 
 # row <label> <fixture> <expect:PASS|RED> <inputs> [pin-reset-net]

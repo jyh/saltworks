@@ -43,7 +43,8 @@
 
 set -u
 selftest() {
-  T=$(mktemp -d); trap 'rm -rf "$T"' RETURN; rc=0
+  # `cd ""` succeeds and stays: with no folder the repositories below would be made in the CALLER's
+  T=$(mktemp -d) && [ -d "$T" ] || { echo "no scratch folder: nothing was run" >&2; return 2; }; trap 'rm -rf -- "${T:?}"' RETURN; rc=0
   ( cd "$T" && git init -q --bare remote.git && git init -q w && cd w \
     && git config user.email s@x && git config user.name s \
     && git symbolic-ref HEAD refs/heads/trunk \

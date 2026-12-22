@@ -11,7 +11,8 @@
 # The audit arm already does this for its single target file (PRESHA/POSTSHA -> "UNPINNED").
 # This is that guard widened to the tree the BUILD arm actually reads.
 set -uo pipefail
-T=$(mktemp -d)
+# `cd ""` succeeds and stays: with no folder the lines below would set an identity and commit in the CALLER's repository
+T=$(mktemp -d) && [ -d "$T" ] || { echo "no scratch folder: nothing was run" >&2; exit 2; }
 cd "$T" || exit 2
 git init -q . && git config user.email t@t && git config user.name t
 echo seed > seed.txt && git add seed.txt && git commit -qm seed
@@ -50,4 +51,4 @@ echo "(lake writes .lake/build artifacts; .gitignore must cover them or every ru
 printf '.lake/\n' > .gitignore && git add .gitignore && git commit -qm ignore
 run_with_detector "mkdir -p .lake/build && echo artifact > .lake/build/out.olean; sleep 1"
 
-rm -rf "$T"
+rm -rf -- "${T:?}"
