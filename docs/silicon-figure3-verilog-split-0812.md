@@ -65,3 +65,18 @@ so it is structural rather than behavioural and the classification stands.
 - **Not a provenance claim.** "Generated" here means *emitted by a tool*, not
   *kernel-emitted*. The kernel-emission lineage is a separate question and is
   answered by the wrapper's instance list, never by a file marker.
+
+## ADDENDUM 2026-12-21: "HAND-RTL" IS THE WRONG NAME FOR THE 71 FILES
+
+The counts above stand: 71 files and 22,679 lines at `3602d5f` do not have the marker.
+The name does not. The row is Verilog **other than synthesized netlists**, and it holds:
+
+- agent-written designs;
+- test benches and test inputs, under `SaltWorks/Silicon/Sim/` and `SaltWorks/Silicon/TT/test/`;
+- files that a Lean program printed from Lean designs. `mac_cell_signed_shell.v` (1,011
+  lines) and `ser_organ.v` (306 lines) are two of them: `docs/hdl-tools/emit_seq.sh`
+  prints both, and the submitted chip carries the same bytes.
+
+By the shape of their text, 15 of the 71 files (11,195 lines) are the Lean printer's.
+That is a reading of the shape, not a record of how each file was made. Versions 1 and 2
+of arXiv:2608.21356 print this row as "Agent-written RTL"; version 3 renames it.

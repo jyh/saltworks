@@ -100,7 +100,14 @@ jobs:
           #   rewritten branch is scanned against the base it will merge into, not
           #   against a tip that is no longer its history.
           #   `--is-ancestor` already implies the object exists, so no cat-file is kept.
-          if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
+          # row 329: THE NEW TIP IS ALREADY ON THE DEFAULT BRANCH (a branch fast-forwarded along it, or cut at one of its commits). The
+          #   push adds no commit: the default branch's own run read them when they landed, and scanning them again refused a clean branch
+          #   for residue the mainline's ratchets accept. Never for the default branch itself, nor when the run names no ref: those are read.
+          if [ "${GITHUB_REF:-refs/heads/$DEF}" != "refs/heads/$DEF" ] \
+             && git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEF" 2>/dev/null; then
+            RANGE=none
+            echo "this push adds no commit: its tip is on origin/$DEF already. No range to scan."
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
              && git merge-base --is-ancestor "$BEFORE" HEAD 2>/dev/null \
              && [ "$BEFORE" != "$(git rev-parse HEAD)" ]; then
             RANGE="$BEFORE..HEAD"
@@ -142,8 +149,10 @@ jobs:
             echo "      no usable merge-base, no parent commit). Refusing to guess."
             exit 1
           fi
-          echo "scanning $RANGE"
-          python scripts/check_commit_trailers.py --range "$RANGE"
+          if [ "$RANGE" != none ]; then
+            echo "scanning $RANGE"
+            python scripts/check_commit_trailers.py --range "$RANGE"
+          fi
       # ⛔ desk QF: THE DELTA ABOVE CANNOT SEE A COMMIT WHOSE OWN RUN WAS CANCELLED. A rapid push cancels the run on the
       #   older tip, and the next run's range `$BEFORE..HEAD` STARTS AT that tip — a `..` range excludes its start — so the
       #   one commit that lost its scan is exactly the one the next scan begins after, while every consumer reads green
@@ -218,7 +227,14 @@ jobs:
           #   rewritten branch is scanned against the base it will merge into, not
           #   against a tip that is no longer its history.
           #   `--is-ancestor` already implies the object exists, so no cat-file is kept.
-          if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
+          # row 329: THE NEW TIP IS ALREADY ON THE DEFAULT BRANCH (a branch fast-forwarded along it, or cut at one of its commits). The
+          #   push adds no commit: the default branch's own run read them when they landed, and scanning them again refused a clean branch
+          #   for residue the mainline's ratchets accept. Never for the default branch itself, nor when the run names no ref: those are read.
+          if [ "${GITHUB_REF:-refs/heads/$DEF}" != "refs/heads/$DEF" ] \
+             && git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEF" 2>/dev/null; then
+            RANGE=none
+            echo "this push adds no commit: its tip is on origin/$DEF already. No range to scan."
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
              && git merge-base --is-ancestor "$BEFORE" HEAD 2>/dev/null \
              && [ "$BEFORE" != "$(git rev-parse HEAD)" ]; then
             RANGE="$BEFORE..HEAD"
@@ -262,19 +278,21 @@ jobs:
             echo "      no usable merge-base, no parent commit). Refusing to guess."
             exit 1
           fi
-          echo "scanning $RANGE"
-          python scripts/check_private_paths.py --range "$RANGE"
-          # ⛔ THE SAME RANGE, NOT ANOTHER COPY OF ITS LOGIC. Subjects (lane
-          # names and family references) and, forward only, bodies (lane names).
-          # The tip-only fallback above can name an OLD commit; there the
-          # baseline excuses the subject and never the body -- a stated limit.
-          python scripts/check_pr_descriptions.py --range "$RANGE"
+          if [ "$RANGE" != none ]; then
+            echo "scanning $RANGE"
+            python scripts/check_private_paths.py --range "$RANGE"
+            # ⛔ THE SAME RANGE, NOT ANOTHER COPY OF ITS LOGIC. Subjects (lane
+            # names and family references) and, forward only, bodies (lane names).
+            # The tip-only fallback above can name an OLD commit; there the
+            # baseline excuses the subject and never the body -- a stated limit.
+            python scripts/check_pr_descriptions.py --range "$RANGE"
+          fi
           # The branch name: a merge subject will quote it, and the forge
           # writes that subject where no hook runs.
           python scripts/check_pr_descriptions.py --ref "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
           # No NEW host or account name in what this push adds (ratchet: a verbatim move of a baselined
           # line is accepted; an edited line that keeps a name is new). Council 2026-10-07 ruling 3.
-          python scripts/check_infra_names.py --range "$RANGE"
+          if [ "$RANGE" != none ]; then python scripts/check_infra_names.py --range "$RANGE"; fi
       - name: tree ratchet -- residue the delta gate already fired on must not survive the next green
         run: |
           # The delta arm charges the commit that ADDS a private path; it cannot charge
@@ -658,5 +676,7 @@ jobs:
         if: success() || failure()
         run: |
           BASE=""
-          if [ "${{ github.event_name }}" = "pull_request" ]; then BASE="--base origin/${{ github.base_ref }}"; fi
+          # row 297 (saltbench #534, kent's F4 on saltbench #533): the REMOTE-TRACKING ref in full. "origin/<base>" was outranked by a tag
+          #   or local head of that name, which then chose the commit the baseline and ledgers may only shrink against.
+          if [ "${{ github.event_name }}" = "pull_request" ]; then BASE="--base refs/remotes/origin/${{ github.base_ref }}"; fi
           python3 scripts/check_prose_lean.py --verbose $BASE

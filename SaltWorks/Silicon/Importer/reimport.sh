@@ -143,13 +143,19 @@ run dmem8NL Dmem8.lean SaltWorks/Silicon/Flow/dmem8_nl.v dmem8 \
 # cannot establish; three copies were present tonight with three different
 # checksums. See Flow-docs/flop-treatment-0806.md for the pinned artifact
 # identity and both exact commands (they differ only by `--cut`).
+#
+# 2026-12-22: the artifact has expired, and the same bytes are public, by hash, in
+# the shuttle repository's history; that file's last section has the commands. What
+# keeps the two out of the byte-comparison now is their age: they were written
+# before the name tables, so today's importer gives their definitions back
+# unchanged and adds three.
 
 # A COUNT IS NOT A SCOPE. "$n datum(s), ALL REPRODUCE" is true no matter how few
 # are listed above, so the footer states the DENOMINATOR it was measured against
 # and names every committed datum this run did NOT reproduce. A datum that is
 # neither run nor named here is the failure this block exists to make impossible.
 committed=$(ls "$OUT"/*.lean 2>/dev/null | wc -l | tr -d ' ')
-excluded="RefComparator.lean(hand-written reference) Fabric.lean(CI-artifact source) FabricCut.lean(CI-artifact source)"
+excluded="RefComparator.lean(hand-written reference) Fabric.lean(older than the name tables; its netlist is public, by hash: flop-treatment-0806.md) FabricCut.lean(older than the name tables; its netlist is public, by hash: flop-treatment-0806.md)"
 uncovered=""
 for f in "$OUT"/*.lean; do
   b=$(basename "$f")
