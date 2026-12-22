@@ -39,13 +39,13 @@
 set -u
 SELF="$(cd "$(dirname "$0")" && pwd)"
 SILICON="$(cd "$SELF/.." && pwd)"
-SBOX=$(mktemp -d); trap 'rm -rf "$SBOX"' EXIT
+SBOX=$(mktemp -d) && [ -d "$SBOX" ] || { echo "no scratch folder: nothing was run" >&2; exit 2; }; trap 'rm -rf -- "${SBOX:?}"' EXIT
 fail=0; n=0
 
 # The sandbox mirrors the REPO-ROOT LAYOUT, because these tools locate their
 # inputs by climbing to it. Copying the subtree alone silently defeats them.
 ROOT="$SBOX/repo"
-pristine() { rm -rf "$ROOT"; mkdir -p "$ROOT/SaltWorks" "$ROOT/docs"
+pristine() { rm -rf -- "${ROOT:?}"; mkdir -p "$ROOT/SaltWorks" "$ROOT/docs"
              cp -R "$SILICON" "$ROOT/SaltWorks/Silicon"
              cp -R "$SELF/../../../docs/silicon-tools" "$ROOT/docs/" 2>/dev/null
              IMPDIR="$ROOT/SaltWorks/Silicon/Importer"; FLOW="$ROOT/SaltWorks/Silicon/Flow"; }

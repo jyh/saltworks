@@ -38,7 +38,7 @@ MOD="${2:?usage: d1t_check.sh <verilog-file> <module-name>}"
 [ -f "$REF"  ] || { echo "d1t: reference not found: $REF";  exit 2; }
 command -v yosys >/dev/null || { echo "d1t: yosys not on PATH"; exit 2; }
 
-WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+WORK="$(mktemp -d)" && [ -d "$WORK" ] || { echo "no scratch folder: nothing was run" >&2; exit 2; }; trap 'rm -rf -- "${WORK:?}"' EXIT
 
 echo "D1t — dmem_addr8 ADDRESS CHECKER"
 echo "  candidate : $CAND"

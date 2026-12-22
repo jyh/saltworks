@@ -69,8 +69,8 @@ scan() {  # $1 = file -> "hits|linenumbers"
 }
 
 if [ "$SELFTEST" = 1 ]; then
-  T=$(mktemp -d -t fencecheck)
-  trap 'rm -rf "$T"' EXIT
+  T=$(mktemp -d -t fencecheck) && [ -d "$T" ] || { echo "no scratch folder: nothing was run" >&2; exit 2; }
+  trap 'rm -rf -- "${T:?}"' EXIT
   rc=0
   chk() { # label file want_exit
     sh "$0" "$2" >/dev/null 2>&1; got=$?

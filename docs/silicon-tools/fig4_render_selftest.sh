@@ -14,7 +14,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 CLS="$HERE/fig4_classify.sh"; REN="$HERE/fig4_render.py"
 C32_SHA=8f413b2705ce4c815034c861f888fb4a5b8adee391afd3f817ebddb4aca4bf54
 NDF_SHA=3a8577e019d26e0921892c44353b0db74a6dcf76dd43f57879fe8a17ed15a541
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) && [ -d "$TMP" ] || { echo "no scratch folder: nothing was run" >&2; exit 2; }; trap 'rm -rf -- "${TMP:?}"' EXIT
 fail(){ echo "⛔ $1"; exit 1; }
 
 # ARM 0 — WRONG-DIE REFUSAL. The defect this whole campaign was made of was a

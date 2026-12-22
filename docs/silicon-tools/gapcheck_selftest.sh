@@ -5,7 +5,7 @@
 #    Pass a real `gh run view --log` capture as $1 to re-cut them; without one this
 #    uses the recorded real prefix below (job<TAB>step<TAB>).
 set -u
-D="$(cd "$(dirname "$0")" && pwd)"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+D="$(cd "$(dirname "$0")" && pwd)"; T=$(mktemp -d) && [ -d "$T" ] || { echo "no scratch folder: nothing was run" >&2; exit 2; }; trap 'rm -rf -- "${T:?}"' EXIT
 if [ $# -ge 1 ] && [ -r "$1" ]; then
   PRE=$(grep -m1 'Built' "$1" | awk -F'\t' '{printf "%s\t%s\t", $1, $2}')
   [ -n "$PRE" ] || { echo "selftest: no Built line in $1" >&2; exit 2; }

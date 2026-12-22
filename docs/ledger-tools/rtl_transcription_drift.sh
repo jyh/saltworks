@@ -181,7 +181,7 @@ fi
 
 # ── SELFTEST: DRIVE ALL THREE GATES, RED-FIRST ──────────────────────────────
 echo "── rtl_transcription_drift SELFTEST ─────────────────────────────────────"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)" && [ -d "$TMP" ] || { echo "no scratch folder: nothing was run" >&2; exit 4; }; trap 'rm -rf -- "${TMP:?}"' EXIT
 FAIL=0
 ok() { echo "  $1  $2"; }
 bad() { echo "  ⛔ $1  $2"; FAIL=1; }
