@@ -66,6 +66,11 @@ end(){ # end <signal> <pid>... -> every signal that this suite sends to a NUMBER
   local s="$1" p; shift
   for p in "$@"; do case "$p" in ''|*[!0-9]*|0*|1|"$$") ;; *) kill "-$s" "$p" 2>/dev/null ;; esac; done
 }
+tap_of(){ # tap_of <pid> -> of a `ps -axo pid,ppid,command` listing on stdin, the counter that is this process's child. A whole number above 1, asked as one:
+  #   awk compares a word with 1 as TEXT, so "abc">1 is true, and "abc"+0 is 0, this process group
+  LC_ALL=C awk -v w="$1" '$2==w && $1 ~ /^[0-9]+$/ && $1+0>1 && /sb-tap\./ {print $1}'
+}
+export -f tap_of   # C10's stand-in for lake asks it from a shell of its own
 named_in(){ # named_in <folder> -> of a `ps -axo pid=,command=` listing on stdin, the pids whose command line names that folder. The fixed half
   #   of the needle is typed HERE, not taken from a variable: with no folder it would be "/sb-counts./", which names nothing
   own_folder "$1" || return 1
@@ -155,6 +160,7 @@ for b in "" / /nowhere -e "$nl$g" "/nowhere/$nl/sb-counts.abc123" "$g$nl" sb-cou
   /nowhere/../sb-counts.abc123 /../sb-counts.abc123 /nowhere/sb-counts.abc12é /nowhere/sb-counts.a..... /nowhere/sb-counts.abc12 /nowhere/sb-counts.abc1234 /nowhere/sb-counts. '/nowhere/sb-counts.??????' /nowhere/xsb-counts.abc123; do
   is "S not its folder [${b//$nl/<newline>}]: nothing, not even what was written down" "" "$({ LC_ALL=en_US.UTF-8; } 2>/dev/null; would "$b" " 201" 202)"
 done
+is "S the counter of a wrapper: its child, a number, and nobody else's" "4242 " "$( { printf '%s 77 python3 /x/sb-tap.a/f\n' abc 12x -1 0 1 '*' 4242; printf '4243 78 python3 /x/sb-tap.b/f\n4244 77 python3 /x/other\n'; } | tap_of 77 | tr '\n' ' ')"
 is "S with no folder, the listing names nobody"  "" "$(printf '%s\n' "$all" | named_in "")"
 is "S a pid written down is ended once, not again after the next arm" "K201 K202 " "$( ( stubs; KEEP=" 201"; echo 202 > "$TD/strays"; sweep; sweep ) 2>/dev/null )"
 is "S ...and patterns work again for the next arm" "on" "$( ( stubs; KEEP=" 201"; sweep > /dev/null; [ "${-#*f}" = "$-" ] && echo on || echo OFF ) 2>/dev/null )"
@@ -304,7 +310,7 @@ mkdir -p "$TD/nopy"; for t in bash cat cut date dirname basename readlink flock 
 fresh; PATH="$TD/nopy" W > "$TD/c10.log" 2>&1; nt "no python3" $? "$TD/c10.log" "no python3"
 if [ "$(id -u)" = 0 ]; then echo "  note: C10 unwritable TMPDIR not run as root"; else
   fresh; TMPDIR="$TD/ro" W > "$TD/c10.log" 2>&1; nt "an unwritable TMPDIR" $? "$TD/c10.log" "no FIFO could be made under TMPDIR"; fi
-fresh; STUB='echo "error: A.lean:1:2: x"; sleep 0.5; kill -KILL $(ps -axo pid,ppid,command | awk -v w=$PPID "\$2==w && \$1>1 && /sb-tap\\./ {print \$1+0}"); exit 4'
+fresh; STUB='echo "error: A.lean:1:2: x"; sleep 0.5; kill -KILL $(ps -axo pid,ppid,command | tap_of $PPID); exit 4'
 W > "$TD/c10.log" 2>&1; nt "the counter killed mid-run" $? "$TD/c10.log" "the counter ended early, rc 137"
 }
 # ── C11: a terminal ──
@@ -372,7 +378,7 @@ fresh; STUB='echo "error: A.lean:1:2: x"; sleep 60'
 ( cd "$R" && BASH_ENV= HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec bash "${SBX:-$SB}" ) > "$TD/c15.log" 2>&1 &
 w=$!; KEEP="$KEEP $w"; k=0; while [ ! -s "$TD/lake.pid" ] && [ "$k" -lt 300 ]; do sleep 0.1; k=$((k+1)); done
 lp=$(cat "$TD/lake.pid" 2>/dev/null); KEEP="$KEEP $lp"
-cp=$(ps -axo pid,ppid,command | awk -v w="$w" '$2==w && /sb-tap\./ {print $1}' | head -1); KEEP="$KEEP $cp"
+cp=$(ps -axo pid,ppid,command | tap_of "$w" | head -1); KEEP="$KEEP $cp"
 fd_has "$w" "$LK.flk"; a=$?; fd_has "$lp" "$LK.flk"; b=$?; if [ -n "$cp" ]; then fd_has "$cp" "$LK.flk"; c=$?; else c=nopid; fi
 end TERM "$cp"; sleep 0.5; is "C15 a TERM to the counter does not end it (lake would lose its output)" alive "$([ -n "$cp" ] && alive "$cp" && echo alive || echo GONE)"
 is "C15 the lock's fd: open in the wrapper (control), closed in lake and in the counter" "0 1 1" "$a $b $c"
