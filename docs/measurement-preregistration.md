@@ -395,3 +395,32 @@ gitignored, which is where executor proofs live). So **"nothing committed was
 lost" is true, and it is not the same claim as "nothing was lost."** The
 survey that separates them is mtime, and it must be run BEFORE any seat
 re-dispatches an executor for work that is already sitting on disk.
+
+## ADDENDUM 6 — 2026-12-22, PAPER seat. The heading says "before the data
+## accumulates". Nine hours of the data were there already.
+
+The meter's window opens at 2026-08-05 22:02 PDT, with the first request of
+the campaign. This file was first committed at 2026-08-06 07:08:17 PDT
+(`f1649b9`), nine hours later. By 09:51 that morning the meter had counted
+880,785 output tokens (`docs/EVIDENCE-tokens-2026-08-06.md`), 1.3% of the
+66,169,968 of the window that closed on 2026-08-20
+(`docs/EVIDENCE-effort-intermediate-0820.tsv`).
+
+Two rules are not in the first version. ADDENDUM 1, committed at 08:49:49
+with the meter itself (`7319f28`), added them: requests are deduplicated by
+`requestId`, which changes every token figure about threefold; and the
+records name no account. That no dollar figure is derived is in the meter's
+own text, in the same commit; the first version asked for both framings.
+That cache has its own column, out of every headline, is in the first
+version.
+
+The silence ledger also reads salt's record, which begins on 2026-07-23: of
+that data two weeks were there already.
+
+The repository was private until 2026-08-16, and its history was rewritten at
+that release. So a reader outside has the commit dates for this order, and no
+earlier public date.
+
+No figure changes. What changes is what may be said of them: the token rules
+were written after the window had opened and before 98% of its output tokens
+were spent, not before the data.

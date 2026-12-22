@@ -1,16 +1,22 @@
 # SaltWorks
 
 SaltWorks is a demonstration stack from application code to a RISC-V processor
-taped out on a community silicon shuttle. Its compiler and executive are verified
-in Lean ([`SaltWorks/HDL/`](SaltWorks/HDL/)); the processor itself is the one link
-that was not, and the correction below says what that means. No proof passed through human review, and no
-RTL was written by a human. The working discipline — the Salt
-method — rests on a proof kernel no hallucinated proof can pass: mathematical
-claims travel between agents as kernel-checked artifacts, and human attention is
-reserved for statements, designs, and rulings. Verification is stated link by
-link, from the Lean 4 kernel to SAT-checked equivalence at the silicon boundary.
-We include the complete accounting: theorem provenance, a pre-registered token
-meter, and an error ledger, constituted from the campaign's append-only logs.
+taped out on a community silicon shuttle. A program that sorts eight words
+([`SaltWorks/Stack/`](SaltWorks/Stack/)), a compiler and a model of an executive
+([`SaltWorks/HDL/`](SaltWorks/HDL/)) are each verified in Lean, separately, within
+the scope that the table below gives: the program was not produced by the compiler,
+and no executive code was compiled. The processor was not verified before
+submission, and the correction below says what that means. No proof passed through
+human review, and no RTL was written by a human. The working discipline — the Salt
+method — rests on a proof kernel no hallucinated proof can pass: proved results
+travel between agents as kernel-checked artifacts, and human attention is meant for
+statements, designs, and rulings. Each check names what it covers, from the Lean 4
+kernel to SAT-checked equivalence at the silicon boundary; no chain of proof runs
+from application to silicon.
+We include the accounting: theorem provenance; a token meter, whose counting rules
+were written down on the campaign's first morning, after the work that it counts had
+begun, and amended by dated addenda; and an error ledger, constituted from the
+campaign's append-only logs.
 
 ## Correction, 2026-10-05
 
@@ -54,8 +60,8 @@ the finding above that the core was not verified before tapeout.
 
 | Layer | Where | What is proved |
 |---|---|---|
-| Application | [`SaltWorks/Stack/`](SaltWorks/Stack/) | application programs and their specifications, with the bridge theorems connecting them to the layers below |
-| Compiler | [`SaltWorks/HDL/`](SaltWorks/HDL/) | the verified compiler from expressions, straight-line code and loops (no conditionals) to the ISA, with the ISA semantics: when a well-typed program that the compiler accepts finishes, the register assigned to each variable in scope holds that variable's value (memory is not covered; [`SaltWorks/Certs/Compiler.lean`](SaltWorks/Certs/Compiler.lean) gives the limits); separately, the circuit DSL with its optimiser proved semantics-preserving (`opt_sem`), whose Verilog printer is untrusted by design and checked downstream by SAT equivalence |
+| Application | [`SaltWorks/Stack/`](SaltWorks/Stack/) | a program that sorts eight words, its specification and its proofs; the theorem that joins a sorting network to the switch's routing theorem ([`Bridge.lean`](SaltWorks/Stack/Bridge.lean)); and gate-level proofs about processor circuit blocks designed in Lean, which are not the processor on the chip |
+| Compiler | [`SaltWorks/HDL/`](SaltWorks/HDL/) | the verified compiler from expressions, straight-line code and loops (no conditionals) to the ISA, with the ISA semantics: when a well-typed program that the compiler accepts is run from registers holding the initial values and finishes, the register assigned to each variable in scope holds that variable's value (memory is not covered; [`SaltWorks/Certs/Compiler.lean`](SaltWorks/Certs/Compiler.lean) gives the limits); separately, the circuit DSL with its optimiser proved semantics-preserving (`opt_sem`), whose Verilog printer is untrusted by design and checked downstream by SAT equivalence |
 | Executive | [`SaltWorks/HDL/`](SaltWorks/HDL/) | a model of a round-robin executive that runs one instruction of a task at a time; no compiled executive is in this repository. Isolation of register writes, for one step: a task whose program writes only registers in its own set leaves the registers of a disjoint set unchanged (`execStep_frame_disjoint`). Fairness: if the scheduled task always has an instruction to run, every task runs again and again (`fair`). Reads, memory, and isolation between arbitrary tasks over many steps are not covered; [`SaltWorks/Certs/Executive.lean`](SaltWorks/Certs/Executive.lean) gives the limits |
 | CPU / silicon | [`SaltWorks/Silicon/`](SaltWorks/Silicon/) | the flow, the netlist importer, and SAT-checked equivalence at the silicon boundary; its proofs cover the MAC cells and, since 2026-10-06, the RISC-V core against RV32I with erratum E (`core32bus_refinesE`; see the addendum above) |
 | The switch | [`SaltWorks/Banyan/`](SaltWorks/Banyan/) | the Batcher–banyan self-routing switch, sort-then-route closed end to end |
@@ -93,12 +99,14 @@ Requires [elan](https://github.com/leanprover/elan); the toolchain is pinned in
 <!-- claim-check: not-a-claim: states the method's rule, not a claim about an artifact; the artifacts are cited in the table above -->
 The method makes three commitments. The first is a rule, not a report: a claim
 counts only once it lands in the kernel, and nothing unverified accumulates into
-the record as checked; the correction below names the one link that never landed.
+the record as checked; the correction above says that the processor was not verified.
 Whatever the kernel cannot check is checked by structured opposition: designs receive
 adversarial refuter passes before execution, landings are witnessed
-independently, and measurements travel with the commands that produced them.
-Human attention is treated as the scarcest resource in the system, spent
-exclusively on statements, designs, and rulings.
+independently, and measurements travel with the commands that produced them. These
+rules were not kept every time: the submitted processor core had no refuter pass and
+no registered acceptance criteria.
+Human attention is treated as the scarcest resource in the system, meant to be
+spent only on statements, designs, and rulings.
 
 **Every objective returns five artifacts:**
 
@@ -160,8 +168,9 @@ This repository is a record first and a library second. Three kinds of documents
 live in `docs/`, and they are read differently:
 
 - **Preregistrations** ([`docs/measurement-preregistration.md`](docs/measurement-preregistration.md)
-  and the `*-PREREG-*` files): commitments written before their measurements ran —
-  including the token meter named above. Read these first when evaluating any
+  and the `*-PREREG-*` files): commitments written before their measurements ran.
+  The token meter named above is an exception: its first rules were written nine hours
+  after its window had opened (ADDENDUM 6 of that file). Read these first when evaluating any
   claimed result; the matching scores and retractions sit beside them under the
   same name stem.
 - **Evidence ledgers** (`docs/EVIDENCE-*.md`, [`docs/ledger-tools/`](docs/ledger-tools/)): the error

@@ -417,7 +417,7 @@ own words verbatim, so no string filter can catch them. We classify by the
 records' own provenance fields and we print what we threw away.
 
 **We publish the attended days too.** The measurement was pre-registered
-before the data existed. ⟨Day 1 of the campaign: 13 commits, **zero**
+before the data existed (corrected 2026-12-22: nine hours after the campaign's window opened; the salt record that the ledger also reads begins on 2026-07-23; `docs/measurement-preregistration.md` ADDENDUM 6). ⟨Day 1 of the campaign: 13 commits, **zero**
 inside any ≥1 h silence window — it was the most supervised day the
 project will ever have. A ledger that only appeared on the good days would
 be worth nothing.⟩

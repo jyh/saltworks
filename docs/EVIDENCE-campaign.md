@@ -223,7 +223,7 @@ the estimated delivery `2027-05-12` is confirmed at source a second time.*
 ## THE LEDGER — who was awake
 
 Tooling: `docs/ledger-tools/` (committed, self-tested — 67 checks).
-Design frozen before the data existed:
+Design frozen before the data existed (corrected 2026-12-22: nine hours after the campaign's window opened; the salt record that the ledger also reads begins on 2026-07-23; `docs/measurement-preregistration.md` ADDENDUM 6):
 `docs/measurement-preregistration.md` + ADDENDUM 1.
 
 | Dated artifact | What it holds |
@@ -274,7 +274,7 @@ drift was **self-deprecating** — I under-reported the fleet's own spend by
 **The zero is not a failure to report — it is the report.** Day 1 was
 Council I, five seat launches, a bit-serial ruling, a tile purchase and
 three OOM kills: the most supervised day this campaign will ever have. The
-measurement was pre-registered before any data existed, and the attended
+measurement was pre-registered before any data existed (corrected 2026-12-22: nine hours after the first of it, `docs/measurement-preregistration.md` ADDENDUM 6), and the attended
 days are published at the same resolution as the unattended ones. That is
 the only reason a long-silence exhibit will be worth anything when it
 arrives.
@@ -1788,7 +1788,7 @@ on the exact opposite of the truth — and the one that would have inverted
 the answer is the one a seat reaches for first.** The only thing standing
 between the campaign and a confident wrong ruling was that the readout had
 been **written down before the data existed**, which is the same discipline
-as `docs/measurement-preregistration.md` and for the same reason.
+as `docs/measurement-preregistration.md` and for the same reason. (Corrected 2026-12-22: that file was written nine hours after the first of its data; its ADDENDUM 6.)
 
 *(Silicon also corrected the readout in their own 17:24 pass, before either
 arm ran — so this was caught twice, independently, by the same habit.)*
@@ -2108,7 +2108,7 @@ mean the right object; the caller has to name it.*
 
 ## ⭐ PRE-REGISTRATION PAID OFF TWICE IN ONE EVENING — once on a measurement, once on a DECISION
 
-The campaign pre-registered its measurement design before any data existed
+The campaign pre-registered its measurement design before any data existed (corrected 2026-12-22: nine hours after the first of it, `docs/measurement-preregistration.md` ADDENDUM 6)
 (`docs/measurement-preregistration.md`). On the evening of day 1 the same
 discipline was applied to two very different things, hours apart, by
 different seats, and **both paid off within the same evening**:

@@ -3,8 +3,6 @@
 # A line whose sentence is gone is refused (STALE-BASELINE): delete it. A NEW claim is refused until a .prose-lean-reads record names its Lean statement and a non-author reader.
 286fd47b2d52	README.md	predates
 2c750159d265	README.md	predates
-9aae11b34358	README.md	predates
-a30369479698	README.md	predates
 c2824cfa2763	README.md	predates
 f94555b05f32	SaltWorks/Silicon/TT/test/README.md	predates
 9fc2d12c54ea	docs/EVIDENCE-campaign.md	shape
@@ -29,7 +27,6 @@ be6fc0610861	docs/silicon-refute-decoder-uncond-0807.md	shape
 # lexicon epoch 2 (R5, council 2026-10-22 item 3): sentences the epoch-1 lexicon did not see, accepted as debt by the WIDENING arm; each exists at the same path in the base tree.
 473d7c6df437	README.md	lexicon-e2
 79cb358c8932	README.md	lexicon-e2
-8d8abefccf19	README.md	lexicon-e2
 ed887ce73bd5	README.md	lexicon-e2
 f1197e6c56f9	README.md	lexicon-e2
 139a8160e36a	SaltWorks/Silicon/Sim/d1t/README.md	lexicon-e2
