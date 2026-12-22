@@ -121,9 +121,9 @@ EXPAND = {
     "nand4_1":             ([("a", "and", "A", "B"), ("b", "and", "a", "C"),
                              ("c", "and", "b", "D"), ("t", "not", "c", None)], ("Y", "t")),
     # The rest of the 4-input family, keyed on the BASE name so every drive
-    # strength resolves through the drive-stripped fallback. Proved against
-    # Liberty in Sky130.lean; these nine open dmem16, dmem32 and the two
-    # dmem_addr netlists (docs/silicon-cell-coverage-census-0812.md).
+    # strength resolves through the drive-stripped fallback. Their models are
+    # proved against Liberty in Sky130.lean; these nine open dmem16, dmem32 and
+    # the two dmem_addr netlists (docs/silicon-cell-coverage-census-0812.md).
     "and4":                ([("a", "and", "A", "B"), ("b", "and", "a", "C"),
                              ("t", "and", "b", "D")], ("X", "t")),
     "or4":                 ([("a", "or", "A", "B"), ("b", "or", "a", "C"),
