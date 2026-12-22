@@ -60,8 +60,8 @@ the finding above that the core was not verified before tapeout.
 
 | Layer | Where | What is proved |
 |---|---|---|
-| Application | [`SaltWorks/Stack/`](SaltWorks/Stack/) | a program that sorts eight words, its specification and its proofs; the theorem that joins a sorting network to the switch's routing theorem ([`Bridge.lean`](SaltWorks/Stack/Bridge.lean)); and gate-level proofs about processor circuit blocks designed in Lean, which are not the processor on the chip |
-| Compiler | [`SaltWorks/HDL/`](SaltWorks/HDL/) | the verified compiler from expressions, straight-line code and loops (no conditionals) to the ISA, with the ISA semantics: when a well-typed program that the compiler accepts is run from registers holding the initial values and finishes, the register assigned to each variable in scope holds that variable's value (memory is not covered; [`SaltWorks/Certs/Compiler.lean`](SaltWorks/Certs/Compiler.lean) gives the limits); separately, the circuit DSL with its optimiser proved semantics-preserving (`opt_sem`), whose Verilog printer is untrusted by design and checked downstream by SAT equivalence |
+| Application | [`SaltWorks/Stack/`](SaltWorks/Stack/) | a program that sorts eight words (held in registers, compared as signed integers, on this repository's model of the instruction set), its specification and its proofs; the theorem that joins a sorting network to the switch's routing theorem ([`Bridge.lean`](SaltWorks/Stack/Bridge.lean)); and gate-level proofs about processor circuit blocks designed in Lean, which are not the processor on the chip |
+| Compiler | [`SaltWorks/HDL/`](SaltWorks/HDL/) | the verified compiler from expressions, straight-line code and loops (no conditionals) to the ISA, with the ISA semantics: when a well-typed program that the compiler accepts finishes under the source semantics, the compiled code, started at its first instruction from registers holding the initial values, reaches its end with the register assigned to each variable in scope holding that variable's final value (memory is not covered; [`SaltWorks/Certs/Compiler.lean`](SaltWorks/Certs/Compiler.lean) gives the limits); separately, the circuit DSL with its optimiser proved semantics-preserving (`opt_sem`), whose Verilog printer is untrusted by design and checked downstream by SAT equivalence |
 | Executive | [`SaltWorks/HDL/`](SaltWorks/HDL/) | a model of a round-robin executive that runs one instruction of a task at a time; no compiled executive is in this repository. Isolation of register writes, for one step: a task whose program writes only registers in its own set leaves the registers of a disjoint set unchanged (`execStep_frame_disjoint`). Fairness: if the scheduled task always has an instruction to run, every task runs again and again (`fair`). Reads, memory, and isolation between arbitrary tasks over many steps are not covered; [`SaltWorks/Certs/Executive.lean`](SaltWorks/Certs/Executive.lean) gives the limits |
 | CPU / silicon | [`SaltWorks/Silicon/`](SaltWorks/Silicon/) | the flow, the netlist importer, and SAT-checked equivalence at the silicon boundary; its proofs cover the MAC cells and, since 2026-10-06, the RISC-V core against RV32I with erratum E (`core32bus_refinesE`; see the addendum above) |
 | The switch | [`SaltWorks/Banyan/`](SaltWorks/Banyan/) | the Batcher–banyan self-routing switch, sort-then-route closed end to end |
@@ -169,8 +169,10 @@ live in `docs/`, and they are read differently:
 
 - **Preregistrations** ([`docs/measurement-preregistration.md`](docs/measurement-preregistration.md)
   and the `*-PREREG-*` files): commitments written before their measurements ran.
-  The token meter named above is an exception: its first rules were written nine hours
-  after its window had opened (ADDENDUM 6 of that file). Read these first when evaluating any
+  The first of these, which registers the token meter named above and the silence
+  ledger, is an exception: it was first committed nine hours after the campaign's window
+  had opened, and the salt record that the silence ledger also reads begins on 2026-07-23
+  (ADDENDUM 6 of that file). Read these first when evaluating any
   claimed result; the matching scores and retractions sit beside them under the
   same name stem.
 - **Evidence ledgers** (`docs/EVIDENCE-*.md`, [`docs/ledger-tools/`](docs/ledger-tools/)): the error
