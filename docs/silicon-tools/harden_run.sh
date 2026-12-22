@@ -27,7 +27,9 @@ SQ="$(cd -P "$(dirname "$0")/../.." && pwd)/tools/saltqueue.sh"
 #   ⇒ ***A PRIORITY BAKED INTO A TOOL IS CLAIMED BY EVERY USE OF THE TOOL, INCLUDING THE
 #      USES THAT DO NOT DESERVE IT.*** Measured 16:4x: a hardcoded P1 self-check outranked a
 #      peer's helm-requested measurement for 36 minutes. Default P2; type PRIO=P1 for campaign runs.
-if [ -r "$SQ" ]; then . "$SQ"; q_take "${PRIO:-P2}" "${SEAT:-${SELF:-silicon}}"; trap 'q_release' EXIT INT TERM; q_wait
+if [ -r "$SQ" ]; then . "$SQ"; q_take "${PRIO:-P2}" "${SEAT:-${SELF:-silicon}}"; 
+  # A signal in the wait ENDS the run. With q_release alone on INT and TERM it gave the ticket back and hardened without one.
+  trap 'q_release' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; q_wait
 else
   # ⛔ NAME THE PATH. Without it, "absent" and "resolved to the wrong place" are the SAME
   #   observable — which is how this runner ran unticketed after saltqueue.sh moved.
@@ -52,7 +54,7 @@ docker_down() {
   osascript -e 'tell application "Docker Desktop" to quit' 2>/dev/null
   n=0; until ! docker info >/dev/null 2>&1 || [ $n -ge 180 ]; do sleep 3; n=$((n+3)); done
   if docker info >/dev/null 2>&1; then say "⛔ Docker is STILL UP ${n}s after it was asked to quit; nothing was ended. Look at it by hand."
-  else say "Docker quit after ${n}s"; fi
+  else say "no Docker daemon answers, ${n}s after it was asked to quit"; fi
   sleep 5
 }
 trap 'st=$?; docker_down; [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "${LOCK:?}"; command -v q_release >/dev/null 2>&1 && q_release; say "MARKER RELEASED (exit $st)"' EXIT

@@ -30,7 +30,7 @@ cd "$(dirname "$0")/../../.." || exit 2
 IMP=SaltWorks/Silicon/Importer/import_netlist.py
 OUT=SaltWorks/Silicon/Imported
 MODE=${1:-check}
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) && [ -d "$TMP" ] || { echo "no scratch folder: nothing was run" >&2; exit 2; }; trap 'rm -rf -- "${TMP:?}"' EXIT
 fail=0; n=0
 
 seq8() { python3 -c "print(','.join(f'$1[{i}]' for i in range(8)))"; }

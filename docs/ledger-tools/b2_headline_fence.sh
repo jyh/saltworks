@@ -94,7 +94,7 @@ load_closed_set() {
 #   that arm 5 measures the anchor's WIDTH and is not decoration.*
 #   A selftest never shown to fail is [[a-check-never-shown-to-fail]].
 run_self_test() {
-  _d=$(mktemp -d); _fail=0; _n=0
+  _d=$(mktemp -d) && [ -d "$_d" ] || { echo "no scratch folder: nothing was run" >&2; exit 2; }; _fail=0; _n=0
   _arm() { # _arm <name> <expected-rc> <text>
     _n=$((_n+1)); printf '%s\n' "$3" > "$_d/case"
     sh "$0" "$_d/case" >/dev/null 2>&1; _rc=$?
@@ -133,7 +133,7 @@ run_self_test() {
   #    to record the new width. The noun arm still guards the disguised case.
   _arm "RESIDUAL (by design, = arm 2's predicate): set figure in citation position NOT caught" 0 \
        "silicon=LIT — see x.lean:$_N1"
-  rm -rf "$_d"
+  rm -rf -- "${_d:?}"
   if [ "$_fail" = 0 ]; then echo "✅ b2_headline_fence: $_n/$_n arms as specified"; exit 0
   else echo "⛔ b2_headline_fence: SELF-TEST FAILED" >&2; exit 1; fi
 }
