@@ -128,3 +128,25 @@ for i,(n,e) in enumerate(E):
     print(f"| {n} | `{e:08x}` | "+" | ".join(("`%08x`"%got[b][i])+(" ✅" if got[b][i]==e else " ❌") for b in B)+" |")
 print("| run | | "+" | ".join(" ".join(x for x in summ[b] if x.startswith(("halted","phase_mismatch")))for b in B)+" |")
 PY
+
+# ---- (E) the doubled LW: a STORE between the two, and rd == rs1 (2026-12-22), pins-only -------
+# rows 2 and 6 must be ❌ on the fabricated design and ✅ on ctl_all: they are what the erratum warns of
+"$HERE/build.sh" "$HERE/progs/workaround_probe2.S" "$OUT/wa" 2>/dev/null
+for b in rtl gl ctl_all; do run "$b" "$OUT/wa/workaround_probe2" "+cycles=40000" > "$OUT/workaround_probe2.$b.txt"; done
+python3 - "$OUT" <<'PY'
+import sys
+O=sys.argv[1]
+# (index of the store in the program's order, row, the value RV32I expects); stores 0 and 2 are the in-pair ones
+E=[(1,"LW×2, a store to another address between",0x11111111),(3,"LW×2, a store to the LOADED address between",0xaaaa5555),
+   (4,"LW×2 of that address, after the store",0xaaaa5555),(5,"LW x0, then LW with rd = rs1",0x33333333),
+   (6,"LW x0, then LW with rd ≠ rs1",0x11111111),(7,"a single LW with rd = rs1",0x33333333)]
+B="rtl gl ctl_all".split()
+rows={b:[l.split() for l in open(f"{O}/workaround_probe2.{b}.txt")] for b in B}
+got={b:[int(r[2],16) for r in rows[b] if r[0]=="ST"] for b in B}
+summ={b:[r for r in rows[b] if r[0]=="SUMMARY"][0] for b in B}
+print("\n### workaround_probe2  (pins-only; every value is a STORE reassembled from uo_out)")
+print("| row | RV32I expects | "+" | ".join(B)+" |"); print("|---|---|"+"---|"*len(B))
+for i,n,e in E:
+    print(f"| {n} | `{e:08x}` | "+" | ".join(("`%08x`"%got[b][i])+(" ✅" if got[b][i]==e else " ❌") for b in B)+" |")
+print("| run | | "+" | ".join(" ".join(x for x in summ[b] if x.startswith(("halted","phase_mismatch")))for b in B)+" |")
+PY
