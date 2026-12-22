@@ -3,6 +3,7 @@
 //   SRA rd,x,n  ==>  srli s,x,31 ; sub s,x0,s ; xor t,x,s ; srl t,t,n ; xor rd,t,s
 //   SRAI rd,x,k ==>  the same with srli t,t,k     (uses only SRL/SRLI/SUB/XOR, all conforming)
 //   LW           ==>  issue it twice, rd != base, no other LOAD between the two
+//                     (and no STORE to the loaded address; rd == base has its own form: workaround_probe2.S)
 #include "riscv_test.h"
 #define SRA_W(rd,x,n)  srli x28,x,31; sub x28,x0,x28; xor x29,x,x28; srl  x29,x29,n; xor rd,x29,x28
 #define SRAI_W(rd,x,k) srli x28,x,31; sub x28,x0,x28; xor x29,x,x28; srli x29,x29,k; xor rd,x29,x28
