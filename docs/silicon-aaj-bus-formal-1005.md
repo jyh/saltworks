@@ -63,7 +63,7 @@ bypass, both results flip.
 4. **Bounded, except the LW shape.** See the depths above. The register file is unconstrained at reset, so
    the bound limits the HISTORY, not the operand values.
 5. **What links this to silicon.** This is the fabricated RTL. Its link to the die is the signoff flow (LVS)
-   and step 0's gate-level simulation, which agreed with the RTL cycle for cycle on every rv32ui test. No
+   and step 0's gate-level simulation, which agreed with the RTL cycle for cycle on every rv32ui test [2026-12-22: the same result after the same total number of cycles, on the 32 scored]. No
    formal equivalence between the RTL and the signed-off netlist was run here.
 
 ## Deep run (insn checks at cycle 48)
