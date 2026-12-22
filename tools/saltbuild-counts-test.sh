@@ -50,7 +50,7 @@ SB="${1:-$(cd "$(dirname "$0")" && pwd)/saltbuild.sh}"
 case "$SB" in /*) ;; *) SB="$PWD/$SB" ;; esac   # every arm runs it from a directory of its own
 FLOCK="$(command -v flock)" || { echo "SKIP: no flock(1) on PATH — saltbuild itself refuses to run here (exit 3: NOT a pass)"; exit 3; }
 command -v python3 >/dev/null || { echo "SKIP: no python3 — nothing would be counted (exit 3: NOT a pass)"; exit 3; }
-TD="$(mktemp -d "${TMPDIR:-/tmp}/sb-counts.XXXXXX")"
+TD="$(mktemp -d "${TMPDIR:-/tmp}/sb-counts.XXXXXX")" || { echo "no scratch folder: nothing was run" >&2; exit 1; }; [ -d "$TD" ] || exit 1
 pass=0; fail=0; KEEP=""
 ok(){ printf '  PASS %s\n' "$1"; pass=$((pass+1)); }
 no(){ printf '  FAIL %s — %s\n' "$1" "$2"; fail=$((fail+1)); }
@@ -59,9 +59,10 @@ no(){ printf '  FAIL %s — %s\n' "$1" "$2"; fail=$((fail+1)); }
 #   killed. So: no stub writes without a byte bound of its own; no process of this test may write a file past 200 MB (the
 #   kernel's limit, inherited by every child); and cleanup ends, by pid, every process whose command line names $TD, and every
 #   stray in $TD/strays, KILL (the counter ignores TERM), BEFORE it removes the directory, whose files they would keep open.
+#   ⛔ $TD IS NEVER EMPTY THERE: `grep -F "/"` matches almost every process of the box (964 of 1,123 on 2026-12-22, the day a script of that shape stopped a whole machine's work).
 ulimit -f 409600
 cleanup(){
-  local p; for p in $KEEP $(cat "$TD/strays" 2>/dev/null) $(ps -axo pid=,command= | command grep -F "$TD/" | command grep -v grep | awk '{print $1}'); do kill -KILL "$p" 2>/dev/null; done
+  local p; for p in $KEEP $(cat "$TD/strays" 2>/dev/null) $(ps -axo pid=,command= | command grep -F "${TD:?}/" | command grep -v grep | awk '{print $1}'); do kill -KILL "$p" 2>/dev/null; done
   rm -rf -- "${TD:?}"
 }
 trap cleanup EXIT
