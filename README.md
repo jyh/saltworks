@@ -5,9 +5,12 @@ taped out on a community silicon shuttle. A program that sorts eight words
 ([`SaltWorks/Stack/`](SaltWorks/Stack/)), a compiler and a model of an executive
 ([`SaltWorks/HDL/`](SaltWorks/HDL/)) are each verified in Lean, separately, within
 the scope that the table below gives: the program was not produced by the compiler,
-and no executive code was compiled. The processor was not verified before
-submission, and the correction below says what that means. No proof passed through
-human review, and no RTL was written by a human. The working discipline — the Salt
+and no executive code was compiled. The chip is a neural dataflow fabric with a small
+RISC-V core beside it
+([`jyh/tt-neural-dataflow-fabric`](https://github.com/jyh/tt-neural-dataflow-fabric)).
+The processor was not verified before submission, and the correction below says what
+that means. No proof passed through human review, and no RTL was written by a human.
+The working discipline — the Salt
 method — rests on a proof kernel no hallucinated proof can pass: proved results
 travel between agents as kernel-checked artifacts, and human attention is meant for
 statements, designs, and rulings. Each check names what it covers, from the Lean 4
@@ -15,8 +18,14 @@ kernel to SAT-checked equivalence at the silicon boundary; no chain of proof run
 from application to silicon.
 We include the accounting: theorem provenance; a token meter, whose counting rules
 were written down on the campaign's first morning, after the work that it counts had
-begun, and amended by dated addenda; and an error ledger, constituted from the
-campaign's append-only logs.
+begun, and amended by dated addenda; and error records. The error ledger that
+[the paper](https://arxiv.org/abs/2608.21356) counts is the mathematics campaign's
+flags log, in the
+[salt repository](https://github.com/jyh/salt/blob/main/docs/blueprints/flags.md).
+A single error ledger for the whole campaign was begun in this repository and not
+finished: it holds [17 seed incidents](docs/ledger-incidents-seed-0812.json) and 388
+posts of the agents' message log, classified twice, with
+[the two passes agreeing on 110](docs/compiler-doublecode-COMPARE-0813.txt).
 
 ## Correction, 2026-10-05
 
@@ -35,37 +44,61 @@ The three defects, their causes and measured software workarounds are in
 
 ### Addendum, 2026-10-25
 
-The correction above was true on its date and is kept as written. Since
-2026-10-06, after submission, a Lean theorem does relate a model of the core to
-the fabricated design. `core32bus_refinesE : RefinesE core32bus`, in
+The correction above is kept as written; the lines dated 2026-12-22 below narrow
+three points of it. Since 2026-10-06, after submission, a Lean theorem does relate a
+model of the core to the design submitted for fabrication.
+`core32bus_refinesE : RefinesE core32bus`, in
 [`SaltWorks/Silicon/Refine/Main.lean`](SaltWorks/Silicon/Refine/Main.lean), is
 about `core32bus`, a Lean transcription of the core and its bus adapter at
 `jyh/tt-neural-dataflow-fabric@01e19f7`. `RefinesE` says that, for the 31 in-scope
-RV32I instructions with `sof` held low, the machine's pins and architectural state
+RV32I instructions, with the frame-realign pin `sof` held low and every load, store,
+jump and taken-branch address aligned, the machine's pins and architectural state
 match RV32I with erratum E: SRA and SRAI shift logically, and LW returns the word
-of the previous load. Two SAT checks tie the transcription to the fabricated RTL
+of the previous load, or zero if there was none since reset. Two SAT checks tie the
+transcription to the submitted RTL
 ([`run_link.sh`](SaltWorks/Silicon/Formal/refine_link/run_link.sh)) and that RTL
 to the signed-off netlist
 ([`run_w5.sh`](SaltWorks/Silicon/Formal/refine_w5/run_w5.sh)). They trust yosys's
-reading of the Verilog, the model's printer, the cell library and ABC, and neither
-reaches the layout. The control `core32bus_not_refinesRV32I` shows that the same
-machine does not refine plain RV32I. The scope, the limits and the statement's
+reading of the Verilog, the model's printer, the cell library and the solver ABC,
+and neither reaches the layout. The control `core32bus_not_refinesRV32I` shows that
+the same machine does not refine plain RV32I. The scope, the limits and the statement's
 non-author read are in
 [`docs/silicon-aau-result-1006.md`](docs/silicon-aau-result-1006.md) and
 [`docs/silicon-aau-statement-1006.md`](docs/silicon-aau-statement-1006.md). This
-is a theorem about the design as fabricated, with its defects; it does not change
+is a theorem about the design as submitted, with its defects; it does not change
 the finding above that the core was not verified before tapeout.
+
+Added 2026-12-22. In the text of 2026-10-25, "fabricated" is changed to "submitted",
+the address and reset conditions of `RefinesE` are added, and the words "was true on
+its date" are taken out. Three points of the correction of 2026-10-05 need a
+narrower reading:
+
+- "The fabricated design" is the design submitted for fabrication. The shuttle,
+  TTSKY26c, closed on 2026-09-07, and
+  [Tiny Tapeout](https://tinytapeout.com/chips/) expects its chips on 2027-03-11
+  (read 2026-12-22).
+- "A 7-instruction model of the core" is two things. The instruction set modelled in
+  Lean has seven instructions. The core composed in Lean is proved to execute the five
+  that do not touch memory: its registers and program counter agree with the
+  instruction-set model after each cycle (`THE_POSITIVE_HALF`, in
+  [`R9BPositiveHalf.lean`](SaltWorks/HDL/R9BPositiveHalf.lean)). Without that
+  restriction the same statement is proved false, and the counter-example is an LW
+  (`the_scope_is_doing_the_work`, in the same file).
+- `check_fabricated_fixture.sh` checks the three vendored source files: the core, its
+  bus adapter and the module that joins them. The measured tables are printed by
+  [`run_step0.sh`](SaltWorks/Silicon/Sim/conformance/run_step0.sh), which first checks
+  the hashes of the core's source file and of the signed-off netlist.
 
 ## The stack, layer by layer
 
 | Layer | Where | What is proved |
 |---|---|---|
-| Application | [`SaltWorks/Stack/`](SaltWorks/Stack/) | a program that sorts eight words (held in registers, compared as signed integers, on this repository's model of the instruction set), its specification and its proofs; the theorem that joins a sorting network to the switch's routing theorem ([`Bridge.lean`](SaltWorks/Stack/Bridge.lean)); and gate-level proofs about processor circuit blocks designed in Lean, which are not the processor on the chip |
-| Compiler | [`SaltWorks/HDL/`](SaltWorks/HDL/) | the verified compiler from expressions, straight-line code and loops (no conditionals) to the ISA, with the ISA semantics: when a well-typed program that the compiler accepts finishes under the source semantics, the compiled code, started at its first instruction from registers holding the initial values, reaches its end with the register assigned to each variable in scope holding that variable's final value (memory is not covered; [`SaltWorks/Certs/Compiler.lean`](SaltWorks/Certs/Compiler.lean) gives the limits); separately, the circuit DSL with its optimiser proved semantics-preserving (`opt_sem`), whose Verilog printer is untrusted by design and checked downstream by SAT equivalence |
+| Application | [`SaltWorks/Stack/`](SaltWorks/Stack/) | a program that sorts eight words (held in registers, compared as signed integers, on this repository's model of the instruction set), its specification and its proofs; the theorem that joins a sorting network to the switch's routing theorem ([`Bridge.lean`](SaltWorks/Stack/Bridge.lean)); and gate-level proofs about processor circuit blocks designed in Lean. A whole core composed in Lean is proved to run the program (`core_sorts_every_input`, in [`CoreSortsPinned.lean`](SaltWorks/HDL/CoreSortsPinned.lean)): started at the first instruction with any eight words in registers `x1` to `x8`, and given each instruction by a Lean function that stands in for the program memory, after at most 120 cycles, and from then on, it holds the same words in those registers sorted as signed integers, smallest first. Neither the blocks nor that core is the processor on the chip |
+| Compiler | [`SaltWorks/HDL/`](SaltWorks/HDL/) | the verified compiler from expressions, straight-line code and loops (no conditionals) to this repository's model of seven RV32I instructions, with its semantics: when a well-typed program that the compiler accepts finishes under the source semantics, the compiled code, started at its first instruction from registers holding the initial values, reaches its end with the register assigned to each variable in scope holding that variable's final value (memory is not covered; [`SaltWorks/Certs/Compiler.lean`](SaltWorks/Certs/Compiler.lean) gives the limits); separately, the circuit DSL with its optimiser proved semantics-preserving (`opt_sem`), whose Verilog printer is untrusted by design; what it printed for the MAC (multiply-accumulate) cell's combinational core is checked against the specification by SAT ([record](docs/equiv-spec-mac-core-result-1202.md)) |
 | Executive | [`SaltWorks/HDL/`](SaltWorks/HDL/) | a model of a round-robin executive that runs one instruction of a task at a time; no compiled executive is in this repository. Isolation of register writes, for one step: a task whose program writes only registers in its own set leaves the registers of a disjoint set unchanged (`execStep_frame_disjoint`). Fairness: if the scheduled task always has an instruction to run, every task runs again and again (`fair`). Reads, memory, and isolation between arbitrary tasks over many steps are not covered; [`SaltWorks/Certs/Executive.lean`](SaltWorks/Certs/Executive.lean) gives the limits |
-| CPU / silicon | [`SaltWorks/Silicon/`](SaltWorks/Silicon/) | the flow, the netlist importer, and SAT-checked equivalence at the silicon boundary; its proofs cover the MAC cells and, since 2026-10-06, the RISC-V core against RV32I with erratum E (`core32bus_refinesE`; see the addendum above) |
-| The switch | [`SaltWorks/Banyan/`](SaltWorks/Banyan/) | the Batcher–banyan self-routing switch, sort-then-route closed end to end |
-| Certificates | [`SaltWorks/Certs/`](SaltWorks/Certs/) | the comprehensibility layer: headline theorems restated in primitive vocabulary, the restatement kernel-proved equivalent |
+| CPU / silicon | [`SaltWorks/Silicon/`](SaltWorks/Silicon/) | the flow and the netlist importer. In Lean: the switch element's gate netlist against its specification, for every state and input (`switch_step_eq`); a model of the twelve-element fabric on 255 traffic patterns (`fabric_routes`); and, since 2026-10-06, the RISC-V core against RV32I with erratum E (`core32bus_refinesE`; see the addendum above). By SAT: the two checks of that addendum, the second of which covers the whole tile; and the combinational core of the chip's MAC cell against its specification, without the state and gating that the shipped cell adds. On the cell's Lean model one signed product is proved right, starting with the weight already in its register and when nothing overflows, in [`MacBridge.lean`](SaltWorks/HDL/MacBridge.lean) (`scellSeq_computes_signed_mac`) |
+| The switch | [`SaltWorks/Banyan/`](SaltWorks/Banyan/), [`Bridge.lean`](SaltWorks/Stack/Bridge.lean) | the banyan's routing theorem: active inputs on consecutive lines from line 0, with destinations in strictly increasing order, never share a line at any stage, and each reaches its destination (`banyan_selfrouting`). A Batcher sorter in front supplies that order for eight active inputs with distinct destinations (`batcher8_banyan_selfrouting`); [`SeamJoinB.lean`](SaltWorks/HDL/SeamJoinB.lean) proves it for 3-bit destinations with the sorter as a gate-level circuit in Lean, driven with well-formed frames (`composed_switch_of_bnC_driven`). The banyan in these theorems is arithmetic on line numbers, not gates |
+| Certificates | [`SaltWorks/Certs/`](SaltWorks/Certs/) | the comprehensibility layer: headline theorems restated in plainer vocabulary, with the restatements proved in Lean. Most are the same proposition as the original; the `DIRECTION` section of each of the five files that [`All.lean`](SaltWorks/Certs/All.lean) describes says how they compare |
 
 **A note on historical commit ids.** Documents written during the campaign cite
 commit ids from the pre-consolidation history; those ids do not resolve in this
@@ -78,20 +111,24 @@ Silicon-lane readers can start at the `silicon-*` documents under
 
 - [`SaltWorks/`](SaltWorks/) — a Lean 4 library: the machine-checked artifacts
   of the program (definitions, theorems, and the audit stanzas that certify
-  them). `lake build` replays the kernel's check of every module except the two
+  them). `SaltWorks/Silicon/` also holds Verilog, synthesis output and test benches.
+  `lake build` replays the kernel's check of every module except the two
   generator scripts under `SaltWorks/Silicon/Formal/`, which write Verilog and
   test vectors when run and so build only by name.
 - [`docs/`](docs/) — the program's registers and records: preregistrations,
   evidence ledgers, design documents, and seat records, kept as the work
   happened.
-- [`tools/`](tools/) — scripts used to build, audit, and maintain the records
-  above.
+- [`tools/`](tools/) — the build wrapper, its queue, an environment probe and their
+  tests. The scripts that audit and maintain the records are in [`scripts/`](scripts/)
+  and in `docs/` (`ledger-tools/`, `hdl-tools/`, `silicon-tools/`).
 
 ## Building
 
 Requires [elan](https://github.com/leanprover/elan); the toolchain is pinned in
-`lean-toolchain`.
+`lean-toolchain`. The first command fetches mathlib's prebuilt files; without it,
+the second compiles mathlib from source.
 
+    lake exe cache get
     lake build
 
 ## The Salt method
@@ -170,30 +207,35 @@ live in `docs/`, and they are read differently:
 - **Preregistrations** ([`docs/measurement-preregistration.md`](docs/measurement-preregistration.md)
   and the `*-PREREG-*` files): commitments written before their measurements ran.
   The first of these, which registers the token meter named above and the silence
-  ledger, is an exception: it was first committed nine hours after the campaign's window
-  had opened, and the salt record that the silence ledger also reads begins on 2026-07-23
+  ledger (how long the agents ran between human inputs), is an exception: it was first
+  committed nine hours after the campaign's window had opened, and the salt
+  repository's record, which the silence ledger also reads, begins on 2026-07-23
   (ADDENDUM 6 of that file). Read these first when evaluating any
-  claimed result; the matching scores and retractions sit beside them under the
-  same name stem.
-- **Evidence ledgers** (`docs/EVIDENCE-*.md`, [`docs/ledger-tools/`](docs/ledger-tools/)): the error
-  ledger and measurement records named above, kept append-only, corrections
-  landed as corrections rather than edits. Errors are part of the record by
+  claimed result; scores and retractions, where they exist, are usually in the same
+  file or beside it.
+- **Evidence ledgers** (`docs/EVIDENCE-*.md`, [`docs/ledger-tools/`](docs/ledger-tools/)): the
+  campaign's measurement records, the token meter's among them, and the tools that make
+  them. Generated tables are replaced in place, and many corrections are dated in the
+  text; git keeps the earlier versions. Errors are part of the record by
   design.
 - **Design documents** (`*-design-*.md`, the `aim-high-*` series): what each
   campaign intended, written before it ran. Provenance travels in the
-  library's audit stanzas: every public result is roll-called with its axiom
+  library's audit stanzas: the headline results are roll-called with an axiom
   audit, and `lake build` replays the certification.
 
-The submission-state snapshot of this repository is preserved as an annotated
-tag and a release bundle; the default branch continues past it as the program
-continues.
+Two annotated tags keep this repository as two paper submissions cite it:
+`nature-2026-08` and `tacas27-submission`. The default branch continues past them as
+the program continues.
 
 ## Provenance
 
 The work in this repository was produced by a human-directed fleet of AI agents
-(Claude, by Anthropic), with human direction, review, and rulings throughout, and
+(Claude, by Anthropic), with human direction and rulings throughout, and
 the Lean kernel as the final referee for all formal claims. The collaboration
-methodology and its numbers of record are described in the paper.
+methodology and its numbers of record are described in the paper,
+[AI with Authority, from Application to Silicon](https://arxiv.org/abs/2608.21356).
+Its version 2 is dated 2026-08-25, before the chip's final submission on 2026-09-07
+and before the correction above.
 
 ## License
 
