@@ -653,10 +653,10 @@ BRANCH DISPLACEMENT.** The docstring said *"the IMMEDIATE"* and the wire was the
 meaning-drift-under-a-stable-name, the same shape as the `valid` and `SW` enable defects, and
 the first found in the OPERAND path rather than the enable. `immICirc` existed, was certified
 (`Immediate.immI_correct`) and was placed NOWHERE.
-⇒ **CONSEQUENCES, kernel-proved before the repair:** the B displacement's bit 0 is a STRUCTURAL
-ZERO, so `core` could never write an ODD value with `ADDI`, for any immediate; and its low bits
-read instruction bits 7/8 — which on an I-type word are **`rd`** — so the ALU's addend tracked
-the DESTINATION REGISTER NUMBER.
+⇒ **CONSEQUENCES. Kernel-proved before the repair:** the B displacement's bit 0 is a STRUCTURAL ZERO
+(`immB_low_bit_is_structural`), and `ADDI x1, x0, 1` on a zero machine wrote bit 0 = `false`. **Read from the wiring, not a
+theorem:** every `ADDI` kept the low bit of `rs1`; and displacement bits 1 to 4 and 11 read instruction bits 8 to 11 and 7, which
+on an I-type word are **`rd`**, so the ALU's addend tracked the DESTINATION REGISTER NUMBER.
 ⭐ **WHY THIS COSTS NO OFFSET: `immICirc` has ZERO gates and `immI` targets are INPUT nets**, so
 the σ routes straight through, nothing is placed, and no net renumbers. That is what makes a
 defect this deep repairable by one line.

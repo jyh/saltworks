@@ -47,7 +47,7 @@ loop kind) · `Run.lean` (byte assembly equals `hostWord`; the boundary invarian
 `../saltbuild.sh SaltWorks.Silicon.Refine.Main` · `OUT=<scratch> sh SaltWorks/Silicon/Formal/refine_link/run_link.sh`
 · `OUT=<scratch> sh SaltWorks/Silicon/Formal/refine_w2/run_w2.sh` · `OUT=<scratch> sh SaltWorks/Silicon/Formal/refine_w5/run_w5.sh`.
 The scripts need the tape-out clone (`TTDIR`), riscv-formal at c992aa6 (`RVF`), the sky130A 8afc8346
-PDK, and (W5) the run's `tt_submission` artifact (`GLNL`, fetched if absent).
+PDK, and (W5) the run's netlist (`GLNL`; fetched if absent, since 2026-12-22 from the shuttle's repository: the run's artifact expired on 2026-12-05).
 
 ## What this does NOT claim
 
