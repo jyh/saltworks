@@ -36,16 +36,18 @@
 #       lake on stderr only, is DECLARED, not driven: there the line lands over lake's text, as EXIT did at base (kent's LOW-3)
 #   C19 a TERM while the counter has not said it is ready: the counter (a python3 that hangs) does not outlive the wrapper
 #       (the guest's LOW 3: it held the caller's output open, 25.3 s against 1.5 s before #164)
-#   C20 a TERM while a READY counter still holds lake's bytes: the caller still gets lake's last line (kent's read of #172, LOW-1:
-#       his mutant W3, the ready clause dropped from the counter's kill, left the suite green)
+#   C20 a TERM while a READY counter still holds lake's bytes: the counter ends by itself and is not KILLed (kent's read of #172, LOW-1:
+#       his mutant W3, the ready clause dropped from the counter's kill, left the suite green). The bytes themselves are not checked: see the arm
 #   C21 a TERM before ready, the python3 a launcher that FORKS and waits: its child does not outlive the wrapper (LOW-2: the counter
 #       was killed by pid, not by its group, and the child held the caller's output 24.8 s)
-#   C22 a HUP before ready: the counter does not outlive the wrapper (LOW-2: there was no HUP trap, 24.8 s)
+#   C22 a HUP before ready: the counter does not outlive the wrapper (LOW-2: there was no HUP trap, 24.8 s). NOT DRIVEN: the rest of that trap. Without
+#       it the EXIT trap still releases and the watchdog still ends lake's group, about 1 s later (a first reader of #173)
 #   CM  MUTANTS on a copy, each of which must turn an arm red; a mutation that matches nothing is ROTTED and fails
 #   ⚠️ HARNESS NOISE (kent's read of #172, NOTE-1): under `set -m` a forked child may print "<script>: child setpgid (N to N): Operation
 #       not permitted" on the wrapper's stderr (the fleet map's false-zero rule 6). C5 and C9 set that one line aside BY ITS SHAPE.
 set -u
 SB="${1:-$(cd "$(dirname "$0")" && pwd)/saltbuild.sh}"
+case "$SB" in /*) ;; *) SB="$PWD/$SB" ;; esac   # every arm runs it from a directory of its own
 FLOCK="$(command -v flock)" || { echo "SKIP: no flock(1) on PATH — saltbuild itself refuses to run here (exit 3: NOT a pass)"; exit 3; }
 command -v python3 >/dev/null || { echo "SKIP: no python3 — nothing would be counted (exit 3: NOT a pass)"; exit 3; }
 TD="$(mktemp -d "${TMPDIR:-/tmp}/sb-counts.XXXXXX")"
@@ -420,14 +422,17 @@ is "C21b a FORKING counter that never says ready: the give-up kills its child to
 arm_C22(){
 # INT and TERM were trapped; HUP was not, so bash died by it (its EXIT trap still ran, measured on bash 3.2) without killing the counter,
 #   which ignores only INT and TERM and is in its own group. Want C19's outcome for a HUP: 129, and the counter gone.
-B22="$TD/bin22"; mkdir -p "$B22"
+# A shell cannot trap a signal that was ignored when it started, and nohup and some launchers ignore HUP: under one of them this arm was red with nothing
+#   wrong. So the wrapper is started by a python that sets HUP (and PIPE, which python itself ignores) back to the default first.
+B22="$TD/bin22"; mkdir -p "$B22"; RP=$(command -v python3)
+DFL='import os, signal, sys; signal.signal(signal.SIGHUP, signal.SIG_DFL); signal.signal(signal.SIGPIPE, signal.SIG_DFL); os.execvp("bash", ["bash"] + sys.argv[1:])'
 printf '#!/bin/bash
 echo $$ > "%s/c22.py.pid"
 echo $$ >> "%s/strays"
 exec sleep 60
 ' "$TD" "$TD" > "$B22/python3"; chmod +x "$B22/python3"
 fresh; rm -f -- "${TD:?}/c22.py.pid"; STUB='echo ok'
-( cd "$R" && BASH_ENV= PATH="$B22:$PATH" HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec bash "${SBX:-$SB}" ) > "$TD/c22.log" 2>&1 &
+( cd "$R" && BASH_ENV= PATH="$B22:$PATH" HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec "$RP" -I -c "$DFL" "${SBX:-$SB}" ) > "$TD/c22.log" 2>&1 &
 w=$!; KEEP="$KEEP $w"; k=0; while [ ! -s "$TD/c22.py.pid" ] && [ "$k" -lt 100 ]; do sleep 0.05; k=$((k+1)); done
 pp=$(cat "$TD/c22.py.pid" 2>/dev/null); sleep 0.2; kill -HUP "$w"; wait "$w"; b=$?
 k=0; while alive "$pp" && [ "$k" -lt 20 ]; do sleep 0.1; k=$((k+1)); done
@@ -444,6 +449,7 @@ if [ -z "${SBX:-}" ] && [ "${2:-}" != "--no-mutants" ]; then
     python3 -I - "$SB" "$M/saltbuild.sh" "${@:3}" <<'PY' || { no "CM $1" "ROTTED: the target text does not occur exactly once"; return; }
 import sys
 src = open(sys.argv[1]).read(); edits = sys.argv[3:]
+if not edits or len(edits) % 2: sys.exit(1)   # a text with no partner would be dropped, and an unchanged copy would pass for a mutant
 for old, new in zip(edits[0::2], edits[1::2]):
     if src.count(old) != 1: sys.exit(1)
     src = src.replace(old, new, 1)
