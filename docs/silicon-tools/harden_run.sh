@@ -41,10 +41,27 @@ until mkdir "$LOCK" 2>/dev/null; do
   sleep 10; WAITED=$((WAITED+10))
 done
 echo $$ > "$LOCK/pid"
-trap 'st=$?; [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$LOCK"; command -v q_release >/dev/null 2>&1 && q_release; say "MARKER RELEASED (exit $st)"' EXIT INT TERM
+# Docker goes down on EVERY way out, and before the marker is released: what an aborted run left up, the next run would take for
+#   somebody else's and leave (evidence's read of saltworks #196). A signal ends the run; it used to release the marker and go on.
+DOCKER_MINE=0
+docker_down() {
+  [ "$DOCKER_MINE" = 1 ] || return 0
+  DOCKER_MINE=0
+  # Docker is ASKED to quit, and nothing is ended by a name search: that ended any process whose command line held the words,
+  #   whoever started it. What does not go is reported, for a person to look at.
+  osascript -e 'tell application "Docker Desktop" to quit' 2>/dev/null
+  n=0; until ! docker info >/dev/null 2>&1 || [ $n -ge 180 ]; do sleep 3; n=$((n+3)); done
+  if docker info >/dev/null 2>&1; then say "⛔ Docker is STILL UP ${n}s after it was asked to quit; nothing was ended. Look at it by hand."
+  else say "Docker quit after ${n}s"; fi
+  sleep 5
+}
+trap 'st=$?; docker_down; [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "${LOCK:?}"; command -v q_release >/dev/null 2>&1 && q_release; say "MARKER RELEASED (exit $st)"' EXIT
+trap 'exit 130' INT; trap 'exit 143' TERM
 say "MARKER TAKEN pid $$ after ${WAITED}s — held for the WHOLE window (43GB law)"
 
-open -a Docker 2>/dev/null
+# This script stops only the Docker that it started: one that was running before belongs to somebody else.
+if docker info >/dev/null 2>&1; then say "Docker was up before this run: it will be left running"
+else DOCKER_MINE=1; open -a Docker 2>/dev/null; fi
 n=0; until docker info >/dev/null 2>&1 || [ $n -ge 180 ]; do sleep 3; n=$((n+3)); done
 docker info >/dev/null 2>&1 || { say "ABORT: NO DAEMON after ${n}s"; exit 1; }
 GOT=$(docker image inspect $IMG --format '{{index .RepoDigests 0}}' 2>/dev/null)
@@ -128,12 +145,7 @@ DRV_RC=$?
 say "drvgate rc=$DRV_RC  (0 = meets the waived object · 1 = REFUSED · 2 = could not measure)"
 
 say "--- daemon down + RSS check ('daemon down' is not 'memory returned' — 774MB lesson) ---"
-osascript -e 'tell application "Docker Desktop" to quit' 2>/dev/null
-n=0; until ! docker info >/dev/null 2>&1 || [ $n -ge 90 ]; do sleep 3; n=$((n+3)); done
-for p in $(pgrep -f 'Docker Desktop|com.docker.build' 2>/dev/null); do
-  [ "$p" != "918" ] && kill -TERM "$p" 2>/dev/null
-done
-sleep 5
+docker_down
 say "residual docker RSS: $(ps -Ao rss,comm | grep -iE 'docker|vmnetd' | awk '{s+=$1} END {printf "%.0f MB", s/1024}')"
 say "ARM $TAG DONE"
 # The arm's exit status IS the verdict — a runner that always exits 0 is a printout too.
