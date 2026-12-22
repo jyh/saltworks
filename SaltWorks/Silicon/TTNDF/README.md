@@ -17,7 +17,7 @@ signed-off gate netlist (saltworks'
 `SaltWorks/Silicon/Formal/refine_w5/run_w5.sh`).
 The signed accumulation is proved for the drive schedule
 the design specifies. **The sequencer that produces that schedule, the pin wrapper
-and the fabric glue are hand-written RTL and are not part of either proof** — the
+and the fabric glue are agent-written RTL and are not part of either proof** — the
 project's claim is precise about which layer it means, and so is this file.
 
 The datasheet is `docs/info.md`. The pin map, tile count and source list are in
