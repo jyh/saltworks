@@ -86,5 +86,6 @@ SAT proof finished - model found: FAIL!
 - The subject is the combinational core. The shipped cell, `mac_cell_signed_shell.v`, adds clear and enable gating and 64 state flops around
   this core; neither run reads it.
 - Neither netlist came from LibreLane, and neither is on the submitted die. The die's netlist was built from the whole design by the shuttle's flow.
-- Both sides are read with the library's own description of each cell. An error in that description would be on both sides in run 1.
+- Both sides are read with the library's own description of each cell, and in run 2 the mapper chose its cells by that description too. So an
+  error in the description would show in neither run.
 - A miter compares two circuits. It does not say that the emitted core is the design: that is link 2, `docs/equiv-spec-mac-core-result-1202.md`.
