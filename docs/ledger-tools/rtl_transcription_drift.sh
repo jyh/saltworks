@@ -168,9 +168,8 @@ if [ "${1:-}" != "--selftest" ]; then
   echo "   actual  from $(basename "$RTL"): $ACTUAL"
   if [ "$ACTUAL" = "$PINNED" ]; then
     echo "✅ transcription-drift: the RTL logic is UNCHANGED since the pin."
-    echo "   ⚠️  This certifies the SOURCE has not moved. It does NOT certify that the"
-    echo "      transcription was ever CORRECT — that reading is still the load-bearing"
-    echo "      step, and no check in this repo carries it."
+    echo "   ⚠️  This certifies the SOURCE has not moved. Whether the transcription is"
+    echo "      CORRECT is SaltWorks/Silicon/Sim/busclock/run_one_clock.sh's to say."
     exit 0
   fi
   echo "⛔ TRANSCRIPTION DRIFT — busadapt8.v's LOGIC changed and the pin did not." >&2

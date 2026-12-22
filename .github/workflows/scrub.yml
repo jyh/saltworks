@@ -534,6 +534,13 @@ jobs:
       #   mutant it BUILT AND WITHDREW, and why a void control is worse than no control.
       - name: the arm must still be able to go RED (one mutant per gate)
         run: sh docs/ledger-tools/prove_sof_protocol_arm.sh
+      # The Lean model of the bus adapter against the RTL, both adapters, every state, one clock each.
+      #   The kernel checks the same table against the model, but no job here builds Lean: the table's
+      #   other half is the build's to say, and this step does not claim it.
+      - name: the bus adapter does what its Lean model says, and the comparison can say otherwise
+        run: |
+          bash SaltWorks/Silicon/Sim/busclock/run_one_clock.sh --selftest
+          bash SaltWorks/Silicon/Sim/busclock/run_one_clock.sh
       - name: THE RULE — bad host caught · good host clean · good host still does work
         run: sh SaltWorks/Silicon/Sim/reghost/run_sof_protocol_rule.sh
 
