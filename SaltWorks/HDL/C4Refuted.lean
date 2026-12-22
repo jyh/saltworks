@@ -229,7 +229,7 @@ theorem useImm_high_insI : run insI core.gates (decOut isADDILine) = true :=
 
 ⛔ **THIS THEOREM READ `= false` UNTIL 2026-08-20 and that was the defect:** `obSig`'s operand-B
 "immediate" bank was `immBCirc`, the B-type BRANCH displacement, whose bit 0 is a STRUCTURAL
-ZERO — so `core` could never write an ODD value with `ADDI`, for any immediate. The σ now reads
+ZERO — so `ADDI` could never change the low bit it read from `rs1`, for any immediate. The σ now reads
 `instrNet (immI ·)`, and on `ADDI x1, x0, 1` the core writes `0 + 1 = 1`, whose bit 0 is `true`.
 
 **Nothing about the witness changed. The environment, the gate list and the packed evaluator
