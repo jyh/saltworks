@@ -3,7 +3,6 @@
 # A line whose sentence is gone is refused (STALE-BASELINE): delete it. A NEW claim is refused until a .prose-lean-reads record names its Lean statement and a non-author reader.
 286fd47b2d52	README.md	predates
 2c750159d265	README.md	predates
-9aae11b34358	README.md	predates
 a30369479698	README.md	predates
 c2824cfa2763	README.md	predates
 f94555b05f32	SaltWorks/Silicon/TT/test/README.md	predates
