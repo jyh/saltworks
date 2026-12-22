@@ -63,7 +63,7 @@ are excluded by LibreLane's sky130A defaults (`no_synth.cells`, 185 entries) and
 appear in none of them — `clkinv_1` among them. Conversely the shipped netlist
 contains cells bare synthesis never emits (`clkbuf_*` from CTS, `clkdlybuf4s25_1`
 and `dlygate4sd3_1` from hold repair, `diode_2` for antennas, `conb_1` tie cells)
-and **the flop is `dfrtp_2` — asynchronous, active-low reset — not `dfxtp_1`.**
+and the flop recorded then was `dfrtp_2`, asynchronous, active-low reset (corrected 2026-12-22: all 1,469 flops of the submitted chip are `dfxtp_2`).
 The shippable model set is re-derived against TT's own configuration in D2.
 -/
 
