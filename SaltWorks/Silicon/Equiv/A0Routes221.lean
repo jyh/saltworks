@@ -73,7 +73,7 @@ def expectedAt (rs : List (Nat × Nat)) (d : Nat) : List Bool :=
   | none   => List.replicate 8 false
 
 /-- Every line carries what it should during the payload window, and every
-unaddressed line stays idle. -/
+unaddressed line is idle, over the eight payload cycles. -/
 def routesAtOK (rs : List (Nat × Nat)) : Bool :=
   let trace := runFrame initFabric (scenarioAt rs)
   (List.range 8).all (fun d =>
@@ -89,7 +89,7 @@ def routes221 : List (List (Nat × Nat)) :=
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 100000 in
 /-- **A0.** Every route of the 2-2-1 delivers its payload to the line its
-address names, with every other line idle — checked inside the kernel. -/
+address names, with every other line idle over the eight payload cycles — checked inside the kernel. -/
 theorem a0_221_routes : routes221.all routesAtOK = true := by decide +kernel
 
 /-! ### The instrument can fail
