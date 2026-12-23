@@ -32,6 +32,7 @@ ARMS=(
 "T4 |REJECT|$HERE/plants/T4_mis_absent.v          |dmem_addr8 |misaligned absent, out_of_range correct"
 "T5 |ACCEPT|$RTL/dmem_addr8.v                     |dmem_addr8 |THE REAL MODULE — the only arm that must pass"
 "T6 |REJECT|$HERE/plants/T6_port4.v               |dmem_addr8 |both assignments correct, port left [3:0]"
+"T7 |REJECT|$HERE/plants/T7_two_drivers.v        |dmem_addr8 |every assignment correct, and a second driver on trap"
 )
 
 declare -a ROWS; FAILED=0
@@ -51,14 +52,15 @@ done
 
 printf '\n══════════════════════════════════════════════════════════════\n'
 echo "D1t ACCEPTANCE BAR — pre-registered 8/12 10:00 (T1-T5, S), T1b and T6"
-echo "added 10:1x BEFORE the checker existed. No arm has been removed or"
+echo "added 10:1x BEFORE the checker existed; T7 on 2026-12-23, after a hole was"
+echo "found in the checker. No arm has been removed or"
 echo "narrowed. Registration history: see README.md."
 printf '══════════════════════════════════════════════════════════════\n'
 printf '%s\n' "${ROWS[@]}"
 printf '══════════════════════════════════════════════════════════════\n'
 if [ "$FAILED" = 0 ]; then
     echo "D1t BAR: CLEARED — every arm behaved as registered."
-    echo "  Discriminating pair present: T5 accepted AND T1/T1b/T2/T3/T4/T6 rejected,"
+    echo "  Discriminating pair present: T5 accepted AND T1/T1b/T2/T3/T4/T6/T7 rejected,"
     echo "  so the bar is satisfied by neither an accept-all nor a reject-all tool."
     exit 0
 else

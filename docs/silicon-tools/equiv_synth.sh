@@ -49,6 +49,9 @@
 # green miter carries NOTHING about criteria (a)/(b)/(d), which stay emitted-side
 # checks. FUNCTION transfers; STRUCTURE does not.
 #
+# ⛔ A NET WITH TWO DRIVERS PASSED UNTIL 2026-12-23: SAT takes both drivers as true, no state is left where they differ, and there is no
+# counterexample to find. `check -assert` goes over each side before the miter is made, and such a file ends with 2. The selftest plants one.
+#
 # EXIT 0 = equivalent (proof shown) · 1 = NOT equivalent (counterexample found)
 #          2 = could not run
 set -u
@@ -76,12 +79,14 @@ read_liberty -ignore_miss_func $LIB
 read_verilog $EMITTED
 hierarchy -top $TOP
 flatten
+check -assert
 rename $TOP gold
 design -stash g
 read_liberty -ignore_miss_func $LIB
 read_verilog $1
 hierarchy -top $TOP
 flatten
+check -assert
 rename $TOP gate
 design -stash h
 design -copy-from g -as gold gold
@@ -112,6 +117,16 @@ if [ "$SELFTEST" = "1" ]; then
   else
     echo "SELFTEST ⛔ could not build a mutant (no and2_1 in $SYNTH)"; exit 2
   fi
+  # The first output is driven a second time, by its own inverse.
+  OUT1=$(sed -n 's/^ *output \([a-z0-9_]*\);.*/\1/p' "$SYNTH" | head -1)
+  [ -n "$OUT1" ] || { echo "SELFTEST ⛔ no one-bit output found in $SYNTH"; exit 2; }
+  sed "s/^endmodule/  sky130_fd_sc_hd__inv_1 twice (.A($OUT1), .Y($OUT1));\nendmodule/" "$SYNTH" > "$TMP/twice.v"
+  RC=$(run_miter "$TMP/twice.v" twice)
+  if [ "$RC" != 0 ] && command grep -q "ERROR: Found [0-9]* problems in 'check -assert'" "$TMP/twice.log" && command grep -q 'multiple conflicting drivers' "$TMP/twice.log"; then
+    echo "SELFTEST ✅ $OUT1 driven twice -> refused before the miter is made."
+  else
+    echo "SELFTEST ⛔ a net with two drivers was NOT refused (rc=$RC); do not trust a green."; exit 2
+  fi
 fi
 
 RC=$(run_miter "$SYNTH" real)
@@ -123,6 +138,7 @@ elif command grep -q 'model found: FAIL' "$TMP/real.log"; then
   echo "⛔ NOT EQUIVALENT — synthesis changed the function. Counterexample exists."
   exit 1
 else
-  echo "⛔ COULD NOT DECIDE (yosys rc=$RC) — read the log, do NOT read this as a pass."
+  echo "⛔ COULD NOT DECIDE (yosys rc=$RC) — do NOT read this as a pass."
+  command grep -E '^(ERROR|Warning: multiple)' "$TMP/real.log" | head -3
   exit 2
 fi

@@ -53,7 +53,12 @@ echo
 # second, worse parser, and it is the exact instrument the defect hides from.
 echo "  [A] STRUCTURAL — port record, read from yosys JSON (not from the source text)"
 A_STATUS=inconclusive
-if ! yosys -q -p "read_verilog $CAND; proc; opt; write_json $WORK/cand.json" >"$WORK/a.log" 2>&1; then
+# ONE DRIVER FOR EACH NET, asked before anything is cleaned up. Of two drivers yosys may keep the right one, or SAT takes both as true and
+# no input is left where they differ. Until 2026-12-23 eight of twelve candidates with a second driver were accepted.
+yosys -q -p "read_verilog $CAND; hierarchy -top $MOD; proc -noopt; flatten; check -assert" >"$WORK/d.log" 2>&1
+if grep -q "ERROR: Found [0-9]* problems in 'check -assert'" "$WORK/d.log"; then
+    A_STATUS=fail; echo "VERDICT FAIL: $(grep -m1 '^Warning: ' "$WORK/d.log" | sed 's/^Warning: //; s/:$//')" >"$WORK/a.out"
+elif ! yosys -q -p "read_verilog $CAND; proc; opt; write_json $WORK/cand.json" >"$WORK/a.log" 2>&1; then
     echo "      TOOL FAILURE reading the candidate:"
     sed 's/^/        /' "$WORK/a.log" | head -10
 else
@@ -110,7 +115,7 @@ PYEOF
     fi
 fi
 case "$A_STATUS" in
-  pass) echo "      VERDICT: PASS — interface matches the ruled signature" ;;
+  pass) echo "      VERDICT: PASS — interface matches the ruled signature, and each net has one driver" ;;
   fail) echo "      VERDICT: FAIL — $(sed -n 's/^VERDICT FAIL: //p' "$WORK/a.out")" ;;
   *)    echo "      VERDICT: INCONCLUSIVE — the structural reader itself failed" ;;
 esac
@@ -125,7 +130,7 @@ echo "      scope: ALL 2^34 input assignments (byte_addr[32] x req x we_in)"
 B_STATUS=notreached
 if [ "$A_STATUS" != pass ]; then
     echo "      VERDICT: NOT REACHED — arm [A] did not pass, so the miter cannot be"
-    echo "               built (it requires matching port names and widths). This arm"
+    echo "               built, or would mean nothing. This arm"
     echo "               is UNRUN, which is not a pass and not a failure."
 else
     yosys -p "
@@ -152,8 +157,8 @@ echo
 
 # ---------------------------------------------------------------- S — the scope line
 echo "  SCOPE — examined, and NOT reached:"
-echo "      EXAMINED   the port signature (names, directions, widths) and the"
-echo "                 absence of state, from yosys's own module record; and, when"
+echo "      EXAMINED   that each net has one driver, the port signature (names,"
+echo "                 directions, widths) and the absence of state, from yosys's own module record; and, when"
 echo "                 arm [B] ran, functional equality with the reference on all"
 echo "                 2^34 inputs."
 echo "      NOT REACHED  the F4 bridge: whether the RULING is what the kernel"
