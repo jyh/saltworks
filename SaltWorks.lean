@@ -87,6 +87,8 @@ import SaltWorks.Silicon.Refine.Mem
 import SaltWorks.Silicon.Refine.Run
 import SaltWorks.Silicon.Refine.Inst
 import SaltWorks.Silicon.Refine.Main
+import SaltWorks.Silicon.Refine.Sof
+import SaltWorks.Silicon.Refine.SofSpec
 import SaltWorks.HDL.PayloadL0
 import SaltWorks.HDL.PayloadL1
 import SaltWorks.HDL.PayloadL2
