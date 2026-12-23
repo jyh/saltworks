@@ -1,0 +1,7 @@
+a reset leads into the states asked about, and no edge leads out | true
+sof in phase 0, 1 or 2 of a fetch or load: the same loop starts again; only the bytes collected so far may differ | true
+sof in phase 0, 1 or 2 of a store: the store starts again with its address; only the bytes collected so far may differ | true
+sof in phase 3: the loop is done, and the next is the one that comes without sof (a store's address comes once more) | true
+control: no state asked about has sof in phase 2 of a fetch | false, the solver shows a case
+control: sof in phase 3 of a fetch or load: the same loop starts again | false, the solver shows a case
+control: without the repair of 2026-09-06, sof in phase 0, 1 or 2 of a fetch or load: the same loop starts again | false, the solver shows a case
