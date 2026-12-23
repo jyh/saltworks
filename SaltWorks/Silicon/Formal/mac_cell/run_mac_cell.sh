@@ -12,6 +12,9 @@
 # clocks of `en_wsh` replace the weight. Nothing here is about the sequencer that drives the cell, which loads most weights
 # wrong (docs/ERRATUM-ndf-mac-weights-2026-12-23.md). Trusted: yosys, its SAT solver, the cell library's functions, spec.v.
 # yosys' `sat` does not look at clocks, so that all 64 flip-flops take `clk` itself, at its rising edge, is asked beside it.
+# Nor does it see a net with two drivers: it takes both as true, no state is left where they differ, and it "proves" the cell.
+# So `check -assert` goes over each side first; it refuses a net with two drivers, a net with none, and a loop. For the netlist it
+# stands before `proc`, whose clean-up can take a second driver away unseen (the first of the two plants for it shows that).
 # CONTROL: faults are planted in the netlist, in its clocks and in the specification, one at a time, and each must be refused.
 #
 # env: LIB (the cell library's .lib; looked for under ~/.volare if absent) · OUT (scratch; a temporary directory if absent)
@@ -29,9 +32,10 @@ LIB=${LIB:-$(find "$HOME/.volare" -path '*8afc8346a57fe1ab7934ba5a6056ea8b43078e
 
 STATE=$(k=3; while [ $k -le 66 ]; do printf ' w:i%d' $k; k=$((k + 1)); done)
 SAME=$(k=3; while [ $k -le 66 ]; do printf ' -set-at 1 gate_i%d gold_i%d' $k $k; k=$((k + 1)); done) # and nothing else, in clock 1
-side() { # the flip-flops of one side: 64, all of one kind, all on clk; their outputs made visible under the netlist's names
+side() { # one driver for each net; the flip-flops of one side: 64, all of one kind, all on clk; their outputs made visible under the netlist's names
   cat <<YS
 proc
+check -assert
 simplemap
 opt_clean
 select -assert-count 64 t:*DFF* t:*dff* t:*latch* t:*LATCH* t:\$ff t:\$_FF_ t:\$sr t:\$_SR_*
@@ -42,12 +46,13 @@ rename mac_cell_signed_shell $1
 design -stash $1
 YS
 }
-prove() { # label netlist specification -> 0 proved, 1 a counterexample, 3 the clocks or the count of the flip-flops, 2 no verdict
+prove() { # label netlist specification -> 0 proved, 1 a counterexample, 3 the clocks or the count of the flip-flops, 4 a net's drivers, 2 no verdict
   { cat <<YS
 read_liberty -ignore_miss_func $LIB
 read_verilog $2
 hierarchy -check -top mac_cell_signed_shell
 flatten
+check -assert
 YS
     side gate
     cat <<YS
@@ -69,6 +74,7 @@ YS
   [ $yrc = 0 ] && return 2
   grep -q 'SAT proof finished - model found: FAIL!' "$OUT/$1.log" && return 1
   grep -q 'ERROR: Assertion failed: selection' "$OUT/$1.log" && return 3
+  grep -q "ERROR: Found [0-9]* problems in 'check -assert'" "$OUT/$1.log" && return 4
   return 2
 }
 
@@ -77,11 +83,12 @@ case $? in
   0) echo "the submitted cell equals spec.v: $(grep 'Solving problem' "$OUT/cell.log" | tail -n 1 | sed 's/.*with //')" ;;
   1) echo "⛔ THE CELL DIFFERS FROM spec.v; the inputs are in cell.log (set OUT to keep it)"; exit 1 ;;
   3) echo "⛔ THE CELL DIFFERS FROM spec.v: not 64 flip-flops, or not all on clk at its rising edge"; exit 1 ;;
+  4) grep '^Warning: ' "$OUT/cell.log" | head -n 3 >&2; no "a net with two drivers or with none, or a loop: SAT can say nothing of it" ;;
   *) tail -n 3 "$OUT/cell.log" >&2; no "no verdict" ;;
 esac
 
 n=0
-plant() { # want(1|3) file(net|spec) label sed-program: one fault, and it must be refused for its own reason
+plant() { # want(1|3|4) file(net|spec) label sed-program: one fault, and it must be refused for its own reason
   if [ "$2" = net ]; then src=$NET; else src=$SPEC; fi
   n=$((n + 1)); sed "$4" "$src" > "$OUT/p$n.v"
   [ "$(diff "$src" "$OUT/p$n.v" | grep -c '^>')" = 1 ] || no "plant $n ($3) did not change one line"
@@ -95,7 +102,9 @@ plant 1 net  'accumulator bit 31 takes the wrong sum bit'  's/^  assign ns63 = n
 plant 1 net  'one gate of the adder: or in place of xor'   's/__xor2_1 g287 /__or2_1 g287 /'
 plant 3 net  'one flip-flop on the falling edge'           's/^\(  sky130_fd_sc_hd__dfxtp_2 q40 (.CLK(\)clk)/\1~clk)/'
 plant 3 net  'one flip-flop on another clock'              's/^\(  sky130_fd_sc_hd__dfxtp_2 q40 (.CLK(\)clk)/\1i0)/'
-plant 3 net  'one flip-flop left out'                      's/^  sky130_fd_sc_hd__dfxtp_2 q40 .*$/  assign i43 = d40;/'
+plant 3 net  'one flip-flop left out'                      's/^  sky130_fd_sc_hd__dfxtp_2 q40 .*$/  assign i43 = 0;/'
+plant 4 net  'a net driven twice, by its own inverse'      's/^endmodule/  sky130_fd_sc_hd__inv_1 twice (.A(d40), .Y(d40)); endmodule/'
+plant 4 net  'output 5 driven twice, by an input too'      's/^endmodule/  assign o5 = i0; endmodule/'
 plant 1 spec 'the sign cycle adds'                         's/acc - w/acc + w/'
 plant 1 spec 'the enable goes before the clear'            's/^    if (clr) acc <= 0; /    if (clr \& !en_acc) acc <= 0; /'
 plant 1 spec 'x comes in whether or not load is on'        's/x & load}/x}/'

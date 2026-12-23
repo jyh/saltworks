@@ -70,7 +70,7 @@ jobs:
       - name: The MAC cell as submitted does what its specification says, and a cell with one fault does not
         run: |
           sh SaltWorks/Silicon/Formal/mac_cell/run_mac_cell.sh | tee "$RUNNER_TEMP/mac.log"
-          grep -qx 'MAC CELL PROVEN; 12 planted faults REFUSED' "$RUNNER_TEMP/mac.log"
+          grep -qx 'MAC CELL PROVEN; 14 planted faults REFUSED' "$RUNNER_TEMP/mac.log"
       - name: The MAC core that Lean printed computes the arithmetic, and a core with one fault does not
         run: |
           LIB=$(find "$HOME/.volare" -path '*sky130A*' -name sky130_fd_sc_hd__tt_025C_1v80.lib -print -quit); export LIB

@@ -3,7 +3,7 @@
 #
 #   sh docs/ledger-tools/equiv_spec_test.sh [emitted.v]
 #
-# One output of the netlist is inverted in each third of the 96, one plant at a time; then a file that yosys cannot read, a
+# One output of the netlist is inverted in each third of the 96, one plant at a time; then one is driven twice; then a file that yosys cannot read, a
 # cell library that is not one, and a single arm. For each: the exit code, and whether the line "ALL 96 OUTPUTS" is printed.
 # Written on 2026-12-23, because the tool found the fault in o64, printed NOT EQUIVALENT, and ended with that line and 0.
 #
@@ -25,6 +25,11 @@ for k in 0 31 32 63 64 95; do
   sed "s/^\( *assign o$k = \)\(.*\);/\1~(\2);/" "$V" > "$T/o$k.v"
   cmp -s "$V" "$T/o$k.v" && { echo "could not plant a fault in o$k" >&2; exit 2; }
   row 1 no "output $k inverted" "$T/o$k.v"
+done
+for k in 5 40 90; do # the output is driven a second time, by its own inverse: no state is left, and SAT alone calls that equal
+  sed "s/^endmodule/  sky130_fd_sc_hd__inv_1 twice (.A(o$k), .Y(o$k)); endmodule/" "$V" > "$T/twice$k.v"
+  cmp -s "$V" "$T/twice$k.v" && { echo "could not drive o$k twice" >&2; exit 2; }
+  row 2 no "output $k driven twice" "$T/twice$k.v"
 done
 sed 's/^endmodule/endmodul/' "$V" > "$T/broken.v"
 cmp -s "$V" "$T/broken.v" && { echo "could not break the file" >&2; exit 2; }

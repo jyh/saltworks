@@ -49,6 +49,10 @@
 # Measured when built: real spec SUCCESS at 4,120 vars / 10,720 clauses; carry
 # dropped -> FAIL. Run the selftest before believing a green.
 #
+# ⛔ A NET WITH TWO DRIVERS PASSED UNTIL 2026-12-23 (bench's read). SAT takes both drivers as true, so no state is
+# left where they differ, and the arm "proves" the netlist. `check -assert` goes over the netlist's side before the
+# miter is made: behind the miter it lets the same files through. Such a file ends with 2.
+#
 # ⛔ THE EXIT CODE WAS WRONG UNTIL 2026-12-23: run_miter wrote the `rc` in which the arms
 # are added up, so the last arm's word was the only one. With o64 inverted the acc arm said
 # NOT EQUIVALENT, and the tool ended with "ALL 96 OUTPUTS" and 0. equiv_spec_test.sh plants
@@ -137,6 +141,7 @@ read_liberty -ignore_miss_func $LIB
 read_verilog $EMITTED $TMP/dut.v
 hierarchy -top dut
 flatten
+check -assert
 rename dut gate
 design -stash gate
 read_verilog $TMP/ref.v
