@@ -24,9 +24,32 @@ def val (a : Nat → Bool) (x : Nat) : Bool := a (x / 2) == (x % 2 == 0)
 def Aig.Runs (g : Aig) (a : Nat → Bool) : Prop :=
   a 0 = false ∧ ∀ q ∈ g.gates, a q.1 = (val a q.2.1 && val a q.2.2)
 
-/-- Each gate reads only wires below its own, and drives none twice: what `read` makes sure of. -/
+/-- Each gate reads only wires below its own, and drives none twice: `main` asks `ordered` for it. -/
 def Aig.Ordered (g : Aig) : Prop :=
   (∀ q ∈ g.gates, q.2.1 / 2 < q.1 ∧ q.2.2 / 2 < q.1) ∧ g.gates.Pairwise (·.1 < ·.1)
+
+/-- The same as a test in one pass: each gate drives a wire above the one before it. -/
+def ascends : Nat → List (Nat × Nat × Nat) → Bool
+  | _, [] => true
+  | n, q :: l => decide (n < q.1) && decide (q.2.1 / 2 < q.1) && decide (q.2.2 / 2 < q.1) && ascends q.1 l
+
+theorem ascends_spec (l : List (Nat × Nat × Nat)) : ∀ n, ascends n l = true →
+    (∀ q ∈ l, n < q.1 ∧ q.2.1 / 2 < q.1 ∧ q.2.2 / 2 < q.1) ∧ l.Pairwise (·.1 < ·.1) := by
+  induction l with
+  | nil => simp
+  | cons q l ih =>
+    intro n h
+    simp only [ascends, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+    obtain ⟨a, b⟩ := ih q.1 h4
+    refine ⟨?_, List.pairwise_cons.2 ⟨fun r hr => (a r hr).1, b⟩⟩
+    intro r hr
+    rcases List.mem_cons.1 hr with rfl | hr
+    · exact ⟨h1, h2, h3⟩
+    · exact ⟨Nat.lt_trans h1 (a r hr).1, (a r hr).2⟩
+
+theorem ordered_of_ascends (g : Aig) (h : ascends 0 g.gates = true) : g.Ordered :=
+  ⟨fun q hq => ((ascends_spec _ _ h).1 q hq).2, (ascends_spec _ _ h).2⟩
 
 def lit (x : Nat) : Literal Nat := (x / 2, x % 2 == 0)
 def neg (x : Nat) : Literal Nat := (x / 2, !(x % 2 == 0))
@@ -135,6 +158,7 @@ def main (args : List String) : IO UInt32 := do
   let g ← match read (← IO.FS.readBinFile aig) with
     | .ok g => pure g
     | .error e => IO.eprintln s!"{aig}: {e}"; return 2
+  if !ascends 0 g.gates then IO.eprintln s!"{aig}: the gates are not in order"; return 2
   let p ← match LRAT.parseLRATProof (← IO.FS.readBinFile lrat) with
     | .ok p => pure p
     | .error e => IO.eprintln s!"{lrat}: {e}"; return 2
@@ -146,3 +170,4 @@ def main (args : List String) : IO UInt32 := do
 
 #print axioms Miter.zero_of_check
 #print axioms Miter.runs_of_ordered
+#print axioms Miter.ordered_of_ascends

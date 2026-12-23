@@ -19,7 +19,10 @@ one() {  # FILE.aig NAME
   esac
   check "$1" "$2"
 }
-check() { (cd "$HERE" && "$BIN/lean" --run "${MITER:-Miter.lean}" "$1" "$W/$2.lrat") > "$W/$2.chk" 2>&1; local rc=$?; echo "$2: $(grep -v '^.Miter' "$W/$2.chk" | tail -1)"; return $rc; }
+check() { (cd "$HERE" && "$BIN/lean" --run "${MITER:-Miter.lean}" "$1" "$W/$2.lrat") > "$W/$2.chk" 2>&1; local rc=$?
+  grep -qxF "'Miter.zero_of_check' depends on axioms: [propext, Classical.choice, Quot.sound]" "$W/$2.chk" ||
+    { echo "$2: the checker's theorem does not stand on the three usual axioms"; return 2; }
+  echo "$2: $(grep -v '^.Miter' "$W/$2.chk" | tail -1)"; return $rc; }
 
 if [ "$1" = --selftest ]; then
   bad=0
