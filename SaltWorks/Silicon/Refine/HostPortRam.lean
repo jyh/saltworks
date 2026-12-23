@@ -22,7 +22,7 @@ namespace SaltWorks.Silicon.Refine.Low.Port
 open SaltWorks.Silicon.Refine
 open SaltWorks.Silicon.Refine.Flat (Mem ix stepM)
 open SaltWorks.Silicon.Refine.Bytes
-open SaltWorks.Silicon.Refine.Low.Design (LOOK DATA PK2 PK2B WORD RESULT DONE Shift Store merge merge_part merge_all part_fields of_store)
+open SaltWorks.Silicon.Refine.Low.Design (LOOK DATA PK2 PK2B WORD RESULT DONE Shift Store lanesOf bitsOf merge merge_part merge_all)
 
 /-! ## A memory on the port -/
 
@@ -55,19 +55,6 @@ theorem answers_fit (m0 : Mem) (l : List Req) : Fits m0 (answers m0 l) l := by
   rw [e, List.drop_left, List.take_left]
 
 /-! ## The specification: `runB` is `runP` on a memory -/
-
-/-- What a store of the six asks for changes the memory as `execP` does. -/
-theorem merge_lanes {i : W} {p : PDec} (h : decodeP i = some p) (o : p.op = .sb ∨ p.op = .sh) (old v x : W) :
-    merge old (lanesOf i (v.extractLsb' 8 8) (v.extractLsb' 0 8)) (bitsOf i x) = change p.op old x v := by
-  have st : Store i := by
-    obtain ⟨-, -, -, -, ⟨-, g, -⟩ | ⟨n, -⟩⟩ := part_fields h
-    · exact (of_store g).1
-    · exact absurd o n
-  rw [← merge_part h o old v x 0 0 0 0]
-  congr 1
-  show _ = if PK2B = DATA ∧ (3#2 : BitVec 2) = 3#2 then 15#4 else if PK2B = PK2B ∧ (3#2 : BitVec 2) = 3#2 ∧ Store i then _ else _
-  rw [if_neg (by decide), if_pos ⟨rfl, rfl, st⟩]
-  rfl
 
 /-- One of the six reads no word but the one at its address, and a store of the six reads none for the state after it. -/
 theorem execP_word {s s' : EState} {m m' : Mem} {d : PDec} (h : execP s m d = some (s', m')) (v : W)
@@ -122,7 +109,7 @@ theorem step_ram {s s' : EState} {m m' : Mem} (h : stepB s m = some (s', m')) :
         · show Req.on m _ = _
           unfold Req.on
           rw [if_neg (bits_not_zero _ _), e]
-          simp only [merge_lanes hd op]
+          simp only [merge_part hd op]
         · exact absurd op n
     · refine ⟨some ⟨false, ix (s.arch.get d.rs1 + d.imm), 0#4, 0#32⟩, fun v hv => ?_, ?_⟩
       · obtain ⟨m2, e⟩ := execP_word h v (fun _ => hv _ rfl rfl)
@@ -368,7 +355,7 @@ theorem eight_on_the_port :
 #audit_axioms chip_runs_on_a_ram eight_on_the_port
 -- the chip]
 
-#audit_axioms Req.on ram Fits answers ram_append Fits.front answers_fit merge_lanes execP_word exec_word step_ram run_ram
+#audit_axioms Req.on ram Fits answers ram_append Fits.front answers_fit execP_word exec_word step_ram run_ram
 #audit_axioms Regs.Sane sane_edge edge_store sane_run log_grows log_asked closed closed_is_port same_run ram_runs onRam memory_runs
 
 end SaltWorks.Silicon.Refine.Low.Port

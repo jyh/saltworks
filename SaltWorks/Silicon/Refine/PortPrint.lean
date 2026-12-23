@@ -33,7 +33,7 @@ its own width, so no Verilog expression mixes widths or signs.
 namespace SaltWorks.Silicon.Refine.Low.Port.Print
 open SaltWorks.Silicon.Refine
 open SaltWorks.Silicon.Refine.Low.Design (LOOK AGAIN BACK GIVE DATA PUT PUTV POKE POKEV LAST PK1 PK1A PK1B PK2 PK2A PK2B WORD RESULT DONE
-  Mine Shift Store loadOf sraOf immOf)
+  Mine Shift Store loadOf sraOf immOf lanesOf bitsOf)
 open SaltWorks.Silicon.Refine.Low.Port
 
 /-- The registers, and what comes in: the chip's pins, `mem_ready` and `mem_rdata`. -/
