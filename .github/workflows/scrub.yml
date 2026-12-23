@@ -635,13 +635,16 @@ jobs:
       - name: saltbuild diagnostic counts (both orders; transparent; mutants)
         if: success() || failure()
         run: bash tools/saltbuild-counts-test.sh
-      # ADDED 2026-12-22 (paper, evidence's ruling): the importer said that Lean proves its cell table; no theorem speaks of it.
+      # ADDED 2026-12-22 (paper, evidence's ruling): the importer said that Lean proves its cell table; no theorem spoke of it.
       #   This compares every row of the table with the proved model of the same cell, on every input.
+      #   2026-12-23: Cells/ExpandRows.lean has a theorem for each row. expand_lean.py writes it; a row that changes here and not there is red.
       - name: the importer's cell table against the proved cell models (and it can go red)
         if: success() || failure()
         run: |
           python3 SaltWorks/Silicon/Importer/expand_vs_sky130.py --self-test
           python3 SaltWorks/Silicon/Importer/expand_vs_sky130.py
+          python3 SaltWorks/Silicon/Importer/expand_lean.py --self-test
+          python3 SaltWorks/Silicon/Importer/expand_lean.py --check
 
   verification-claims:
     name: a public verification claim names its check
