@@ -65,7 +65,8 @@ jobs:
           mkdir -p "$HOME/.volare/$PDK"
           tar --zstd -xf "$RUNNER_TEMP/cells.tar.zst" -C "$HOME/.volare/$PDK" --wildcards '*sky130_fd_sc_hd__tt_025C_1v80.lib'
           find "$HOME/.volare" -name '*.lib'
-      # host_link/port_lean.v is what the Lean design of the memory host prints; the Lean workflow holds the file to the design.
+      # host_link/port_lean.v is what the Lean design of the memory host prints; the Lean workflow holds the file to the design, and it ends
+      # hours after this one: a green run here speaks of the design only together with a green Lean run of the same commit.
       - name: The memory host's Verilog equals the print of its Lean design, and a text with one fault does not
         run: |
           python3 SaltWorks/Silicon/Formal/host_link/link.py SaltWorks/Silicon/Formal/host_link/port_lean.v "$RUNNER_TEMP/host" | tee "$RUNNER_TEMP/host.log"
