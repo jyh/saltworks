@@ -1,0 +1,84 @@
+name: Links
+
+# The submitted chip in three texts: its Lean model (SaltWorks/Silicon/Refine/Model.lean), its Verilog and its signed-off netlist.
+# Two SAT runs say that they are equal, for every state and every input. Lean's kernel sees neither, and every theorem on "the submitted
+# chip" stands on them. They were run by hand; here a reader can see them run. The scripts are those of the repository, not changed.
+# Whatever is fetched is held to a sha256 or to a commit, and what cannot be fetched is red. It is not a required check.
+on:
+  push:
+    branches: [master]
+    paths: &inputs
+      - SaltWorks/Silicon/Refine/Model.lean
+      - SaltWorks/Silicon/Refine/Statement.lean
+      - SaltWorks/Silicon/Refine/Emit.lean
+      - 'SaltWorks/Silicon/Formal/**'
+      - lakefile.toml
+      - lake-manifest.json
+      - lean-toolchain
+      - .github/workflows/links.yml
+  pull_request:
+    paths: *inputs
+  schedule:
+    - cron: '47 11 * * 1' # weekly, so that a file that is no longer served is seen without a push
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: links-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash # with -eo pipefail
+
+jobs:
+  chip:
+    name: the chip's Lean model, Verilog and netlist are equal, by SAT
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SUITE: https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-12-22/oss-cad-suite-linux-x64-20261222.tgz
+      SUITE_SHA256: 6a023ae68253755925c649da558f60a2ec11c975f95d70f2430b51f2aae6cf07
+      PDK: 8afc8346a57fe1ab7934ba5a6056ea8b43078e71 # the version that the chip's own build names
+      CELLS_SHA256: c23904a5adb6f4a416591121122dbca83d826b748aca2267526691743972523a
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Yosys and ABC
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/suite.tgz" "$SUITE"
+          echo "$SUITE_SHA256  $RUNNER_TEMP/suite.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/suite.tgz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/oss-cad-suite/bin" >> "$GITHUB_PATH"
+      - name: The submitted Verilog, and the functions of the netlist's cells
+        run: |
+          git clone -q https://github.com/jyh/tt-neural-dataflow-fabric "$RUNNER_TEMP/tapeout"
+          echo "TTDIR=$RUNNER_TEMP/tapeout" >> "$GITHUB_ENV"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/cells.tar.zst" "https://github.com/chipfoundry/volare/releases/download/sky130-$PDK/sky130_fd_sc_hd.tar.zst"
+          echo "$CELLS_SHA256  $RUNNER_TEMP/cells.tar.zst" | sha256sum -c -
+          mkdir -p "$HOME/.volare/$PDK"
+          tar --zstd -xf "$RUNNER_TEMP/cells.tar.zst" -C "$HOME/.volare/$PDK" --wildcards '*sky130_fd_sc_hd__tt_025C_1v80.lib'
+          find "$HOME/.volare" -name '*.lib'
+      - name: Lean, and mathlib's compiled files
+        uses: leanprover/lean-action@v1
+        with:
+          auto-config: false
+          build: false
+          use-mathlib-cache: true
+          use-github-cache: false
+      - name: The Lean model, built
+        run: lake build SaltWorks.Silicon.Refine.Emit
+      # The script writes the model through `../saltbuild.sh`, the build command of the author's machine; here that is Lean itself.
+      - name: The Lean model equals the submitted Verilog, and a model with one fault does not
+        run: |
+          printf '#!/bin/sh\nexec lake env lean "$@"\n' > ../saltbuild.sh
+          chmod +x ../saltbuild.sh
+          OUT="$RUNNER_TEMP/link" sh SaltWorks/Silicon/Formal/refine_link/run_link.sh | tee "$RUNNER_TEMP/link.log"
+          grep -qx 'LINK PROVEN; mutant control REFUSED' "$RUNNER_TEMP/link.log"
+      - name: The submitted Verilog equals the signed-off netlist, and a netlist with one fault does not
+        run: |
+          OUT="$RUNNER_TEMP/w5" sh SaltWorks/Silicon/Formal/refine_w5/run_w5.sh | tee "$RUNNER_TEMP/w5.log" | cut -c1-400
+          grep -qx 'W5 PROVEN; mutant control REFUSED' "$RUNNER_TEMP/w5.log"
