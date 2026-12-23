@@ -494,15 +494,28 @@ FORBIDDEN = [
 # reworded before the push, and what was public by then stays. No gate had the form, and 149 new lines carried it in 23 days.
 # So this list is not part of FORBIDDEN: the tree, message and history arms would refuse the old lines, which the rule keeps.
 # `--range` and .githooks/gate_scan.py (one commit at a time) ask it, each through `only_new`; so does a new tag's message.
+# ACROSS A LINE END (a message, a pull request's text): one end, with quote or comment marks behind it, and never an empty line; and a
+# short number with a dot or a bracket behind it is an item of a numbered list, not a row. A file is read one line at a time.
 # NOT SEEN: the name without a number, which is a bare filename; the name at the end of one line and the row on the next, in
-# a file; the row before the name (`row 9 of <list>`); the text of a pull request; other private files.
+# a file; the row before the name (`row 9 of <list>`); a word between the two other than `see`; a letter and a number with no noun
+# (`<list>, Q5`, `<list>.md L60`); a link in another form than `[<list>](x)`; an HTML comment, an arrow, an ellipsis or an opening quote mark between them; a hyphen in the row
+# (`row-9`); other private files. The title and body of an OPEN pull request are asked by
+# check_pr_descriptions.py, which imports this list; comments and issues are asked by nothing.
 # REFUSED ALTHOUGH IT IS OLD OR HARMLESS, and cured by one word: a line that only a branch's own old tip held, when that branch is
 # rebased, or that the default branch got and dropped after the fork; a `git revert` that quotes an old subject; a bare filename with a
-# date or a count behind it.
+# date or a count behind it; a line of a file, or a whole text, that ends in the noun (every one of the 8 real ones was a cut pointer); a
+# line of ANOTHER file named right behind the list's name. TIME: the name joined to itself by hyphens is read once for each start (26 KB: 0.24 s).
 _LIST = "STA" + "TUS-"
+# Each piece begins with a character that the piece before it can not hold: a long run of blanks or stars is read once, not once for each start.
+_SP = r" \t\u00a0\u2002-\u200a\u202f"                       # the blanks inside a line, the no-break space among them
+_GAP = rf"[{_SP},;:(\[#|/\u2013\u2014-]"            # what opens the space between the name and the noun
+_MARK = r"[*`" + _GAP[1:]                             # what may follow in it
+_WRAP = rf"\r?\n[{_SP}/#>]*(?!\d{{1,2}}[.)][{_SP}])"         # one line end and the next line's marks; `1. First change` there is a list of its own
 NEW_ONLY = [
-    (re.compile(rf"(?<![A-Za-z0-9_]){_LIST}[a-z][a-z0-9_-]*(?:\.md)?[`'\")\]*_]*"
-                r"(?:[\s,;:(\[#]*(?:rows?\b|items?\b|lines?\b|sections?\b|§)[\s#:*`]*(?:\d|$)|[\s:#(]+\d)", re.M),
+    (re.compile(rf"(?<![A-Za-z0-9_])(?<![A-Za-z0-9]-){_LIST}[a-z][A-Za-z0-9_-]*(?![A-Za-z0-9_-])(?:\.md)?[`'\")\]*_]*(?:(?<=\])\([^()\s]{{1,200}}\)[*_`]*)?(?:['\u2019]s\b)?"
+                rf"(?:(?:{_GAP}{_MARK}*)?(?:\r?\n(?:{_MARK}|>)*)?(?:[Ss]ee[{_SP}]{_MARK}*)?(?:(?i:rows?|items?|lines?|sections?)|§+|r(?=\d)|(?<=#)L(?=\d))"
+                rf"[{_SP}#:*`=(]*(?:{_WRAP})?(?:[A-Z]{{0,3}}\d|\Z)"
+                rf"|(?:[{_SP}:#(][{_SP}:#(*`]*|,[{_SP}]*#|[{_SP}]*{_WRAP})\d)"),
      "a pointer that names a private work list and its row (write `row N` alone)"),
 ]
 
@@ -1926,7 +1939,26 @@ def _self_test_inner() -> int:
     #     The pushes (a line taken out again, a merge, a move) are scripts/push_shapes_test.py's cases, pointer_* and clean_pointer_*.
     q17 = _LIST + "gate"
     for text, want in ((f"({q17} row 9)", 1), (f"{q17}.md row 9", 1), (f"`{q17}`, rows 9 and 10", 1), (f"{q17} item 9", 1), (f"{q17} 978 (s4)", 1),
-                       (f"{q17}.md:12", 1), (f"see {q17} row", 1), (f"see {q17}\nrow 9", 1), (f"{q17} §9", 1),
+                       (f"{q17}.md:12", 1), (f"see {q17} row", 1), (f"see {q17}\nrow 9", 1), (f"{q17} §9", 1), (f"{q17} section 9", 1), (f"{q17}, lines 9-12", 1),
+                       (f"{q17} Row 9", 1), (f"{q17}: LINES 9-12", 1), (f"**{q17}** **row 9**", 1), (f"`{q17}` `row 9`", 1), (f"{q17} **9**", 1),
+                       (f"{q17}'s row 9", 1), (f"`{q17}`\u2019s row 9", 1), (f"{q17} \u2014 row 9", 1), (f"{q17} - item 9", 1), (f"{q17}/row 9", 1),
+                       (f"| {q17} | row 9 |", 1), (f"{q17} (see row 9)", 1), (f"{q17}, #9", 1), (f"{q17} row=9", 1), (f"{q17} r410", 1),
+                       (f"{q17}.md#L12", 1), (f"{q17}, item Q5", 1), (f"{q17}-ARCHIVE-2026-12-20.md row 9", 1), (f"-{q17} row 9", 1),
+                       (f"see {q17} item\n// 38 (iii)", 1), (f"see {q17}\n1124. A harness", 1), (f"see {q17}\n38). Three arms", 1), (f"see {q17}\n> §9", 1), (f"see {q17} row\r\n9", 1),
+                       (f"{q17} items 9 and 10", 1), (f"{q17} row9", 1), (f"{q17}; row 9", 1), (f"{q17} [row 9]", 1), (f"{q17} \u2013 row 9", 1),
+                       (f"{q17} row #9", 1), (f"{q17} row: 9", 1), (f"{q17} row **9**", 1), (f"{q17} row `9`", 1), (f"{q17} rows (9, 10)", 1),
+                       (f"{q17}#9", 1), (f"{q17}(9)", 1), (f"{q17} (9)", 1), (f"{q17} `9`", 1), (f"({q17}) row 9", 1),
+                       (f"see {q17}\r\nrow 9", 1), (f"see {q17} \n1124", 1), (f"see {q17} row\n> 9", 1), (f"see {q17} row\n#383", 1),
+                       (f"{q17}\u00a0row 9", 1), (f"{q17} row\u00a09", 1), (f"{q17}\u00a09", 1), (f"{q17}. See row 9", 0), (f"{q17} (See row 9)", 1), (f"{q17}: See\u00a0item 9", 1),
+                       (f"{q17} \u00a7\u00a7 9 and 10", 1), (f"[{q17}](x.md) row 9", 1), (f"[`{q17}`](a/b.md#c), item 9", 1), (f"[**{q17}**](x)'s row 9", 1), (f"{q17}(x) row 9", 0),
+                       (f"**[{q17}](x)** row 9", 1), (f"{q17}\trow 9", 1), (f"{q17}\u2009row 9", 1), (f"{q17} row\u202f9", 1), (f"see {q17}\n1.\u00a0First change", 0),
+                       (f"see {q17}\n\nrow 9", 0), (f"see {q17}\r\n\r\nrow 9", 0), (f"see {q17}\n\n978 of them", 0), (f"a {q17} row\n\n978 of them", 0),
+                       (f"never cite a {q17} row\npointer", 0), (f"a bare {q17}.md\n\n1. First change", 0),
+                       (f"a bare {q17}.md\n1. First change", 0), (f"a bare {q17}.md\n12. Next", 0), (f"a bare {q17}.md\n1) First", 0),
+                       (f"the {q17} items:\n1. First change", 0), (f"{q17} rows are private\n9", 0),
+                       (f"| {q17}.md | 360 |", 0), (f"{q17}.md. Row 9 is new", 0), (f"{q17}, linear in 9", 0), (f"{q17}-row-9", 0), (f"see {q17}-rows", 0),
+                       (f"{q17}, L5", 0), (f"{q17}, r = 0.9", 0),
+                       ("HTTP-" + _LIST + "code 404", 0),
                        ("row 9", 0), (f"its own item ({q17}).", 0), (f"{q17}.md is not here", 0), (f"{q17}, 3 rows of it", 0),
                        (_LIST + "CORRECTED 9", 0), ("HTTP_" + _LIST + "code 404", 0)):
         if len(scan([("x", text)], NEW_ONLY)) != want or scan([("x", text)]):
@@ -1968,6 +2000,19 @@ def _self_test_inner() -> int:
             pass
         else:
             failures.append("only_new must RAISE when git can not read a tree it is given: that is no answer about the line")
+        # an old line is found AS IT STANDS: with signs that a pattern language reads, in a file that git calls binary, and whatever the
+        # caller's own configuration does to what `git grep` prints. A new line beside them is still new.
+        signs17 = [f"- [ **{q17} row 7** $1 a\\.b", f"beside a NUL ({q17} row 7)"]
+        commit17("signs", s=signs17[0], n="\0\n" + signs17[1])
+        for key in ("", "grep.lineNumber", "grep.column", "color.ui"):
+            if key:
+                subprocess.run(["git", "config", key, "true" if key != "color.ui" else "always"], check=True)
+            left17 = [h[2] for h in only_new([("x", "w", l) for l in (*signs17, f"new ({q17} row 7)")], ["HEAD"])]
+            if left17 != [f"new ({q17} row 7)"]:
+                failures.append(f"only_new must hold an old line as it stands and leave the new one ({key or 'no setting'}): {len(left17)} left, not 1")
+            if key:
+                subprocess.run(["git", "config", "--unset", key], check=True)
+        subprocess.run(["git", "reset", "-q", "--hard", "HEAD~1"], check=True)
         # what the default branch has already is not charged to a branch that takes it in; and the default branch's own push is asked
         commit17("branch work", c="c")
         subprocess.run(["git", "checkout", "-q", "-b", "side", "HEAD~1"], check=True)
@@ -1981,6 +2026,13 @@ def _self_test_inner() -> int:
         rc17 = range17("HEAD~1..HEAD")[0]
         if rc17 != 0:
             failures.append(f"--range over a merge that brings the default branch in must not charge its lines or messages; it exited {rc17}")
+        # the same where the default branch is called master, as in some of the repositories that carry this text
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/master", "refs/remotes/origin/main"], check=True)
+        subprocess.run(["git", "update-ref", "-d", "refs/remotes/origin/main"], check=True)
+        rc17 = range17("HEAD~1..HEAD")[0]
+        if rc17 != 0:
+            failures.append(f"--range over a merge that brings in a default branch called master must not charge it; it exited {rc17}")
+        subprocess.run(["git", "update-ref", "-d", "refs/remotes/origin/master"], check=True)
         # the default branch drops a line, a branch from before copies it, the forge merges: it was public where that branch began
         third17 = f"a third line ({q17} row 5)"
         commit17("a third line, public", d="one\n" + third17)
