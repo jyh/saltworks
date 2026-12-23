@@ -12,7 +12,7 @@ section (E) and the notes in square brackets added 2026-12-22, and otherwise une
 | **(A) SRA / SRAI** | **DEFECT CONFIRMED on the signed-off gate-level netlist.** Both return a LOGICAL shift: `-16 >>> 2` = `3ffffffc` (RV32I: `fffffffc`). | Functional sky130 cell models, unit delay, no SDF. The die is the GDS; the netlist is what signoff LVS matched it to. |
 | (A) refinement | **Two independent defects, and SRAI carries both.** (1) OP-IMM `alu_op = {1'b0,funct3}` drops funct7[5], so SRAI decodes as SRLI. (2) `$signed(rf1) >>> …` sits inside a `?:` chain whose other arms are unsigned, so Verilog's context rules make it logical. Fix only (1): SRAI still logical. Fix only (2): SRA right, SRAI still logical. | Both proven by single-edit RTL controls through the identical bench, not by reading. |
 | **NEW — LW** | **DEFECT on RTL and GL: LW writes the PREVIOUS load's word.** `busadapt8` captures the in-flight word into `rdata_r` at the load loop's phase-3 edge; `core32` writes `rd` from `rdata_r` at that same edge. Three loads of `11111111/22222222/33333333` give `00000000/11111111/22222222`. | Under the datasheet's own in-phase host (§7). No host protocol can repair it in general: the word written is always the one captured one load earlier. **Measured workaround: issue the LW twice; the second returns the right word** (if no other load intervenes) [2026-12-22: and no store to the loaded address, section (E)]. |
-| **(B) rv32ui** | **27 PASS / 5 FAIL of 32 scored tests**, RTL and GL **identical, cycle for cycle** [2026-12-22: the same result after the same total number of cycles, which is what the script compares], on all 32 (and on the 9 excluded ones in a pre-runner pass). Per instruction (below): **28 of 31 in-scope instructions conform; SRA, SRAI, LW do not.** | Self-checking riscv-tests, not riscv-arch-test signatures (see Population). Simulation samples operands; it is not a proof. |
+| **(B) rv32ui** | **27 PASS / 5 FAIL of 32 scored tests**, RTL and GL **identical, cycle for cycle** [2026-12-22: the same result after the same total number of cycles, which the script prints side by side], on all 32 (and on the 9 excluded ones in a pre-runner pass). Per instruction (below): **28 of 31 in-scope instructions conform; SRA, SRAI, LW do not.** | Self-checking riscv-tests, not riscv-arch-test signatures (see Population). Simulation samples operands; it is not a proof. |
 | (B) attribution | `lui` fails only because its test 3 uses SRA [2026-12-22: SRAI; the test writes `sra` with a constant, and the assembler encodes that as SRAI]; `sw` fails only because its readback is a LW. Each passes when ONLY the guilty path is patched. | Attribution is by control, not by reading the test. |
 | **(C) riscv-formal** | **PRICED, NOT RUN** (below). Core-level ≈ half a day and would NOT see the LW defect; plane-level ≈ 1–2 days and would. | Estimates, not measurements. |
 
@@ -119,6 +119,10 @@ section (E) and the notes in square brackets added 2026-12-22, and otherwise une
 | sw | **FAIL test 2** | **FAIL test 2** | **FAIL test 2** | PASS (2180 cyc) |
 | xor | PASS (1804 cyc) | PASS (1804 cyc) | PASS (1804 cyc) | PASS (1804 cyc) |
 | xori | PASS (684 cyc) | PASS (684 cyc) | PASS (684 cyc) | PASS (684 cyc) |
+
+[2026-12-22: this table is the output as first pasted, which gives the cycles of a PASS only. The script now prints
+them for a FAIL too. The five tests that fail also take the same number of cycles on the fabricated RTL and on the
+signed-off GL: `lui` 60, `lw` 60, `sra` 72, `srai` 64, `sw` 84. Under `ctl_shift`, `lw` fails after 60 and `sw` after 84.]
 
 ## (D) The erratum's software workarounds — measured 2026-10-05 (desk AAL)
 

@@ -45,7 +45,7 @@ if [ "$GOT_SHA" != "$WANT_SHA" ]; then
 fi
 echo "✅ ARM 0  input verified byte-exact against the sha the 0812 doc recorded"
 
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) && [ -d "$TMP" ] || { echo "no scratch folder: nothing was run" >&2; exit 2; }; trap 'rm -rf -- "${TMP:?}"' EXIT
 bash "$JOIN" "$NL" | sort > "$TMP/regen.sorted"
 # ⛔ STRIP \r. The committed TSV is CRLF, so its LAST field carries a trailing
 # carriage return; comparing without stripping fails on EVERY row for a reason

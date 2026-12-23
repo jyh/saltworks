@@ -42,6 +42,8 @@
 #       was killed by pid, not by its group, and the child held the caller's output 24.8 s)
 #   C22 a HUP before ready: the counter does not outlive the wrapper (LOW-2: there was no HUP trap, 24.8 s). NOT DRIVEN: the rest of that trap. Without
 #       it the EXIT trap still releases and the watchdog still ends lake's group, about 1 s later (a first reader of #173)
+#   S   THIS SUITE's own cleanup, against a fixed listing: it ends its own processes and nobody else's, and with a folder's name that is empty,
+#       a slash, a parent, an option, relative, on two lines or of another shape it ends and removes nothing (saltworks #193's first read)
 #   CM  MUTANTS on a copy, each of which must turn an arm red; a mutation that matches nothing is ROTTED and fails
 #   ⚠️ HARNESS NOISE (kent's read of #172, NOTE-1): under `set -m` a forked child may print "<script>: child setpgid (N to N): Operation
 #       not permitted" on the wrapper's stderr (the fleet map's false-zero rule 6). C5 and C9 set that one line aside BY ITS SHAPE.
@@ -50,19 +52,44 @@ SB="${1:-$(cd "$(dirname "$0")" && pwd)/saltbuild.sh}"
 case "$SB" in /*) ;; *) SB="$PWD/$SB" ;; esac   # every arm runs it from a directory of its own
 FLOCK="$(command -v flock)" || { echo "SKIP: no flock(1) on PATH — saltbuild itself refuses to run here (exit 3: NOT a pass)"; exit 3; }
 command -v python3 >/dev/null || { echo "SKIP: no python3 — nothing would be counted (exit 3: NOT a pass)"; exit 3; }
-TD="$(mktemp -d "${TMPDIR:-/tmp}/sb-counts.XXXXXX")" || { echo "no scratch folder: nothing was run" >&2; exit 1; }; [ -d "$TD" ] || exit 1
+# ── what this suite may end, and what it may remove ──
+own_folder(){ # own_folder <folder> -> 0 only for a folder that mktemp made for THIS suite: an absolute path, on one line, whose last part is
+  #   "sb-counts." and six letters or digits. Whatever ends a process or removes a tree asks this first
+  case "$1" in *$'\n'*) return 1 ;; /*) ;; *) return 1 ;; esac
+  case "$1" in */sb-counts.[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9]) return 0 ;; esac
+  return 1
+}
+named_in(){ # named_in <folder> -> of a `ps -axo pid=,command=` listing on stdin, the pids whose command line names that folder. The fixed half
+  #   of the needle is typed HERE, not taken from a variable: with no folder it would be "/sb-counts./", which names nothing
+  own_folder "$1" || return 1
+  LC_ALL=C awk -v n="/sb-counts.${1##*/sb-counts.}/" 'index($0, n) {print $1}'
+}
+# The path is made absolute, with single slashes (macOS's own TMPDIR ends in one), so a child's command line names it as it stands.
+TD="$(mktemp -d "${TMPDIR:-/tmp}/sb-counts.XXXXXX")" && TD="$(CDPATH= cd -- "$TD" && pwd)" && own_folder "$TD" \
+  || { echo "no scratch folder of this suite's own [${TD:-}]: nothing was run" >&2; exit 1; }
 pass=0; fail=0; KEEP=""
 ok(){ printf '  PASS %s\n' "$1"; pass=$((pass+1)); }
 no(){ printf '  FAIL %s — %s\n' "$1" "$2"; fail=$((fail+1)); }
 # ⛔ EVERY WRITER HERE IS BOUNDED, BECAUSE A MUTANT LEAVES THEM RUNNING. On 2026-12-16 a mutant that no longer ended its counter left
 #   a fake lake's endless child writing through it: 42 GB into one log in 8 minutes, after the wrapper under test had been
 #   killed. So: no stub writes without a byte bound of its own; no process of this test may write a file past 200 MB (the
-#   kernel's limit, inherited by every child); and cleanup ends, by pid, every process whose command line names $TD, and every
-#   stray in $TD/strays, KILL (the counter ignores TERM), BEFORE it removes the directory, whose files they would keep open.
-#   ⛔ $TD IS NEVER EMPTY THERE: `grep -F "/"` matches almost every process of the box (964 of 1,123 on 2026-12-22, the day a script of that shape stopped a whole machine's work).
+#   kernel's limit, inherited by every child); and each arm's strays are ended after it, and at the end every process whose command
+#   line names this folder, by pid, KILL (the counter ignores TERM), BEFORE the directory goes, whose files they would keep open.
+#   ⛔ NO PROCESS IS CHOSEN BY A TEXT THAT CAN BE EMPTY, OR A PARENT'S. On 2026-12-22 a script that fed `ps | grep -F "$x"` into kill, with no
+#   folder in x, stopped a whole machine's work. This suite's needle was "$TD/" then: with no folder, in 964 of that machine's 1,123 command lines.
 ulimit -f 409600
+sweep(){ # end what was WRITTEN DOWN: $KEEP and $TD/strays. After EACH arm, for minutes later such a number can be somebody else's process.
+  #   Digits only, and above 1: a -1 is every process of this user, a 0 this process group
+  local p; for p in $KEEP $(cat "$TD/strays" 2>/dev/null); do
+    case "$p" in *[!0-9]*|0*|1) ;; *) kill -KILL "$p" 2>/dev/null ;; esac
+  done
+  KEEP=""; : > "$TD/strays"
+}
 cleanup(){
-  local p; for p in $KEEP $(cat "$TD/strays" 2>/dev/null) $(ps -axo pid=,command= | command grep -F "${TD:?}/" | command grep -v grep | awk '{print $1}'); do kill -KILL "$p" 2>/dev/null; done
+  own_folder "$TD" || { echo "cleanup: [$TD] is not this suite's folder: nothing was ended or removed" >&2; return 1; }
+  sweep
+  local p l; l="$(ps -axo pid=,command=)"   # the listing is whole before anything reads it, so no reader of it is in it
+  for p in $(printf '%s\n' "$l" | named_in "$TD"); do kill -KILL "$p" 2>/dev/null; done
   rm -rf -- "${TD:?}"
 }
 trap cleanup EXIT
@@ -95,6 +122,30 @@ fd_has(){ # fd_has <pid> <path> -> 0 open · 1 not open · 2 no probe (the orpha
   else return 2; fi
 }
 
+# ── S: what the cleanup above ends and removes. kill, ps, rm, cat and command are functions here that only print: nothing is ended, listed or removed ──
+arm_S(){
+local g=/nowhere/sb-counts.abc123 b nl=$'\n' all='  101 /usr/bin/python3 /nowhere/other-seat/work.py
+  102 /sbin/launchd
+  103 /bin/bash /nowhere/sb-counts.abc123/run.sh
+  104 bash https://example.org//x -e/ y
+  105 python3 -I -c x /nowhere/sb-counts.abc123/tmp/sb-tap.zzzzzz o:1
+  106 /bin/bash /nowhere/sb-counts.abc124/run.sh
+  107 vi /nowhere/sb-counts./notes
+  108 tail -f /nowhere/sb-counts.abc123.log'
+stubs(){ kill(){ printf 'K%s ' "${*: -1}"; }; rm(){ printf 'RM[%s] ' "${*: -1}"; }; ps(){ printf '%s\n' "$all"; }; command(){ printf 'COMMAND '; }; }
+would(){ ( stubs; cat(){ printf '%s\n' "$W3"; }; TD="$1"; KEEP="$2"; W3="${3:-}"; cleanup ) 2>/dev/null; }   # would <TD> <KEEP> [the strays]
+is "S its own folder: its two processes, nobody else's, and the folder"  "K103 K105 RM[$g] " "$(would "$g" "")"
+is "S ...a double slash above it: the same two"  "K103 K105 RM[/nowhere//sb-counts.abc123] " "$(would /nowhere//sb-counts.abc123 "")"
+is "S ...what was written down goes first"       "K201 K202 K103 K105 RM[$g] " "$(would "$g" " 201" 202)"
+is "S ...of that, a word, a -1, a 0 and a 1 are no pids" "K203 K103 K105 RM[$g] " "$(would "$g" " abc -1 0 1" "12x${nl}-1${nl}${nl}203${nl}01")"
+for b in "" / /nowhere -e "$nl$g" "/nowhere/$nl/sb-counts.abc123" "$g$nl" sb-counts.abc123 ./sb-counts.abc123 "$g/tmp" "$g/" /nowhere/sb-counts.a/b/cd \
+  /nowhere/sb-counts.a..... /nowhere/sb-counts.abc12 /nowhere/sb-counts.abc1234 /nowhere/sb-counts. '/nowhere/sb-counts.??????' /nowhere/xsb-counts.abc123; do
+  is "S not its folder [${b//$nl/<newline>}]: nothing, not even what was written down" "" "$(would "$b" " 201" 202)"
+done
+is "S with no folder, the listing names nobody"  "" "$(printf '%s\n' "$all" | named_in "")"
+is "S a pid written down is ended once, not again after the next arm" "K201 K202 " "$( ( stubs; KEEP=" 201"; echo 202 > "$TD/strays"; sweep; sweep ) 2>/dev/null )"
+is "S ...and before the next arm starts" "K201 next " "$( ( stubs; KEEP=""; arm_s1(){ KEEP="$KEEP 201"; }; arm_s2(){ printf 'next '; }; ONLY="s1 s2" arms ) 2>/dev/null )"
+}
 # ── C1: every shape, in one stream (and C4 on the same log) ──
 arm_C1(){
 cat > "$TD/all.txt" <<'EOF'
@@ -439,7 +490,7 @@ pp=$(cat "$TD/c22.py.pid" 2>/dev/null); sleep 0.2; kill -HUP "$w"; wait "$w"; b=
 k=0; while alive "$pp" && [ "$k" -lt 20 ]; do sleep 0.1; k=$((k+1)); done
 is "C22 a HUP while the counter is not ready: the wrapper ends 129 and the counter (control: it started) is gone" "started 129 gone" "$([ -n "$pp" ] && echo started || echo NOT-STARTED) $b $(alive "$pp" && echo ALIVE || echo gone)"
 }
-arms(){ local a; for a in ${ONLY:-C1 C2 C3 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17 C18 C19 C20 C21 C21b C22}; do "arm_$a"; done; }
+arms(){ local a; for a in ${ONLY:-S C1 C2 C3 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17 C18 C19 C20 C21 C21b C22}; do "arm_$a"; sweep; done; }
 
 if [ -z "${SBX:-}" ] && [ "${2:-}" != "--no-mutants" ]; then
   echo "saltbuild-counts-test: arms against $SB"

@@ -75,7 +75,7 @@ NPOST=$(git rev-list --count $POST_REFS)
 echo "flipmap: pre-flip  refs $(printf '%s\n' "$PRE_REFS" | command grep -c .)  ($NPRE commits, union)"
 echo "flipmap: post-flip refs $(printf '%s\n' "$POST_REFS" | command grep -c .)  ($NPOST commits, union)"
 
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) && [ -d "$TMP" ] || { echo "no scratch folder: nothing was run" >&2; exit 3; }; trap 'rm -rf -- "${TMP:?}"' EXIT
 mk() { git log --no-walk=unsorted --format='%H%x09%ad%x09%s' --date=format:'%Y%m%d%H%M%S' \
          $(git rev-list $1) \
        | awk -F'\t' '{s=$3; gsub(/[0-9a-f]{7,40}/,"#",s); print $1"\t"$2"\t"s}'; }
