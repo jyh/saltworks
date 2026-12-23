@@ -465,6 +465,9 @@ fi
 # flock, and other new wrappers wait on the flock behind it.
 # The start-time stamp, in saltqueue.sh's exact form (so the two layers agree on what "the same process" means).
 sb_starttime() { ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
+# ps answers in the ASKER's time zone and language, so the stamp is also written, and compared first, in one of each
+# (saltqueue.sh's q__starttime_utc says why; this file must work without that one beside it).
+sb_starttime_utc() { local t; t="$(LC_ALL=C TZ=UTC0 sb_starttime "$1")"; [ -n "$t" ] && echo "utc $t"; }
 WAITED=0
 until mkdir "$LOCK" 2>/dev/null; do
   # A directory left by a CRASHED holder must still be reapable, or one dead old wrapper
@@ -499,15 +502,21 @@ until mkdir "$LOCK" 2>/dev/null; do
   #   process now. Anything else is UNMEASURED: the marker is not touched, and the build does NOT wait (it holds the
   #   flock, and nothing inside the sandbox could end that wait: row LK): exit 75, which releases it.
   holder_state() { # holder_state <marker-dir>: HS=live|dead|unmeasured; HS_WHY says why it could not be measured
-    local pid st_then st_now uid
+    local pid st_then st_utc st_now uid
     HS=dead; HS_WHY=""
     pid="$(cat "$1/pid" 2>/dev/null)"
-    case "$pid" in ''|*[!0-9]*) return 0 ;; esac
+    case "$pid" in ''|*[!0-9]*|0*) return 0 ;; esac   # (kill -0 0 asks this process group, and says yes)
     if HS_WHY="$(LC_ALL=C kill -0 "$pid" 2>&1)"; then
-      st_then="$(sed -n '1p' "$1/start" 2>/dev/null)"
+      case "$(ps -o stat= -p "$pid" 2>/dev/null)" in Z*) return 0 ;; esac   # ended, and its parent has not asked
+      st_then="$(sed -n '1p' "$1/start" 2>/dev/null)"; st_utc="$(sed -n '2p' "$1/start" 2>/dev/null)"
       [ -n "$st_then" ] || { HS=live; return 0; }
-      st_now="$(sb_starttime "$pid")"
-      if [ -n "$st_now" ]; then [ "$st_then" = "$st_now" ] && HS=live; return 0; fi
+      st_now="$(sb_starttime_utc "$pid")"
+      if [ -n "$st_now" ]; then
+        if [ -n "$st_utc" ]; then [ "$st_now" = "$st_utc" ] && HS=live
+        # one line is an older wrapper's stamp: the same if it reads the same in UTC or here
+        elif [ "$st_now" = "utc $st_then" ] || [ "$(sb_starttime "$pid")" = "$st_then" ]; then HS=live; fi
+        return 0
+      fi
       # No start time: it ended between the two questions, or ps is refused here. The kernel is asked again.
       HS_WHY="$(LC_ALL=C kill -0 "$pid" 2>&1)" && HS_WHY="its start time can not be read"
     fi
@@ -590,7 +599,7 @@ if [ -n "$_mk_why" ]; then
   exit 75
 fi
 _sb_st="$(sb_starttime $$)"
-[ -n "$_sb_st" ] && { printf '%s\n' "$_sb_st" > "$LOCK/start"; } 2>/dev/null
+[ -n "$_sb_st" ] && { printf '%s\n%s\n' "$_sb_st" "$(sb_starttime_utc $$)" > "$LOCK/start"; } 2>/dev/null
 # ACQUIRED means BOTH mechanisms are held — the flock AND the interop marker. Logging it
 # after the flock alone would have named a moment at which another (old) wrapper could
 # still be building.

@@ -332,8 +332,9 @@ grep -F "	WAIT-ABORT	" "$LOG" | grep -F -q "stage=marker" && [ "$(cat "$LK/pid" 
 end TERM "$IL"; rm -rf "$LK" "$LK".tkt.*
 : > "$LOG"; : > "$BUILT"
 GRUN istamp 4; IS=$!; KEEP="$KEEP $IS"; gwait "$BUILT" "seat=istamp"
-hp=$(cat "$LK/pid" 2>/dev/null); hs=$(cat "$LK/start" 2>/dev/null); want=$(sb_st "$hp")
+hp=$(cat "$LK/pid" 2>/dev/null); hs=$(sed -n 1p "$LK/start" 2>/dev/null); want=$(sb_st "$hp"); hu=$(sed -n 2p "$LK/start" 2>/dev/null); wantu="utc $(LC_ALL=C TZ=UTC0 sb_st "$hp")"
 wait "$IS" 2>/dev/null; over "$IS"
+[ -n "$hp" ] && [ "$hu" = "$wantu" ] && ok "I4b ...and once more in UTC, on line 2, which no asker's zone or language moves" || no "I4b line 2 reads [$hu], want [$wantu]"
 [ -n "$hp" ] && [ -n "$want" ] && [ "$hs" = "$want" ] \
   && ok "I4  ⭐ a holder stamps its own start time beside its pid ([$hs])" \
   || no "I4  holder pid=[$hp] start file=[$hs] ps says=[$want]"
@@ -427,7 +428,7 @@ echo "== K — A HOLDER THAT CAN NOT BE ASKED AFTER IS NOT A DEAD HOLDER (2026-1
 #   ⇒ exit 75 at once, the marker untouched. The refusals are functions, put into the one process under test by BASH_ENV.
 printf '%s\n' 'kill(){ if [ "$1" = -0 ] && [ "$2" = "$ASKED" ]; then echo "bash: kill: ($2) - Operation not permitted" >&2; return 1; fi; builtin kill "$@"; }' > "$TD/no-kill.sh"
 printf '%s\n' 'ps(){ case "$*" in *lstart*"$ASKED"*) return 1 ;; esac; command ps "$@"; }' > "$TD/no-ps.sh"
-printf '%s\n' 'ps(){ case "$*" in *lstart*"$ASKED"*) builtin kill -9 "$ASKED"; sleep 0.3; return 1 ;; esac; command ps "$@"; }' > "$TD/ends-now.sh"
+printf '%s\n' 'ps(){ case "$*" in *lstart*"$ASKED"*) case "$ASKED" in ""|*[!0-9]*|0*|1) ;; *) builtin kill -9 "$ASKED" ;; esac; sleep 0.3; return 1 ;; esac; command ps "$@"; }' > "$TD/ends-now.sh"
 KRUN(){ # KRUN <bash_env file> <holder pid>: sets o rc dt
   local t0; t0=$(date +%s); : > "$LOG"
   o=$( cd "$TD" && HOME="$GH" BASH_ENV="$1" ASKED="$2" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=kseat bash "$SB" K 2>&1 ); rc=$?
@@ -446,6 +447,24 @@ if kill -0 1 2>/dev/null; then echo "  (K2 skipped: this user may signal pid 1)"
 else [ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -ge 1 ] && [ "$dt" -lt 5 ] && ok "K2  CONTROL: a pid that is another user's process now (refused by the kernel too) is reaped at once" || no "K2  rc=$rc in ${dt}s ACQUIRED=$(ev ACQUIRED) :: $(printf '%s' "$o" | tail -1 | cut -c1-140)"; fi
 kmark "$KH"; KRUN "$TD/ends-now.sh" "$KH"
 [ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -ge 1 ] && ok "K3  CONTROL: a holder that ENDS between the two questions is dead: reaped, and the build runs" || no "K3  rc=$rc in ${dt}s ACQUIRED=$(ev ACQUIRED) :: $(printf '%s' "$o" | tail -1 | cut -c1-140)"
+# K4, K5 (gemini, 2026-12-22): ps answers in the ASKER's zone and language, so a holder stamped here read as another process to a build with TZ=UTC, which removed its marker
+kstamped(){ kmark "$1"; echo "utc $(LC_ALL=C TZ=UTC0 sb_st "$1")" >> "$LK/start"; }
+KZ=$( sleep 90 >/dev/null 2>&1 & echo $! ); KEEP="$KEEP $KZ"; sleep 0.2
+for w in "both lines" "an older wrapper's one line, stamped in UTC"; do
+  if [ "$w" = "both lines" ]; then kstamped "$KZ"; z=Asia/Tokyo; else kmark "$KZ"; TZ=UTC0 sb_st "$KZ" > "$LK/start"; z=Asia/Tokyo; fi
+  : > "$LOG"; o=$( cd "$TD" && TZ=$z HOME="$GH" BASH_ENV= STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=1 SEAT=kzone bash "$SB" K 2>&1 ); rc=$?
+  [ "$rc" = 75 ] && [ "$(cat "$LK/pid" 2>/dev/null)" = "$KZ" ] && [ "$(ev ACQUIRED)" -eq 0 ] && [ "$(field WAIT-ABORT stage)" = stage=marker ] \
+    && ok "K4  ⭐ a live holder is live to a build in another time zone ($w)" || no "K4  ($w) rc=$rc marker pid [$(cat "$LK/pid" 2>/dev/null)] (want $KZ) ACQUIRED=$(ev ACQUIRED) $(field WAIT-ABORT stage)"
+done
+( sleep 0.3 & echo $! > "$TD/zpid"; exec sleep 20 ) >/dev/null 2>&1 & KP=$!; KEEP="$KEEP $KP"; sleep 0.1; Z=$(cat "$TD/zpid"); kstamped "$Z"; sleep 1; KRUN "" "$Z"
+case "$(ps -o stat= -p "$Z" 2>/dev/null)" in
+  Z*) [ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -ge 1 ] && [ "$dt" -lt 5 ] && ok "K5  a ZOMBIE is no holder: reaped at once" || no "K5  rc=$rc in ${dt}s ACQUIRED=$(ev ACQUIRED) :: $(printf '%s' "$o" | tail -1 | cut -c1-140)" ;;
+  *) no "K5  FIXTURE: pid $Z is no zombie, so nothing was asked" ;; esac
+# K6 (reader-gemini, 2026-12-22): kill -0 0 asks the caller's own process group and says yes, and ps knows no pid 0: a corrupt marker stood for ever
+for w in stamped unstamped; do
+  kclear; mkdir -p "$LK"; echo 0 > "$LK/pid"; [ "$w" = stamped ] && echo "Thu Jan  1 00:00:00 1970" > "$LK/start"; KRUN "" 0
+  [ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -ge 1 ] && [ "$dt" -lt 5 ] && ok "K6  a marker that holds pid 0 ($w) is no holder: reaped at once" || no "K6  ($w) rc=$rc in ${dt}s ACQUIRED=$(ev ACQUIRED) :: $(printf '%s' "$o" | tail -1 | cut -c1-120)"
+done
 kclear
 
 echo
