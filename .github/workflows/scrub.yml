@@ -543,8 +543,8 @@ jobs:
       - name: the arm must still be able to go RED (one mutant per gate)
         run: sh docs/ledger-tools/prove_sof_protocol_arm.sh
       # The Lean model of the bus adapter against the RTL, both adapters, every state, one clock each.
-      #   The kernel checks the same table against the model, but no job here builds Lean: the table's
-      #   other half is the build's to say, and this step does not claim it.
+      #   The kernel checks the same table against the model. No job of this file builds Lean: that half
+      #   is lean.yml's to say, and this step does not claim it.
       - name: the bus adapter does what its Lean model says, and the comparison can say otherwise
         run: |
           bash SaltWorks/Silicon/Sim/busclock/run_one_clock.sh --selftest
