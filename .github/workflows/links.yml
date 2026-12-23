@@ -5,6 +5,7 @@ name: Links
 # and the Verilog of the whole chip equals the netlist. The switch fabric and the MAC cells are in the second run only: the model has neither.
 # Lean's kernel sees neither run, and the theorems on the submitted CPU reach the chip only through them.
 # A third run compares the memory host that stands beside the chip (Formal/host_link/rv32i_port.v) with the print of its Lean design.
+# And one test, not a proof: the rules of Verilog that give that print its meaning in Lean are those of Icarus and yosys.
 # They were run by hand; here a reader can see them run. The scripts are those of the repository, not changed.
 # The solvers and the cell library are held to a sha256, the chip's repository to the commit that the scripts name, and Lean to
 # lean-toolchain; the two actions stand at their major tags. What cannot be fetched is red. It is not a required check.
@@ -76,6 +77,15 @@ jobs:
           build: false
           use-mathlib-cache: false # nothing here imports mathlib
           use-github-cache: false
+      # `printed_design` (Refine/PortPrint.lean) says what the printed text means by Verilog's rules for width and sign, as Lean states them.
+      # That a reader of Verilog has the same rules is tested here on random expressions, not proved. Lean's core is enough: no build.
+      - name: Verilog's rules as the Lean printer states them, against Icarus and yosys, and each of 18 faults in them found
+        run: |
+          R=SaltWorks/Silicon/Formal/host_link/rules.py
+          python3 $R "$RUNNER_TEMP/rules" | tee "$RUNNER_TEMP/rules.log"
+          grep -qx '3 of 3 as wanted' "$RUNNER_TEMP/rules.log"
+          python3 $R "$RUNNER_TEMP/rules" --mutants | tee "$RUNNER_TEMP/rules2.log"
+          grep -qx '19 of 19 as wanted' "$RUNNER_TEMP/rules2.log"
       - name: The Lean model, built
         run: lake build SaltWorks.Silicon.Refine.Emit
       # The script writes the model through `../saltbuild.sh`, the build command of the author's machine; here that is Lean itself.
