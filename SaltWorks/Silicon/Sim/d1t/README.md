@@ -1,7 +1,7 @@
 # D1t — the dmem_addr8 address checker, and its pre-registered bar
 
 Stage ③, silicon's lane. Decides whether a candidate Verilog module is a correct
-8-word LW/SW address mask **per the ruling**, and is itself gated by eight arms
+8-word LW/SW address mask **per the ruling**, and is itself gated by nine arms
 each of which requires a planted failure that it catches.
 
 ```
@@ -28,9 +28,10 @@ consumes is a printout.
 | T5  | ACCEPT | `RTL/dmem_addr8.v`, the real module | both arms |
 | T6  | REJECT | both assignments correct, port left `[3:0]` | [A] port width |
 | T7  | REJECT | every assignment correct, and a second driver on `trap` | [A] one driver for each net |
+| T8  | REJECT | every assignment correct, and a net inside tied to 0 and then to 1 | [A] one driver for each net |
 | S   | — | the checker prints what it examined **and what it could not reach** | — |
 
-**T5 and the reject arms are the discriminating pair.** T1–T4/T6/T7 alone are
+**T5 and the reject arms are the discriminating pair.** T1–T4/T6/T7/T8 alone are
 satisfied by a tool that rejects everything; T5 alone by one that accepts
 everything. A bar without both discriminates nothing.
 
@@ -48,10 +49,11 @@ So the timing of every arm is on the record, and two arms were added late.
 | 8/12 10:1x | **T1b** registered | **no** |
 | 8/12 10:2x | first line of `d1t_check.sh` written | — |
 | 2026-12-23 | **T7** added, after the checker was found to accept eight of twelve candidates with a second driver | **yes** |
+| 2026-12-23 | **T8** added, after bench found that the cure of T7 still accepted it | **yes** |
 
 Nothing has been removed, and no arm has been narrowed. Both additions
 **strengthen** the bar, and both were fixed before the instrument existed, which
-is the same standard the original five met. T7 is the exception: it came four months later, with the cure of the hole that it shows.
+is the same standard the original five met. T7 and T8 are the exceptions: they came four months later, each with the cure of the hole that it shows.
 
 ### Why T6 was added — a hole in my own bar, found by building the wrong file
 

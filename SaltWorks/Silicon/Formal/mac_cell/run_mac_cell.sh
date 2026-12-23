@@ -13,7 +13,7 @@
 # wrong (docs/ERRATUM-ndf-mac-weights-2026-12-23.md). Trusted: yosys, its SAT solver, the cell library's functions, spec.v.
 # yosys' `sat` does not look at clocks, so that all 64 flip-flops take `clk` itself, at its rising edge, is asked beside it.
 # Nor does it see a net with two drivers: it takes both as true, no state is left where they differ, and it "proves" the cell.
-# So `check -assert` goes over each side first; it refuses a net with two drivers, a net with none, and a loop. For the netlist it
+# So one_driver.ys goes over each side first; it refuses a net with two drivers, a net with none, and a loop. For the netlist it
 # stands before `proc`, whose clean-up can take a second driver away unseen (the first of the two plants for it shows that).
 # A value `x` in spec.v promises nothing, so it is no equal of a 0 or a 1 of the cell (`-enable_undef`; without it an `x` was read as 0). And a
 # side that gives a register a start value is refused, because the start is not compared.
@@ -38,7 +38,7 @@ SAME=$(k=3; while [ $k -le 66 ]; do printf ' -set-at 1 gate_i%d gold_i%d' $k $k;
 side() { # one driver for each net; the flip-flops of one side: 64, all of one kind, all on clk; their outputs made visible under the netlist's names
   cat <<YS
 proc -noopt
-check -assert
+script $HERE/../one_driver.ys
 select -assert-none a:init
 opt_expr -keepdc
 simplemap
@@ -57,7 +57,7 @@ read_liberty -ignore_miss_func $LIB
 read_verilog $2
 hierarchy -check -top mac_cell_signed_shell
 flatten
-check -assert
+script $HERE/../one_driver.ys
 YS
     side gate
     cat <<YS
@@ -110,6 +110,7 @@ plant 3 net  'one flip-flop on another clock'              's/^\(  sky130_fd_sc_
 plant 3 net  'one flip-flop left out'                      's/^  sky130_fd_sc_hd__dfxtp_2 q40 .*$/  assign i43 = 0;/'
 plant 4 net  'a net driven twice, by its own inverse'      's/^endmodule/  sky130_fd_sc_hd__inv_1 twice (.A(d40), .Y(d40)); endmodule/'
 plant 4 net  'output 5 driven twice, by an input too'      's/^endmodule/  assign o5 = i0; endmodule/'
+plant 4 net  'a net tied to 0, then to 1'                  's/^endmodule/  wire tied; assign tied = 0; assign tied = 1; endmodule/'
 plant 1 spec 'the sign cycle adds'                         's/acc - w/acc + w/'
 plant 1 spec 'the enable goes before the clear'            's/^    if (clr) acc <= 0; /    if (clr \& !en_acc) acc <= 0; /'
 plant 1 spec 'x comes in whether or not load is on'        's/x & load}/x}/'
@@ -119,4 +120,5 @@ plant 1 spec 'the clear leaves the sum open'               's/^    if (clr) acc 
 plant 1 spec 'the bit below is open while load is off'     's/x & load}/load ? x : 1'"'"'bx}/'
 plant 3 spec 'the registers start at 0'                    's/^  reg \[31:0\] w, acc;/  reg [31:0] w = 0, acc = 0;/'
 plant 4 spec 'output 5 driven twice, by its own inverse'   's/^endmodule/  assign o5 = ~o5; endmodule/'
+plant 4 spec 'a net tied to 0, then to 1'                  's/^endmodule/  wire tied; assign tied = 0; assign tied = 1; endmodule/'
 echo "MAC CELL PROVEN; $n planted faults REFUSED"

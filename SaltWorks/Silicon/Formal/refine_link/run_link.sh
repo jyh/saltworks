@@ -11,9 +11,9 @@
 # same state, agree in every cycle, so this is the sequential link the Lean theorem needs.
 # ABC `iprove` decides the miter.
 # CONTROL: the model with SRA/SRAI transcribed as an ARITHMETIC shift must be found NOT equivalent.
-# ONE DRIVER FOR EACH NET: of two drivers yosys keeps one and says nothing, and ABC would speak of a design that nobody wrote. So yosys's
-# `check` goes over the Verilog before anything is cleaned up, and over the miter, where the 64 freed bits below must be all that it
-# reports. CONTROLS: an output driven a second time, by its own inverse, in the Verilog and in the model; without `check` both pass.
+# ONE DRIVER FOR EACH NET: of two drivers yosys keeps one and says nothing, and ABC would speak of a design that nobody wrote. So
+# one_driver.ys goes over the Verilog before anything is cleaned up, and over the miter, where the 64 freed bits below must be all that has
+# no driver. CONTROLS, in the Verilog and in the model: an output driven a second time, by its own inverse, and a net tied to 0 and to 1.
 # env: OUT (scratch, required) · TTDIR (tape-out clone)
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -36,7 +36,7 @@ echo "model: model_comb.v $(git hash-object "$OUT/model_comb.v") · mutant $(git
 
 F=$OUT/fab
 drivers() {  # $1 = the directory of the three files: 0 if each net has one driver, 4 if not
-  yosys -q -p "read_verilog $1/core32.v $1/busadapt8.v $1/plane32bus.v; hierarchy -check -top plane32bus; proc -noopt; flatten; check -assert" > "$OUT/drivers.log" 2>&1 && return 0
+  yosys -q -p "read_verilog $1/core32.v $1/busadapt8.v $1/plane32bus.v; hierarchy -check -top plane32bus; proc -noopt; flatten; script $HERE/../one_driver.ys" > "$OUT/drivers.log" 2>&1 && return 0
   grep -q "ERROR: Found [0-9]* problems in 'check -assert'" "$OUT/drivers.log" && return 4
   echo "⛔ check did not run" >&2; tail -3 "$OUT/drivers.log" >&2; exit 2
 }
@@ -47,10 +47,12 @@ python3 "$HERE/comb_wrap.py" "$OUT/gold_exp.v" model_comb > "$OUT/chkbad.v" 2> "
 echo "wrap: $(cat "$OUT/wrap.log")"
 
 prove() {  # $1 = model verilog, $2 = tag; prints ABC's verdict line; ends with 4 if a net of the miter has two drivers
-  yosys -p "read_verilog $OUT/gold_exp.v; read_verilog $1; read_verilog $OUT/chkbad.v; hierarchy -check -top chkbad; proc -noopt; flatten; check" > "$OUT/$2.drivers" 2>&1 \
-    || { echo "⛔ $2: check did not run" >&2; exit 2; }
-  { grep -qx 'Found and reported 64 problems.' "$OUT/$2.drivers" && [ "$(grep -c '^Warning: Wire .* is used but has no driver' "$OUT/$2.drivers")" = 64 ]; } \
-    || { echo "⛔ $2: more than the 64 free bits: $(grep '^Warning' "$OUT/$2.drivers" | grep -v 'has no driver' | head -1)" >&2; exit 4; }
+  # the first `check` names the bits with no driver: the 64 freed below, two words of 32. They get one, and then no net may be reported
+  rc=0; yosys -p "read_verilog $OUT/gold_exp.v; read_verilog $1; read_verilog $OUT/chkbad.v; hierarchy -check -top chkbad; proc -noopt; flatten; check; setundef -undriven -anyseq; script $HERE/../one_driver.ys" > "$OUT/$2.drivers" 2>&1 || rc=$?
+  [ $rc = 0 ] || grep -q "ERROR: Found [0-9]* problems in 'check -assert'" "$OUT/$2.drivers" || { echo "⛔ $2: check did not run" >&2; exit 2; }
+  words=$(sed -n 's/^Warning: Wire \([^ ]*\) \[[0-9]*\] is used but has no driver\.$/\1/p' "$OUT/$2.drivers" | sort | uniq -c | awk '{ n++; if ($1 != 32) n = 9 } END { print n + 0 }')
+  { [ $rc = 0 ] && [ "$words" = 2 ] && grep -qx 'Found and reported 64 problems.' "$OUT/$2.drivers"; } \
+    || { echo "⛔ $2: a net with two drivers, or more than the 64 free bits: $(grep '^Warning' "$OUT/$2.drivers" | grep -v 'has no driver' | head -1)" >&2; exit 4; }
   yosys -p "read_verilog $OUT/gold_exp.v; read_verilog $1; read_verilog $OUT/chkbad.v; hierarchy -top chkbad; proc; flatten; opt_clean; setundef -anyseq; techmap; opt -fast; aigmap; opt_clean; write_aiger -zinit $OUT/$2.aig" > "$OUT/$2.ys.log" 2>&1 \
     || { echo "⛔ $2: AIG build failed"; exit 2; }
   # THE FREED-BIT ACCOUNTING: every bit treated as free must be a primary input of the miter
@@ -71,13 +73,16 @@ echo "$v" | grep -q '^UNSATISFIABLE' || { echo "⛔ LINK NOT PROVED"; exit 3; }
 m=$(prove "$OUT/model_comb_ashr.v" mutant)
 echo "$m" | sed 's/^/mutant: /'
 echo "$m" | grep -q '^SATISFIABLE' || { echo "⛔ MUTANT NOT REFUSED — the link cannot see SRA/SRAI"; exit 5; }
-# CONTROL: a second driver, on each side. `twice` is the last line of a module that has the output phase_o.
-twice() { python3 -c 'import sys; t = "\n" + open(sys.argv[1]).read(); i = t.index("endmodule", t.index("\nmodule " + sys.argv[3])); open(sys.argv[2], "w").write(t[:i] + "assign phase_o = ~phase_o;\n" + t[i:])' "$@"; }
-mkdir -p "$OUT/twice"; cp "$F/core32.v" "$F/busadapt8.v" "$OUT/twice/"; twice "$F/plane32bus.v" "$OUT/twice/plane32bus.v" plane32bus
-rc=0; drivers "$OUT/twice" || rc=$?
-{ [ $rc = 4 ] && grep -q 'multiple conflicting drivers' "$OUT/drivers.log"; } || { echo "⛔ A SECOND DRIVER IN THE VERILOG WAS NOT REFUSED"; exit 5; }
-twice "$OUT/model_comb.v" "$OUT/model_comb_twice.v" model_comb
-rc=0; ( prove "$OUT/model_comb_twice.v" twice ) > "$OUT/twice.out" 2>&1 || rc=$?
-{ [ $rc = 4 ] && grep -q 'multiple conflicting drivers' "$OUT/twice.drivers"; } || { echo "⛔ A SECOND DRIVER IN THE MODEL WAS NOT REFUSED"; exit 5; }
+# CONTROL: a second driver, on each side, as the last line of a module that has the output phase_o; `tied` is a net that is 0 and 1.
+twice() { python3 -c 'import sys; t = "\n" + open(sys.argv[1]).read(); i = t.index("endmodule", t.index("\nmodule " + sys.argv[3])); open(sys.argv[2], "w").write(t[:i] + sys.argv[4] + "\n" + t[i:])' "$@"; }
+mkdir -p "$OUT/twice"; cp "$F/core32.v" "$F/busadapt8.v" "$OUT/twice/"
+for more in 'assign phase_o = ~phase_o;' "wire tied; assign tied = 1'b0; assign tied = 1'b1;"; do
+  twice "$F/plane32bus.v" "$OUT/twice/plane32bus.v" plane32bus "$more"
+  rc=0; drivers "$OUT/twice" || rc=$?
+  { [ $rc = 4 ] && grep -q 'multiple conflicting drivers' "$OUT/drivers.log"; } || { echo "⛔ A SECOND DRIVER IN THE VERILOG WAS NOT REFUSED: $more"; exit 5; }
+  twice "$OUT/model_comb.v" "$OUT/model_comb_twice.v" model_comb "$more"
+  rc=0; ( prove "$OUT/model_comb_twice.v" twice ) > "$OUT/twice.out" 2>&1 || rc=$?
+  { [ $rc = 4 ] && grep -q 'multiple conflicting drivers' "$OUT/twice.drivers"; } || { echo "⛔ A SECOND DRIVER IN THE MODEL WAS NOT REFUSED: $more"; exit 5; }
+done
 echo "a second driver: refused in the Verilog and in the model"
 echo "LINK PROVEN; mutant control REFUSED"

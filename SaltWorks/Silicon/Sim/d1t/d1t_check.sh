@@ -55,7 +55,7 @@ echo "  [A] STRUCTURAL — port record, read from yosys JSON (not from the sourc
 A_STATUS=inconclusive
 # ONE DRIVER FOR EACH NET, asked before anything is cleaned up. Of two drivers yosys may keep the right one, or SAT takes both as true and
 # no input is left where they differ. Until 2026-12-23 eight of twelve candidates with a second driver were accepted.
-yosys -q -p "read_verilog $CAND; hierarchy -top $MOD; proc -noopt; flatten; check -assert" >"$WORK/d.log" 2>&1
+yosys -q -p "read_verilog $CAND; hierarchy -top $MOD; proc -noopt; flatten; script $HERE/../../Formal/one_driver.ys" >"$WORK/d.log" 2>&1
 if grep -q "ERROR: Found [0-9]* problems in 'check -assert'" "$WORK/d.log"; then
     A_STATUS=fail; echo "VERDICT FAIL: $(grep -m1 '^Warning: ' "$WORK/d.log" | sed 's/^Warning: //; s/:$//')" >"$WORK/a.out"
 elif ! yosys -q -p "read_verilog $CAND; proc; opt; write_json $WORK/cand.json" >"$WORK/a.log" 2>&1; then
