@@ -23,6 +23,7 @@
 #   FM  MUTANTS on a copy: (a) the 77 exemption (the fetch block's COLD=1) removed ⇒ F1 refused; (b) the verb check removed ⇒ F3's unknown
 #       verb starts lake. Each must turn its arm red; a mutation that matches nothing is ROTTED and fails.
 set -u
+export SALTBUILD_HOLD_FILE=""   # (a hold that stands on this box must not decide an arm; the lock test's section L makes its own)
 SB="${1:-$(cd "$(dirname "$0")" && pwd)/saltbuild.sh}"
 # ⛔ A SKIP IS NOT A PASS: exit 3, as the mathlib test does.
 FLOCK="$(command -v flock)" || { echo "SKIP: no flock(1) on PATH — saltbuild itself refuses to run here (exit 3: NOT a pass)"; exit 3; }
