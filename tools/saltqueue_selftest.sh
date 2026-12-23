@@ -150,6 +150,37 @@ else
 fi
 
 echo
+echo "(11) ⛔ A REFUSED QUESTION IS NOT AN ANSWER (2026-12-22) — \`kill -0\` fails for a dead pid AND when this process may not ask (a sandbox). Only the first is dead"
+# The refusal is a function here (it shadows the builtin), with the words the kernel's refusal has. A log shows every other signal that would have been sent.
+deny(){ kill(){ if [ "$1" = -0 ]; then echo "bash: kill: ($2) - Operation not permitted" >&2; return 1; fi; echo "$*" >> "$TMP/signals"; }; }
+mk(){ { q__starttime "$2"; echo "$3"; echo "$4"; } > "$1"; }   # <ticket> <pid> <class> <seat>
+q_take P2 math >/dev/null
+lt="${Q_TKT_GLOB}.1.$(/bin/date +%s%N).$$"; mk "$lt" $$ P1 vir
+deny; q__reap 2> "$TMP/said"; q__ahead 2>> "$TMP/said"; ah=$?; n=$(q__ahead_count 2>/dev/null); ol=$(q_order_line 2>/dev/null); unset -f kill
+[ -e "$lt" ] && pass "a LIVE build's ticket stands when its pid may not be asked after" || fail "q__reap DELETED the ticket of a live build: a refusal was read as a death"
+[ "$ah" = 0 ] && [ "$n" = 1 ] && [ "$ol" = P1:vir ] && pass "...and it is still ahead of my P2 (count 1, named in the order line)" || fail "the unmeasured P1 is not ahead: q__ahead rc $ah, count $n, order '$ol'"
+[ "$(grep -c UNMEASURED "$TMP/said")" = 1 ] && pass "...and it is SAID, once a ticket, not at every poll" || fail "UNMEASURED was said $(grep -c UNMEASURED "$TMP/said") times (want 1)"
+[ -e "$lt" ] || mk "$lt" $$ P1 vir
+ps(){ return 1; }; q__reap 2>/dev/null; unset -f ps
+[ -e "$lt" ] && pass "a live pid whose START TIME can not be read (ps refused) is not dead either" || fail "ps was refused and a live build's ticket was deleted"
+rm -f -- "${lt:?}"
+ot="${Q_TKT_GLOB}.1.$(/bin/date +%s%N).1"; { echo "Mon Jan  1 00:00:00 2001"; echo P1; echo ghost; } > "$ot"
+if kill -0 1 2>/dev/null; then echo "  (skipped: this user may signal pid 1, so the arm has no refusal to read)"; rm -f -- "${ot:?}"
+else q__reap 2>/dev/null; [ -e "$ot" ] && fail "a pid given out again to ANOTHER USER's process holds a ticket for ever" || pass "EXPECT reaped: the pid is another user's process now (the kernel refuses that one too, and no build of ours is another user's)"; fi
+bt="${Q_TKT_GLOB}.1.$(/bin/date +%s%N).x1"; { echo "Mon Jan  1 00:00:00 2001"; echo P1; echo ghost; } > "$bt"; q__reap 2>/dev/null
+[ -e "$bt" ] && fail "a ticket with no pid in its name is immortal" || pass "EXPECT reaped: a ticket whose name holds no pid"
+: > "$TMP/signals"; sleep 30 & slp=$!; lt="${Q_TKT_GLOB}.1.$(/bin/date +%s%N).$slp"; mk "$lt" "$slp" LEASE vir
+deny; q_lease_cancel vir 2>/dev/null; unset -f kill
+[ ! -s "$TMP/signals" ] && pass "a lease whose sleeper can not be asked after is never SIGNALLED (a kill needs a confirmed pid, not an unrefuted one)" || fail "q_lease_cancel signalled an unconfirmed pid: $(cat "$TMP/signals")"
+kill "$slp" 2>/dev/null; rm -f -- "${lt:?}"; q_release
+# The ticket is whole from its first moment. It was opened first and stamped by a `ps` after that, and an EMPTY stamp is a dead one, so a peer's poll in between deleted it.
+eval "$(declare -f q__starttime | sed '1s/q__starttime/q__st_real/')"
+q__starttime(){ ls "${Q_TKT_GLOB}".* >> "$TMP/early" 2>/dev/null; q__st_real "$@"; }
+: > "$TMP/early"; q_take P2 math >/dev/null; q__starttime(){ q__st_real "$@"; }
+[ ! -s "$TMP/early" ] && [ "$(sed -n 1p "$Q_TICKET")" = "$(q__st_real $$)" ] && pass "a ticket is never on the disk without its stamp" || fail "the ticket file stood EMPTY while ps ran: a peer's reap in that moment deletes it"
+q_release
+
+echo
 [ "$RC" = 0 ] && echo "⇒ ✅ saltqueue SELFTEST PASSED — every arm driven both ways." \
               || echo "⇒ ⛔ saltqueue SELFTEST FAILED — do not deploy."
 exit $RC

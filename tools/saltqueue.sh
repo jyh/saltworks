@@ -73,8 +73,8 @@ q__starttime() { ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ *//;s/
 
 q__now_ns() { /bin/date +%s%N; }
 
-# A ticket is LIVE iff pid alive AND start time matches what was stamped. Anything else is
-# reaped. Dead-ticket removal is the ONLY anti-hostage mechanism here (no timeout exists).
+# A ticket is LIVE iff pid alive AND start time matches what was stamped. This is the CONFIRMED
+# answer, and a signal is sent on nothing less (q_lease_cancel). Who may be REAPED is q__dead's.
 q__live() {
   local f="$1" pid st_now st_then
   pid="${f##*.}"
@@ -87,20 +87,52 @@ q__live() {
   [ -n "$st_then" ] && [ -n "$st_now" ] && [ "$st_then" = "$st_now" ]
 }
 
+# ⛔⛔ A REFUSED QUESTION IS NOT AN ANSWER (2026-12-22; gemini drove it). `kill -0` fails when no such
+#   process exists AND when this process may not ask: inside a sandbox every pid outside it is refused, and
+#   `ps` may be too. Reaping by `! q__live` read both as dead, so ONE build in a sandbox deleted the ticket
+#   of every live build on the box. ⇒ DEAD needs evidence: the kernel says "No such process"; or the start
+#   time was READ and differs; or the pid is another user's process now (no build of ours is); or the ticket
+#   itself holds no pid or no stamp. Anything else is UNMEASURED: it stands, it counts, and it is said once.
+#   Not the immortal ticket: any process outside the sandbox can ask, and reaps it. Dead-ticket removal is
+#   still the ONLY anti-hostage mechanism here (no timeout exists).
+Q_UNMEASURED_SAID=" "
+q__dead() { # q__dead <ticket>: 0 only when the ticket's process is KNOWN to be gone
+  local f="$1" pid st_then st_now e uid
+  pid="${f##*.}"
+  case "$pid" in ''|*[!0-9]*) return 0 ;; esac
+  st_then="$(sed -n '1p' "$f" 2>/dev/null)"
+  [ -n "$st_then" ] || return 0
+  if e="$(LC_ALL=C kill -0 "$pid" 2>&1)"; then
+    st_now="$(q__starttime "$pid")"
+    if [ -n "$st_now" ]; then [ "$st_now" != "$st_then" ]; return; fi
+    # No start time: it ended between the two questions, or ps is refused here. The kernel is asked again.
+    e="$(LC_ALL=C kill -0 "$pid" 2>&1)" && e="its start time can not be read"
+  fi
+  case "$e" in *"No such process"*) return 0 ;; esac
+  uid="$(ps -o uid= -p "$pid" 2>/dev/null | tr -d ' ')"
+  case "$uid" in ''|*[!0-9]*) ;; *) [ "$uid" = "$(id -u)" ] || return 0 ;; esac
+  case "$Q_UNMEASURED_SAID" in *" $pid "*) ;; *)
+    Q_UNMEASURED_SAID="$Q_UNMEASURED_SAID$pid "
+    echo "saltqueue: the ticket of pid $pid is UNMEASURED, not dead, and stands: $e" >&2 ;; esac
+  return 1
+}
+
 q__reap() {
   local f
   for f in "${Q_TKT_GLOB}".*; do
     [ -e "$f" ] || continue
-    q__live "$f" || rm -f "$f" 2>/dev/null
+    q__dead "$f" && rm -f "$f" 2>/dev/null
   done
   return 0
 }
 
 q_take() {
-  local class="${1:-P2}" seat="${2:-${SELF:-${SEAT:-unknown}}}" ns
+  local class="${1:-P2}" seat="${2:-${SELF:-${SEAT:-unknown}}}" ns st
+  # The stamp is read BEFORE the file is made: an unstamped ticket is a dead one, and a peer's reap may come while ps runs.
+  st="$(q__starttime "$$")"
   ns="$(q__now_ns)"
   Q_TICKET="${Q_TKT_GLOB}.$(q__rank "$class").${ns}.$$"
-  { q__starttime "$$"; echo "$class"; echo "$seat"; } > "$Q_TICKET" 2>/dev/null || {
+  { printf '%s\n%s\n%s\n' "$st" "$class" "$seat"; } > "$Q_TICKET" 2>/dev/null || {
     # A queue we cannot join must never block the build: degrade to today's race.
     echo "saltqueue: WARNING — could not write a ticket; proceeding UNQUEUED (exclusion unaffected)" >&2
     Q_TICKET=""; return 1; }
@@ -174,7 +206,7 @@ q_order_line() {
   for f in $(ls -1 "${Q_TKT_GLOB}".* 2>/dev/null | while read -r x; do printf '%s %s\n' "$(q__key "$x")" "$x"; done | sort | awk '{print $2}'); do
     [ -e "$f" ] || continue
     [ "$f" = "$Q_TICKET" ] && continue
-    q__live "$f" || continue
+    q__dead "$f" && continue
     out="${out:+$out,}$(q__class "$f"):$(sed -n '3p' "$f" 2>/dev/null)"
   done
   printf '%s\n' "${out:--}"
@@ -190,7 +222,7 @@ q__ahead() {
   for f in "${Q_TKT_GLOB}".*; do
     [ -e "$f" ] || continue
     [ "$f" = "$Q_TICKET" ] && continue
-    q__live "$f" || { rm -f "$f" 2>/dev/null; continue; }
+    q__dead "$f" && { rm -f "$f" 2>/dev/null; continue; }
     [ "$mine_rank" = 1 ] && [ "$(q__class "$f")" = "$Q_LEASE_CLASS" ] && continue
     other_key="$(q__key "$f")"
     [ "$(printf '%s\n%s\n' "$mine_key" "$other_key" | sort | head -1)" = "$other_key" ] && return 0
@@ -218,7 +250,7 @@ q__ahead_count() {
   for f in "${Q_TKT_GLOB}".*; do
     [ -e "$f" ] || continue
     [ "$f" = "$Q_TICKET" ] && continue
-    q__live "$f" || continue
+    q__dead "$f" && continue
     [ "${mine%%|*}" = 1 ] && [ "$(q__class "$f")" = "$Q_LEASE_CLASS" ] && continue
     [ "$(printf '%s\n%s\n' "$mine" "$(q__key "$f")" | sort | head -1)" = "$(q__key "$f")" ] && n=$((n+1))
   done
@@ -240,7 +272,7 @@ q_wait() {
 
 q_census_count() {
   local f n=0
-  for f in "${Q_TKT_GLOB}".*; do [ -e "$f" ] || continue; q__live "$f" && n=$((n+1)); done
+  for f in "${Q_TKT_GLOB}".*; do [ -e "$f" ] || continue; q__dead "$f" || n=$((n+1)); done
   echo "$n"
 }
 
@@ -251,7 +283,7 @@ q_census() {
   printf '  %-6s %-10s %-12s %s\n' CLASS AGE SEAT PID
   for f in $(ls -1 "${Q_TKT_GLOB}".* 2>/dev/null | while read -r x; do printf '%s %s\n' "$(q__key "$x")" "$x"; done | sort | awk '{print $2}'); do
     [ -e "$f" ] || continue
-    q__live "$f" || { rm -f "$f" 2>/dev/null; continue; }
+    q__dead "$f" && { rm -f "$f" 2>/dev/null; continue; }
     pid="${f##*.}"
     cls="$(sed -n '2p' "$f" 2>/dev/null)"; seat="$(sed -n '3p' "$f" 2>/dev/null)"
     age=$(( (now - $(q__key "$f" | cut -d'|' -f2 | sed 's/^0*//')) / 1000000000 ))
