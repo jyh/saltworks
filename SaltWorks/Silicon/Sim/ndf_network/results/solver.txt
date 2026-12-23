@@ -1,0 +1,16 @@
+rtl, asis | a use at which bits 24..0 are not 25 copies of one bit | no such run exists
+rtl, asis | cell 0 uses -1 | the solver shows one
+rtl, asis | cell 2 uses a5ffffff | the solver shows one
+rtl, asis | cell 0 uses -45 | no such run exists
+rtl, turned | a use at which bits 24..0 are not 25 copies of one bit | the solver shows one
+rtl, turned | cell 0 uses -1 | the solver shows one
+rtl, turned | cell 2 uses a5ffffff | no such run exists
+rtl, turned | cell 0 uses -45 | the solver shows one
+gates, asis | a use at which bits 24..0 are not 25 copies of one bit | no such run exists
+gates, asis | cell 0 uses -1 | the solver shows one
+gates, asis | cell 2 uses a5ffffff | the solver shows one
+gates, asis | cell 0 uses -45 | no such run exists
+gates, turned | a use at which bits 24..0 are not 25 copies of one bit | the solver shows one
+gates, turned | cell 0 uses -1 | the solver shows one
+gates, turned | cell 2 uses a5ffffff | no such run exists
+gates, turned | cell 0 uses -45 | the solver shows one

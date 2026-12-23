@@ -93,8 +93,9 @@ registers, after one realign (`sof` or reset), with every other pin free in ever
 weight is used, bits 0 to 24 of its register are copies of one bit, so of the int8 weights only 0 and −1 can be there.
 A second method, a simulation of the netlist in which everything outside is unknown, gives the same.
 The state after power-up and before the first realign is not covered. These are simulations and proofs about the logic,
-without delays. There is no chip to measure yet. The benches are not published yet; the table follows from the source
-lines named above and can be checked by hand.
+without delays. There is no chip to measure yet. The second bench, with the solver's question,
+is published in [`SaltWorks/Silicon/Sim/ndf_network/`](../SaltWorks/Silicon/Sim/ndf_network/).
+The others are not. The table follows from the source lines named above and can be checked by hand.
 
 The Lean theorem about the cell (`scellSeq_computes_signed_mac`, in [`SaltWorks/HDL/MacBridge.lean`](../SaltWorks/HDL/MacBridge.lean)) and the SAT run on its
 combinational core ([`docs/ledger-tools/equiv_spec.sh`](ledger-tools/equiv_spec.sh)) stay true as stated. The theorem starts with the
