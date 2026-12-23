@@ -3,7 +3,9 @@
 
   python3 scripts/check_lean_build.py LOG       from the repository's root, after `lake build 2>&1 | tee LOG`
   python3 scripts/check_lean_build.py --self-test
+  python3 scripts/check_lean_build.py --kernel  after `lake build`: sends every compiled declaration through Lean's kernel again
   python3 scripts/check_lean_build.py --self-test-walk       plants faults in small modules and asks for each; needs `lean`, not mathlib
+  python3 scripts/check_lean_build.py --self-test-kernel     the same for --kernel
 
 It fails (rc 1) on any of these, and names each:
   - the log has no `Build completed successfully` line;
@@ -19,10 +21,16 @@ It fails (rc 1) on any of these, and names each:
     Lean for these: it goes from every constant in the compiled files through all that it uses;
   - that walk did not end, or did not see every compiled file.
 
-What it does not see: an `example` that uses `sorry` with its warning silenced (Lean stores no example); a proof that Lean was told not to
-check (`debug.skipKernelTC`, or a program that adds a declaration past the kernel), for the compiled files are believed and not checked
-again. It does not judge what a statement means.
+All of that believes the compiled files. A module can tell Lean not to check a proof (`debug.skipKernelTC`, or a program that adds a
+declaration past the kernel), and Lean then compiles it without a word. --kernel is for that: `leanchecker`, which comes with Lean, gives
+each module's declarations to the kernel again, on top of what the module imports. It fails if the kernel refuses one, or if it did not
+come to every compiled file. It passes over `unsafe` and `partial` declarations, which the kernel lets no other declaration use.
+
+What it does not see: an `example` that uses `sorry` with its warning silenced (Lean stores no example); a fault in mathlib's compiled files
+or in Lean's own, which are believed. It does not judge what a statement means.
 """
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -116,6 +124,30 @@ def run_walk(files, lean=("lake", "env", "lean"), env=None):
         return print(run.stdout + run.stderr)
 
 
+def judge_kernel(rc, said, built):
+    """Problems in what `leanchecker -v` printed: it names each module as it comes to it, and ends with rc 0 if the kernel took them all."""
+    bad = [] if rc == 0 else [f"the kernel did not take every declaration again (rc {rc}): see above"]
+    seen = {m.replace(".", "/") + ".lean" for m in re.findall(r"^replaying (\S+)$", said, re.M)}
+    left = sorted(set(built) - seen)
+    if left:
+        bad.append(f"{len(left)} of {len(built)} compiled files were not checked again, first {left[0]}")
+    if not built:
+        bad.append("there is no compiled file: nothing was checked")
+    return bad
+
+
+def run_kernel(files, lake=("lake", "env"), env=None):
+    """Problems found when the kernel reads `files` again. leanchecker takes a name and all the names below it, so it is given the roots."""
+    start = time.time()
+    roots = sorted({f.removesuffix(".lean").split("/")[0] for f in files})
+    run = subprocess.run([*lake, "leanchecker", "-v", *roots], capture_output=True, text=True, env=env)
+    peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / (2**20 if sys.platform == "darwin" else 2**10)
+    print(f"the kernel again, on {len(files)} files: rc {run.returncode}, {time.time() - start:.0f} s, at most {peak:.0f} MB resident")
+    if run.returncode:
+        print(run.stderr[-3000:])
+    return judge_kernel(run.returncode, run.stdout, files)
+
+
 # Small modules, each with one fault that no audit line names, and one without. Twin1 and Twin2 hold the same two statements, and each
 # proves one of them: Lean's import keeps one proof of each and says nothing.
 PLANTS = {
@@ -162,6 +194,41 @@ def self_test_walk():
     print(("ok    " if ok else "FAIL  ") + "the three axioms are three problems, without the one on the list" + ("" if ok else f": {bad}"))
     print(f"check_lean_build self-test of the walk: {len(PLANTS) + 1 - red - (not ok)} of {len(PLANTS) + 1}; {summary}")
     return 1 if red or not ok else 0
+
+
+# Proofs of False that the kernel never saw. Lean compiles each of these modules without a word.
+FORGE = "import Lean\nopen Lean\nset_option debug.skipKernelTC true in\nrun_cmd Elab.Command.liftCoreM <| addDecl <| "
+FALSE = "{ name := `%s, levelParams := [], type := mkConst ``False, value := mkConst %s"
+FORGED = {
+    "Honest": ("theorem honest : 2 ^ 10 = 1024 := by decide\n" + PLANTS["Clean"], None),
+    "Below/Its/Forged": (FORGE + ".thmDecl " + FALSE % ("forged", "``True.intro") + " }\n", "declaration type mismatch, 'forged' has type"),
+    # in Lean's module system a proof is stored in a part of its own
+    "ForgedParts": ("module\npublic import Lean\npublic meta import Lean\npublic section\n" + FORGE.removeprefix("import Lean\n") + ".thmDecl "
+                    + FALSE % ("forgedParts", "``True.intro") + " }\n", "declaration type mismatch, 'forgedParts' has type"),
+    # passed over by itself; a theorem that uses it is refused
+    "Partial": (FORGE + ".defnDecl " + FALSE % ("loose", "``True.intro") + ", hints := .opaque, safety := .partial }\n", None),
+    "UsesPartial": ("import Partial\n" + FORGE + ".thmDecl " + FALSE % ("usesLoose", "`loose") + " }\n", "must not contain partial declaration 'loose'"),
+}
+
+
+def self_test_kernel():
+    red = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        d = pathlib.Path(tmp).resolve()
+        env = {**os.environ, "LEAN_PATH": str(d)}
+        for name, (text, want) in FORGED.items():
+            src = d / f"{name}.lean"
+            src.parent.mkdir(parents=True, exist_ok=True)
+            src.write_text(text, encoding="utf-8")
+            subprocess.run(["lean", f"--root={d}", "-o", src.with_suffix(".olean"), "-i", src.with_suffix(".ilean"), src], env=env, check=True)
+            words = io.StringIO()
+            with contextlib.redirect_stdout(words):
+                bad = run_kernel([f"{name}.lean"], (), env)
+            ok = not bad if want is None else len(bad) == 1 and "did not take" in bad[0] and want in " ".join(words.getvalue().split())
+            red += not ok
+            print(("ok    " if ok else "FAIL  ") + name + ("" if ok else f": {bad}\n{words.getvalue()}"))
+    print(f"check_lean_build self-test of the kernel's second reading: {len(FORGED) - red} of {len(FORGED)}")
+    return 1 if red else 0
 
 
 def self_test():
@@ -223,6 +290,18 @@ def self_test():
         red += not ok
         arms.append(title)
         print(("ok    " if ok else "FAIL  ") + title + ("" if ok else f": {bad}"))
+    both = "replaying A\nreplaying D.B\n"
+    for title, rc, said, compiled, want in (
+        ("the kernel took both files", 0, both, ["A.lean", "D/B.lean"], None),
+        ("the kernel refused one", 1, both, ["A.lean", "D/B.lean"], "did not take every declaration again (rc 1)"),
+        ("the kernel did not come to one", 0, "replaying A\n", ["A.lean", "D/B.lean"], "1 of 2 compiled files were not checked again, first D/B.lean"),
+        ("the kernel had no file", 0, "", [], "nothing was checked"),
+    ):
+        bad = judge_kernel(rc, said, compiled)
+        ok = not bad if want is None else len(bad) == 1 and want in bad[0]
+        red += not ok
+        arms.append(title)
+        print(("ok    " if ok else "FAIL  ") + title + ("" if ok else f": {bad}"))
     print(f"check_lean_build self-test: {len(arms) - red} of {len(arms)}")
     return 1 if red else 0
 
@@ -232,12 +311,18 @@ def main(argv):
         return self_test()
     if argv == ["--self-test-walk"]:
         return self_test_walk()
-    if len(argv) != 1 or argv[0].startswith("-"):
+    if argv == ["--self-test-kernel"]:
+        return self_test_kernel()
+    if argv != ["--kernel"] and (len(argv) != 1 or argv[0].startswith("-")):
         print(__doc__)
         return 2
     tracked = subprocess.run(["git", "ls-files", "*.lean"], capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
     lib = pathlib.Path(".lake/build/lib/lean")
     built = [f for f in tracked if (lib / f).with_suffix(".olean").is_file()]
+    if argv == ["--kernel"]:
+        bad = run_kernel(built)
+        print("\n".join("PROBLEM  " + b for b in bad) or f"PASSED: the kernel took every declaration of {len(built)} compiled files again")
+        return 1 if bad else 0
     # a file of Lean's module system has parts beside its .olean (.olean.private): read them too
     sorry = [f for f in built if any(SORRY_AX in p.read_bytes() for p in (lib / f).parent.glob(pathlib.Path(f).stem + ".olean*"))]
     bad, summary = judge(pathlib.Path(argv[0]).read_text(encoding="utf-8", errors="replace"), tracked, built, sorry=sorry)
