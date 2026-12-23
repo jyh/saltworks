@@ -120,22 +120,22 @@ q__live() {
 #   still the ONLY anti-hostage mechanism here (no timeout exists).
 Q_UNMEASURED_SAID=" "
 q__dead() { # q__dead <ticket>: 0 only when the ticket's process is KNOWN to be gone
-  local f="$1" pid st_then e uid age taken
+  local f="$1" pid st_then e uid age taken now
   pid="${f##*.}"
-  case "$pid" in ''|*[!0-9]*|0*) return 0 ;; esac   # (kill -0 0 asks this process group, and says yes)
+  case "$pid" in ''|*[!0-9]*|0*|????????*) return 0 ;; esac   # (kill -0 0 asks this process group, and says yes; no box gives a pid of 8 digits, and bash refuses one above 2^31 in words that are not "No such process")
   if e="$(LC_ALL=C kill -0 "$pid" 2>&1)"; then
     case "$(ps -o stat= -p "$pid" 2>/dev/null)" in Z*) return 0 ;; esac
     st_then="$(sed -n '1p' "$f" 2>/dev/null)"
     if [ -n "$st_then" ]; then
       q__same_start "$pid" "$st_then" "$(sed -n '4p' "$f" 2>/dev/null)"
       case $? in 0) return 1 ;; 1) return 0 ;; esac
-    elif age="$(q__age "$pid")"; then
-      # 2 s of slack: etime is cut to whole seconds, and the clock is read a moment later.
-      taken="${f%.*}"; taken="${taken##*.}"; taken="${taken%?????????}"
-      case "$taken" in ''|*[!0-9]*) return 0 ;; esac
-      [ $(( $(/bin/date +%s) - age )) -gt $(( taken + 2 )) ]; return
+    elif now="$(/bin/date +%s)" && age="$(q__age "$pid")"; then
+      # The clock is read BEFORE ps: a late answer then makes the process look older, never younger than its ticket. 2 s of slack: etime is cut to whole seconds.
+      taken="${f%.*}"; taken="${taken##*.}"
+      # Only a time of nineteen digits (seconds and nanoseconds) is one: a `date` with no %N writes less, and cutting nine digits off that made every process younger.
+      case "$taken" in *[!0-9]*) ;; ???????????????????) [ $(( now - age )) -gt $(( ${taken%?????????} + 2 )) ]; return ;; esac
     fi
-    # No start time: it ended between the two questions, or ps is refused here. The kernel is asked again.
+    # No start time and no time in the name: it ended between the two questions, or ps is refused here. The kernel is asked again.
     e="$(LC_ALL=C kill -0 "$pid" 2>&1)" && e="its start time can not be read"
   fi
   case "$e" in *"No such process"*) return 0 ;; esac

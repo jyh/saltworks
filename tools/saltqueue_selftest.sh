@@ -176,6 +176,17 @@ bt="${Q_TKT_GLOB}.1.$(/bin/date +%s%N).x1"; { echo "Mon Jan  1 00:00:00 2001"; e
 [ -e "$bt" ] && fail "a ticket with no pid in its name is immortal" || pass "EXPECT reaped: a ticket whose name holds no pid"
 bt="${Q_TKT_GLOB}.1.$(/bin/date +%s%N).0"; { echo "Mon Jan  1 00:00:00 2001"; echo P1; echo ghost; } > "$bt"; q__reap 2>/dev/null   # (reader-gemini)
 [ -e "$bt" ] && fail "a ticket of pid 0 is immortal: kill -0 0 asks this process group, and ps knows no pid 0" || pass "EXPECT reaped: a ticket of pid 0, which is no process"
+bt="${Q_TKT_GLOB}.1.$(/bin/date +%s%N).2147483648"; { echo "Mon Jan  1 00:00:00 2001"; echo P1; echo ghost; } > "$bt"; q__reap 2>/dev/null   # (gemini and reader-gemini)
+[ -e "$bt" ] && fail "a ticket of a pid above 2^31 is immortal: kill says 'arguments must be process or job IDs', which is not 'No such process'" || pass "EXPECT reaped: a ticket of pid 2147483648, which no box gives"
+# A ticket with no stamp (taken where ps does not start) is judged by the time in its name.
+nt(){ : > "$1"; "$2"; q__reap 2> "$TMP/said"; unset -f ps; [ -e "$1" ]; }   # <ticket> <what ps is meanwhile>
+late(){ ps(){ command ps "$@"; case "$*" in *etime=*) sleep 4 ;; esac; }; }; same(){ :; }
+sleep 30 & slp=$!; bt="${Q_TKT_GLOB}.1.$(/bin/date +%s%N).$slp"      # (a process of this moment: an old one would forgive the 4 s)
+nt "$bt" late && pass "a live process's ticket with no stamp stands when ps answers 4 s late (the clock is read before ps)" || fail "ps was slow and a LIVE build's ticket was deleted: the process read as younger than it is"
+for sh in "$(/bin/date +%s)N" "$(/bin/date +%s)" 17 x; do rm -f -- "${bt:?}"; bt="${Q_TKT_GLOB}.1.$sh.$$"; Q_UNMEASURED_SAID=" "
+  nt "$bt" same && [ "$(grep -c UNMEASURED "$TMP/said")" = 1 ] && pass "...and when its name holds no time of nineteen digits ('$sh'): it is UNMEASURED, and said" || fail "a live build's ticket named '$sh' was deleted, or stood without a word: $(head -1 "$TMP/said")"; done; rm -f -- "${bt:?}"
+bt="${Q_TKT_GLOB}.1.$(( $(/bin/date +%s) - 60 ))000000000.$slp"; nt "$bt" same && fail "CONTROL: a ticket a minute older than its process stands: its pid was given out again" || pass "CONTROL, EXPECT reaped: a ticket with no stamp that is older than the process of its pid"
+kill "$slp" 2>/dev/null; wait "$slp" 2>/dev/null
 : > "$TMP/signals"; sleep 30 & slp=$!; lt="${Q_TKT_GLOB}.1.$(/bin/date +%s%N).$slp"; mk "$lt" "$slp" LEASE vir
 deny; q_lease_cancel vir 2>/dev/null; unset -f kill
 [ ! -s "$TMP/signals" ] && pass "a lease whose sleeper can not be asked after is never SIGNALLED (a kill needs a confirmed pid, not an unrefuted one)" || fail "q_lease_cancel signalled an unconfirmed pid: $(cat "$TMP/signals")"
@@ -198,7 +209,7 @@ else echo "  (not asked: this box's ps has no French)"; fi
 [ "$(sed -n 1p "$mt" 2>/dev/null)" = "$(q__starttime $$)" ] && pass "line 1 is still the stamp that an OLDER copy reads (its own zone): the two can share one queue" || fail "line 1 reads '$(sed -n 1p "$mt" 2>/dev/null)', an older copy would call this build dead"
 q_release
 ( export TZ=UTC; q_take P1 far >/dev/null; echo "$Q_TICKET" > "$TMP/far"; sleep 3 ) & fp=$!; sleep 1; ft="$(cat "$TMP/far")"; mv "$ft" "$ft.x" 2>/dev/null; ft2="${Q_TKT_GLOB}.1.$(/bin/date +%s%N).$fp"
-{ TZ=UTC q__starttime "$fp"; echo P1; echo far; } > "$ft2"; q__reap; [ -e "$ft2" ] && pass "an OLDER copy's ticket that was stamped in UTC stands too" || fail "a three-line ticket stamped in UTC was deleted here"
+{ TZ=UTC q__starttime "$fp"; echo P1; echo far; } > "$ft2"; ( export TZ=Asia/Tokyo; q__reap ); [ -e "$ft2" ] && pass "an OLDER copy's ticket that was stamped in UTC stands too" || fail "a three-line ticket stamped in UTC was deleted by a reader in another zone"   # (the reader's zone is set: on a runner that is in UTC the arm could not fail)
 rm -f -- "${ft2:?}" "${ft:?}.x"; wait "$fp" 2>/dev/null
 echo
 echo "(13) A ZOMBIE HOLDS NOTHING — it has ended, and only its parent has not asked; kill -0 says yes and the start time agrees"

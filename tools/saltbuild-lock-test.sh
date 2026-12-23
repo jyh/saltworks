@@ -460,10 +460,11 @@ done
 case "$(ps -o stat= -p "$Z" 2>/dev/null)" in
   Z*) [ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -ge 1 ] && [ "$dt" -lt 5 ] && ok "K5  a ZOMBIE is no holder: reaped at once" || no "K5  rc=$rc in ${dt}s ACQUIRED=$(ev ACQUIRED) :: $(printf '%s' "$o" | tail -1 | cut -c1-140)" ;;
   *) no "K5  FIXTURE: pid $Z is no zombie, so nothing was asked" ;; esac
-# K6 (reader-gemini, 2026-12-22): kill -0 0 asks the caller's own process group and says yes, and ps knows no pid 0: a corrupt marker stood for ever
-for w in stamped unstamped; do
-  kclear; mkdir -p "$LK"; echo 0 > "$LK/pid"; [ "$w" = stamped ] && echo "Thu Jan  1 00:00:00 1970" > "$LK/start"; KRUN "" 0
-  [ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -ge 1 ] && [ "$dt" -lt 5 ] && ok "K6  a marker that holds pid 0 ($w) is no holder: reaped at once" || no "K6  ($w) rc=$rc in ${dt}s ACQUIRED=$(ev ACQUIRED) :: $(printf '%s' "$o" | tail -1 | cut -c1-120)"
+# K6 (reader-gemini, 2026-12-22): kill -0 0 asks the caller's own process group and says yes, and ps knows no pid 0: a corrupt marker stood for ever. So did one with a
+#   pid above 2^31, which bash refuses in words of its own.
+for w in "0 stamped" "0 unstamped" "2147483648 stamped" "2147483648 unstamped"; do
+  kclear; mkdir -p "$LK"; echo "${w% *}" > "$LK/pid"; [ "${w#* }" = stamped ] && echo "Thu Jan  1 00:00:00 1970" > "$LK/start"; KRUN "" 0
+  [ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -ge 1 ] && [ "$dt" -lt 5 ] && ok "K6  a marker that holds a pid that no process has ($w) is no holder: reaped at once" || no "K6  ($w) rc=$rc in ${dt}s ACQUIRED=$(ev ACQUIRED) :: $(printf '%s' "$o" | tail -1 | cut -c1-120)"
 done
 kclear
 

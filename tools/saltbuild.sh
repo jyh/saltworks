@@ -505,7 +505,7 @@ until mkdir "$LOCK" 2>/dev/null; do
     local pid st_then st_utc st_now uid
     HS=dead; HS_WHY=""
     pid="$(cat "$1/pid" 2>/dev/null)"
-    case "$pid" in ''|*[!0-9]*|0*) return 0 ;; esac   # (kill -0 0 asks this process group, and says yes)
+    case "$pid" in ''|*[!0-9]*|0*|????????*) return 0 ;; esac   # (kill -0 0 asks this process group, and says yes; 8 digits: no box gives such a pid)
     if HS_WHY="$(LC_ALL=C kill -0 "$pid" 2>&1)"; then
       case "$(ps -o stat= -p "$pid" 2>/dev/null)" in Z*) return 0 ;; esac   # ended, and its parent has not asked
       st_then="$(sed -n '1p' "$1/start" 2>/dev/null)"; st_utc="$(sed -n '2p' "$1/start" 2>/dev/null)"
