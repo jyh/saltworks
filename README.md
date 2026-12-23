@@ -138,8 +138,9 @@ does this on a GitHub-hosted machine for each pull request that changes a Lean f
 pushes to `master` that do (of several in a row, the last), and once a week. It fails on a
 `sorry` (the audit command's own test keeps one on purpose) and on any declaration of this
 repository that rests on an axiom beyond Lean's usual three. Once a week it also gives every
-compiled declaration of this repository to the kernel again, with Lean's own `leanchecker`, and
-fails if one is refused: a module can switch that check off, and Lean compiles it all the same.
+compiled declaration of this repository, but for those marked `unsafe` or `partial`, to the
+kernel again, with Lean's own `leanchecker`, and fails if one is refused: a module can tell Lean
+not to give a declaration to the kernel, and Lean compiles it all the same.
 [Its script](scripts/check_lean_build.py) says at the top what it does not see.
 
 ## The Salt method

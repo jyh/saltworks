@@ -24,7 +24,7 @@ It fails (rc 1) on any of these, and names each:
 All of that believes the compiled files. A module can tell Lean not to check a proof (`debug.skipKernelTC`, or a program that adds a
 declaration past the kernel), and Lean then compiles it without a word. --kernel is for that: `leanchecker`, which comes with Lean, gives
 each module's declarations to the kernel again, on top of what the module imports. It fails if the kernel refuses one, or if it did not
-come to every compiled file. It passes over `unsafe` and `partial` declarations, which the kernel lets no other declaration use.
+come to every compiled file. It passes over `unsafe` and `partial` declarations, which the kernel lets no checked declaration use.
 (From Lean v4.38 `leanchecker` reads an export and no compiled file, so --kernel is red there; `lake check` is what comes in its place.)
 
 What it does not see: an `example` that uses `sorry` with its warning silenced (Lean stores no example); a fault in mathlib's compiled files
@@ -42,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from unittest import mock
 
 USUAL = {"propext", "Classical.choice", "Quot.sound"}
 # Scripts and a census that are run by name; `lake build` does not reach them, and no module imports them.
@@ -127,7 +128,10 @@ def run_walk(files, lean=("lake", "env", "lean"), env=None):
 
 def judge_kernel(rc, said, built):
     """Problems in what `leanchecker -v` printed: it names each module as it comes to it, and ends with rc 0 if the kernel took them all."""
-    bad = [] if rc == 0 else [f"the kernel did not take every declaration again (rc {rc}): see above"]
+    # a program that a signal ended has the rc -N here, and 128 + N when `lake env` started it
+    signal = -rc if rc < 0 else rc - 128 if 128 < rc <= 192 else 0
+    bad = [f"signal {signal} ended the second reading (9 is a kill, as at the limit of memory); the last names that it printed can be lost"] if signal else []
+    bad += [f"the kernel did not take every declaration again (rc {rc}): see above"] if rc and not signal else []
     seen = {m.replace(".", "/") + ".lean" for m in re.findall(r"^replaying (\S+)$", said, re.M)}
     left = sorted(set(built) - seen)
     if left:
@@ -145,7 +149,10 @@ def run_kernel(files, lake=("lake", "env"), env=None):
     peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / (2**20 if sys.platform == "darwin" else 2**10)
     print(f"the kernel again, on {len(files)} files: rc {run.returncode}, {time.time() - start:.0f} s, at most {peak:.0f} MB resident")
     if run.returncode:
-        print(run.stderr[-3000:])
+        # the names of the module and of the declaration come first, before types that can be long
+        words, named = run.stderr, re.findall(r"^replaying (\S+)$", run.stdout, re.M)
+        print(words if len(words) <= 6000 else f"{words[:3000]}\n[... {len(words) - 6000} characters ...]\n{words[-3000:]}")
+        print(f"the last module that it named: {named[-1] if named else 'none'}")
     return judge_kernel(run.returncode, run.stdout, files)
 
 
@@ -305,6 +312,27 @@ def self_test():
         red += not ok
         arms.append(title)
         print(("ok    " if ok else "FAIL  ") + title + ("" if ok else f": {bad}"))
+    # main itself, with a leanchecker that says what it is told to: names of modules only with -v, and only for the roots that it was given
+    names, refused = "leanchecker found a problem in D.B\nwhile replaying declaration 'D.b'\n", "the kernel did not take every declaration again (rc 1)"
+    for title, rc, words, want, wants in (
+        ("--kernel ends red on a refusal, and shows its first words", 1, names + "a long type " * 999 + "\nthe last word\n", 1,
+         ("PROBLEM  " + refused, *names.split("\n"), "the last word\n", "the last module that it named: D.B\n")),
+        ("--kernel ends red when it is killed, and says so", -9, "", 1, ("PROBLEM  signal 9 ended", "the last module that it named: D.B\n")),
+        ("the same under `lake env`, which gives 137", 137, "", 1, ("PROBLEM  signal 9 ended", "the last module that it named: D.B\n")),
+        ("--kernel ends green when the kernel took both", 0, "", 0, ("PASSED: the kernel took every declaration of 2 compiled files",)),
+    ):
+        def run(command, **_):
+            if command[0] == "git":
+                return subprocess.CompletedProcess(command, 0, "A.lean\nD/B.lean\n", "")
+            named = "".join(f"replaying {m}\n" for m in ("A", "D.B") if m.split(".")[0] in command) if "-v" in command else ""
+            return subprocess.CompletedProcess(command, rc, named, words)
+        shown = io.StringIO()
+        with mock.patch.object(subprocess, "run", run), mock.patch.object(pathlib.Path, "is_file", lambda _: True), contextlib.redirect_stdout(shown):
+            got = main(["--kernel"])
+        ok = got == want and all(w in shown.getvalue() for w in wants) and (want == 0 or rc == 1 or refused[:30] not in shown.getvalue())
+        red += not ok
+        arms.append(title)
+        print(("ok    " if ok else "FAIL  ") + title + ("" if ok else f": rc {got}, {shown.getvalue()[:300]}"))
     print(f"check_lean_build self-test: {len(arms) - red} of {len(arms)}")
     return 1 if red else 0
 
