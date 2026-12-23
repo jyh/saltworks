@@ -162,11 +162,12 @@ PLANTS = {
     "Quiet": "set_option warn.sorry false in\ntheorem quiet : (1 : Nat) = 2 := sorry\n",
     "Twin1": "theorem twinA : (1 : Nat) = 1 := rfl\nset_option warn.sorry false in\ntheorem twinB : (2 : Nat) = 2 := sorry\n",
     "Twin2": "set_option warn.sorry false in\ntheorem twinA : (1 : Nat) = 1 := sorry\ntheorem twinB : (2 : Nat) = 2 := rfl\n",
-    "Parts": "module\nset_option warn.sorry false in\npublic theorem parts : (1 : Nat) = 2 := sorry\n",
+    # Lean's module system keeps a proof, and a theorem without `public`, in a part of the compiled file that an import can leave out
+    "Parts": "module\nset_option warn.sorry false in\ntheorem kept : (1 : Nat) = 2 := sorry\npublic theorem parts : (1 : Nat) = 2 := kept\n",
 }
 PLANTED = {
     "Native": {"native"}, "Axiom": {"bad"}, "Uses": {"inValue", "inType", "inProof", "InConstructor"}, "Quiet": {"quiet"},
-    "Twin1": {"twinA", "twinB"}, "Twin2": {"twinA", "twinB"}, "Parts": {"parts"},
+    "Twin1": {"twinA", "twinB"}, "Twin2": {"twinA", "twinB"}, "Parts": {"kept", "parts"},
 }
 
 
@@ -181,8 +182,9 @@ def self_test_walk():
         walk = run_walk([name + ".lean" for name in PLANTS], ("lean",), env)
     if walk is None:
         return 1
-    # by module; a name with a dot is one that Lean made beside a declaration (an inductive's recursor, the axiom of `native_decide`)
-    resting = [(name, module) for found in walk["axioms"].values() for name, module in found]
+    # by module; a theorem that its module does not export is stored under a longer name; any other name with a dot is one that Lean made
+    # beside a declaration (an inductive's recursor, the axiom of `native_decide`)
+    resting = [(re.sub(r"^_private\..*?\.0\.", "", name), module) for found in walk["axioms"].values() for name, module in found]
     found = {m: {name for name, module in resting if module == m and "." not in name} for _, m in resting}
     red = 0
     for name in PLANTS:
