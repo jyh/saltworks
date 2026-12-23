@@ -136,8 +136,8 @@ the second compiles mathlib from source.
 The check "the Lean tree builds from its sources" ([lean.yml](.github/workflows/lean.yml))
 does this on a GitHub-hosted machine for each pull request that changes a Lean file, for
 pushes to `master` that do (of several in a row, the last), and once a week. It fails on a
-`sorry` (the audit command's own test keeps one on purpose) and on an axiom beyond Lean's
-usual three in an audited declaration.
+`sorry` (the audit command's own test keeps one on purpose) and on any declaration of this
+repository that rests on an axiom beyond Lean's usual three.
 [Its script](scripts/check_lean_build.py) says at the top what it does not see.
 
 ## The Salt method

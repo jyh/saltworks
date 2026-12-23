@@ -3,6 +3,7 @@
 
   python3 scripts/check_lean_build.py LOG       from the repository's root, after `lake build 2>&1 | tee LOG`
   python3 scripts/check_lean_build.py --self-test
+  python3 scripts/check_lean_build.py --self-test-walk       plants faults in small modules and asks for each; needs `lean`, not mathlib
 
 It fails (rc 1) on any of these, and names each:
   - the log has no `Build completed successfully` line;
@@ -12,17 +13,26 @@ It fails (rc 1) on any of these, and names each:
   - an audited declaration depends on an axiom other than propext, Classical.choice and Quot.sound, or on more than those three;
   - the log has a line about axioms that this script could not read;
   - the log holds no audited declaration at all (a check of nothing is not a pass);
-  - a tracked `.lean` file has no compiled file and is not on the NOT_BUILT list below, or that list names a file that is not tracked.
+  - a tracked `.lean` file has no compiled file and is not on the NOT_BUILT list below, or that list names a file that is not tracked;
+  - a declaration of a compiled file, audited or not, rests on an axiom other than those three, or is such an axiom itself, and is not the
+    one that ON_PURPOSE names; or that one does not, so that each run shows that the walk still finds one. scripts/axiom_walk.lean asks
+    Lean for these: it goes from every constant in the compiled files through all that it uses;
+  - that walk did not end, or did not see every compiled file.
 
-What it does not see: an axiom behind a declaration that nobody audits; an `example` that uses `sorry` with its warning silenced (Lean
-stores no example); a second `sorry` in a file on the ON_PURPOSE list. The axioms are those that the tree's own audit lines print (`✓ name [n axioms]`,
-which stop the build themselves on any other axiom, and `#print axioms`). It does not judge what a statement means.
+What it does not see: an `example` that uses `sorry` with its warning silenced (Lean stores no example); a proof that Lean was told not to
+check (`debug.skipKernelTC`, or a program that adds a declaration past the kernel), for the compiled files are believed and not checked
+again. It does not judge what a statement means.
 """
+import json
+import os
 import pathlib
 import re
+import resource
 import struct
 import subprocess
 import sys
+import tempfile
+import time
 
 USUAL = {"propext", "Classical.choice", "Quot.sound"}
 # Scripts and a census that are run by name; `lake build` does not reach them, and no module imports them.
@@ -30,9 +40,11 @@ NOT_BUILT = {
     "SaltWorks/Silicon/Formal/refine_link/emit.lean",
     "SaltWorks/Silicon/Formal/refine_w2/vectors.lean",
     "docs/hdl-tools/reach_census.lean",
+    "scripts/axiom_walk.lean",
 }
-# The audit command's own test holds a broken proof, to show that the audit refuses it.
-ON_PURPOSE = {"SaltWorks/Tactic/AuditAxioms.lean"}
+WALK = "scripts/axiom_walk.lean"
+# The audit command's own test holds a broken proof, to show that the audit refuses it: the file, the declaration and its axiom.
+ON_PURPOSE = {"SaltWorks/Tactic/AuditAxioms.lean": {"brokenProof": "sorryAx"}}
 # A name's last part as Lean stores it in a compiled file: a string object, its size and room in bytes (with the closing 0), its length, its
 # text. A docstring that speaks of sorryAx is one longer string, so it does not match.
 SORRY_AX = struct.pack("<QQQ", 8, 8, 7) + b"sorryAx\0"
@@ -70,6 +82,86 @@ def judge(log, tracked, built, not_built=NOT_BUILT, sorry=(), on_purpose=ON_PURP
     for f in sorted(set(not_built) - set(tracked)):
         bad.append(f"NOT_BUILT names {f}, which is not tracked")
     return bad, f"{len(built)} of {len(tracked)} tracked .lean files compiled, {len(names)} audited declarations"
+
+
+def judge_walk(walk, built, on_purpose=ON_PURPOSE):
+    """(problems, summary) for what scripts/axiom_walk.lean printed about the files in `built`."""
+    bad = []
+    if walk["modules"] != len(built):
+        bad.append(f"the walk saw {walk['modules']} of {len(built)} compiled files")
+    if not walk["constants"]:
+        bad.append("the walk found no constant in the compiled files: nothing was checked")
+    if walk["missing"]:
+        bad.append(f"the walk could not find {len(walk['missing'])} constant(s) that others use, first {walk['missing'][0]}")
+    meant = {(axiom, name, f) for f, names in on_purpose.items() for name, axiom in names.items()}
+    found = [(axiom, name, m.replace(".", "/") + ".lean") for axiom, resting in walk["axioms"].items() for name, m in resting]
+    for axiom in walk["axioms"]:
+        more = [f"{name} ({f})" for a, name, f in found if a == axiom and (a, name, f) not in meant]
+        if more:
+            bad.append(f"{len(more)} declaration(s) rest on {axiom}: {', '.join(more[:5])}{', ...' if len(more) > 5 else ''}")
+    for axiom, name, f in sorted(meant - set(found)):
+        bad.append(f"ON_PURPOSE names {name} of {f}, and the walk does not find it resting on {axiom}")
+    return bad, f"{walk['constants']} constants in them, {walk['walked']} walked with those that they use"
+
+
+def run_walk(files, lean=("lake", "env", "lean"), env=None):
+    """What the walk of `files` printed, or None (its own words are then on the screen)."""
+    start = time.time()
+    run = subprocess.run([*lean, "--run", WALK, *files], capture_output=True, text=True, env=env)
+    peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / (2**20 if sys.platform == "darwin" else 2**10)
+    print(f"the walk: rc {run.returncode}, {time.time() - start:.0f} s, at most {peak:.0f} MB resident, compiled files that it maps included")
+    try:
+        return json.loads(run.stdout) if run.returncode == 0 else print(run.stdout + run.stderr)
+    except ValueError:
+        return print(run.stdout + run.stderr)
+
+
+# Small modules, each with one fault that no audit line names, and one without. Twin1 and Twin2 hold the same two statements, and each
+# proves one of them: Lean's import keeps one proof of each and says nothing.
+PLANTS = {
+    "Clean": "theorem clean (p : Prop) : p ∨ ¬p := Classical.em p\npartial def loop (n : Nat) : Nat := loop (n + 1)\n"
+             "unsafe def wild (n : Nat) : Nat := wild (n + 1)\ninductive Tree | leaf | node (l r : Tree)\n"
+             "def half (n : Nat) : Nat := if _ : n = 0 then 0 else half (n / 2)\ntermination_by n\ndecreasing_by omega\n"
+             "theorem half_zero : half 0 = 0 := by unfold half; rfl\n",
+    "Native": "theorem native : (10 : Nat) < 20 := by native_decide\n",
+    "Axiom": "axiom bad : (1 : Nat) = 2\n",
+    "Uses": "import Axiom\ndef inValue : Nat := (fun _ : (1 : Nat) = 2 => 0) bad\ntheorem inType : inValue = inValue := rfl\ntheorem inProof : (1 : Nat) = 2 := bad\n"
+            "inductive InConstructor | mk (h : inValue = 0)\ntheorem sound : (1 : Nat) = 1 := rfl\n",
+    "Quiet": "set_option warn.sorry false in\ntheorem quiet : (1 : Nat) = 2 := sorry\n",
+    "Twin1": "theorem twinA : (1 : Nat) = 1 := rfl\nset_option warn.sorry false in\ntheorem twinB : (2 : Nat) = 2 := sorry\n",
+    "Twin2": "set_option warn.sorry false in\ntheorem twinA : (1 : Nat) = 1 := sorry\ntheorem twinB : (2 : Nat) = 2 := rfl\n",
+    "Parts": "module\nset_option warn.sorry false in\npublic theorem parts : (1 : Nat) = 2 := sorry\n",
+}
+PLANTED = {
+    "Native": {"native"}, "Axiom": {"bad"}, "Uses": {"inValue", "inType", "inProof", "InConstructor"}, "Quiet": {"quiet"},
+    "Twin1": {"twinA", "twinB"}, "Twin2": {"twinA", "twinB"}, "Parts": {"parts"},
+}
+
+
+def self_test_walk():
+    with tempfile.TemporaryDirectory() as tmp:
+        d = pathlib.Path(tmp).resolve()
+        env = {**os.environ, "LEAN_PATH": str(d)}
+        for name, text in PLANTS.items():
+            src = d / f"{name}.lean"
+            src.write_text(text, encoding="utf-8")
+            subprocess.run(["lean", f"--root={d}", "-o", src.with_suffix(".olean"), "-i", src.with_suffix(".ilean"), src], env=env, check=True)
+        walk = run_walk([name + ".lean" for name in PLANTS], ("lean",), env)
+    if walk is None:
+        return 1
+    # by module; a name with a dot is one that Lean made beside a declaration (an inductive's recursor, the axiom of `native_decide`)
+    resting = [(name, module) for found in walk["axioms"].values() for name, module in found]
+    found = {m: {name for name, module in resting if module == m and "." not in name} for _, m in resting}
+    red = 0
+    for name in PLANTS:
+        ok = found.get(name) == PLANTED.get(name)
+        red += not ok
+        print(("ok    " if ok else "FAIL  ") + name + ("" if ok else f": found {found.get(name)}, planted {PLANTED.get(name)}"))
+    bad, summary = judge_walk(walk, [name + ".lean" for name in PLANTS], {"Quiet.lean": {"quiet": "sorryAx"}})
+    ok = len(bad) == 3 and not any("quiet" in b for b in bad)
+    print(("ok    " if ok else "FAIL  ") + "the three axioms are three problems, without the one on the list" + ("" if ok else f": {bad}"))
+    print(f"check_lean_build self-test of the walk: {len(PLANTS) + 1 - red - (not ok)} of {len(PLANTS) + 1}; {summary}")
+    return 1 if red or not ok else 0
 
 
 def self_test():
@@ -114,6 +206,23 @@ def self_test():
         red += not ok
         arms.append(title)
         print(("ok    " if ok else "FAIL  ") + title)
+    walk, listed = {"modules": 2, "constants": 9, "walked": 20, "missing": [], "axioms": {"sorryAx": [["b", "D.B"]]}}, {"D/B.lean": {"b": "sorryAx"}}
+    for title, change, want in (
+        ("a walk that finds the one on the list", {}, None),
+        ("a module that the walk did not see", {"modules": 1}, "saw 1 of 2 compiled files"),
+        ("a walk of nothing", {"constants": 0}, "nothing was checked"),
+        ("a constant that is not there", {"missing": ["x"]}, "could not find 1 constant(s) that others use, first x"),
+        ("a second sorry in the file on the list", {"axioms": {"sorryAx": [["b", "D.B"], ["c", "D.B"]]}}, "1 declaration(s) rest on sorryAx: c (D/B.lean)"),
+        ("another axiom behind the one on the list", {"axioms": {"sorryAx": [["b", "D.B"]], "y": [["b", "D.B"]]}}, "rest on y: b (D/B.lean)"),
+        ("the same name in another file", {"axioms": {"sorryAx": [["b", "D.B"], ["b", "A"]]}}, "1 declaration(s) rest on sorryAx: b (A.lean)"),
+        ("a list entry that the walk does not find", {"axioms": {}}, "ON_PURPOSE names b of D/B.lean"),
+        ("many at once are cut", {"axioms": {"sorryAx": [["b", "D.B"]] + [[f"c{i}", "A"] for i in range(9)]}}, "9 declaration(s) rest on sorryAx: c0 (A.lean), "),
+    ):
+        bad, _ = judge_walk({**walk, **change}, files, listed)
+        ok = not bad if want is None else len(bad) == 1 and want in bad[0] and len(bad[0]) < 120
+        red += not ok
+        arms.append(title)
+        print(("ok    " if ok else "FAIL  ") + title + ("" if ok else f": {bad}"))
     print(f"check_lean_build self-test: {len(arms) - red} of {len(arms)}")
     return 1 if red else 0
 
@@ -121,6 +230,8 @@ def self_test():
 def main(argv):
     if argv == ["--self-test"]:
         return self_test()
+    if argv == ["--self-test-walk"]:
+        return self_test_walk()
     if len(argv) != 1 or argv[0].startswith("-"):
         print(__doc__)
         return 2
@@ -130,6 +241,9 @@ def main(argv):
     # a file of Lean's module system has parts beside its .olean (.olean.private): read them too
     sorry = [f for f in built if any(SORRY_AX in p.read_bytes() for p in (lib / f).parent.glob(pathlib.Path(f).stem + ".olean*"))]
     bad, summary = judge(pathlib.Path(argv[0]).read_text(encoding="utf-8", errors="replace"), tracked, built, sorry=sorry)
+    walk = run_walk(built)
+    more, walked = judge_walk(walk, built) if walk else (["the walk for axioms did not end: see above"], "no axiom walk")
+    bad, summary = bad + more, f"{summary}, {walked}"
     print("\n".join("PROBLEM  " + b for b in bad))
     print(("FAILED: %d problem(s); " % len(bad) if bad else "PASSED: ") + summary)
     return 1 if bad else 0
