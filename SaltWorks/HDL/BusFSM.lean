@@ -166,7 +166,9 @@ bucket EMPTIES. Under option (2) the count `2` is unreachable from an instructio
 `8`-cycle CPI is gone, and this theorem went on passing at 0 axioms throughout.
 ⇒ **A PERMISSIVE BOUND CANNOT DATE ITS OWN PROSE.** `reachable_costs_are_exactly_one_and_three`
 below is the cure: it pins the set from BOTH sides, so the next change to the machine makes it
-RED instead of letting the sentence rot. -/
+RED instead of letting the sentence rot.
+[2026-12-22: "unreachable" is of master's `retire`. On the submitted chip a load IS the count `2`:
+`submitted_costs_are_one_two_and_three`.] -/
 theorem only_three_costs :
     allStates.all (fun s => [false, true].all fun req => [false, true].all fun we =>
       let n := loopsToRetire s req we
@@ -359,7 +361,9 @@ have; that is a NEW obligation, not a discharged one.
 [2026-12-22: one half of it is less than it looked. `Ctrl.loopEnd` IS phase 3, so a step of `stepB`
 is one clock, and what the adapter does in the window can be stated for EVERY decode, a stale one
 included: `an_owed_fetch_ignores_every_decode`. What still needs an instruction register is the
-other half, that `fetch_owed` is high exactly while the decode is stale.]
+other half, WHEN `fetch_owed` is high: while the word held is a load or a store that has retired. That
+is less than "while the decode is stale": after a plain instruction the decode is stale and the bit
+is low, and no harm is done, for such a word asks for no transaction.]
 -/
 
 /-- The REALIGN arm, `busadapt8.v:193-197`. **Note what is absent: `s`.** The arm re-derives
@@ -438,7 +442,9 @@ def sofReissues (l : List BusState) (req we : Bool) : List BusState :=
 
 /-- ⭐ **THE EXHIBIT, PINNED BY ITS MEMBERS AND NOT BY ITS COUNT.** Raw four over all eight
 states; exactly two once `idle` is cut. Printing the list rather than the length is deliberate —
-a count cannot be checked against the machine, and a membership can. -/
+a count cannot be checked against the machine, and a membership can.
+[2026-12-22: `retire` here is master's. With `retireSubmitted` the list has one more, `⟨load, false⟩`:
+there a load ends with its address loop.] -/
 theorem sof_reissues_exactly_two_reachable_cells :
     sofReissues allStates true true
       = [⟨.idle, false⟩, ⟨.idle, true⟩, ⟨.load, true⟩, ⟨.store, true⟩]
