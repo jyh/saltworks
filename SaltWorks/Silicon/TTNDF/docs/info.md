@@ -9,10 +9,16 @@ the ruled top. Everything else describes the fabric/neuron complex, which both
 candidate tops carried unchanged.
 -->
 
+> **📌 2026-12-23, after submission.** Three statements of this staging copy, among others, are too strong. The proof of the accumulation covers one
+> product with the weight already in its register, and not "the drive schedule the design specifies", which includes the loading. The submitted chip
+> does not compute the 2-2-1 network: of the int8 weights only 0 and −1 load as sent. And the one frame per result is not the int8 result: it carries
+> bits 6 to 13 of the accumulator. See
+> [`docs/ERRATUM-ndf-mac-weights-2026-12-23.md`](../../../../docs/ERRATUM-ndf-mac-weights-2026-12-23.md).
+
 > **📌 2026-12-22, after submission.** This is the staging copy of the datasheet, from before the
 > design was submitted. The datasheet of the submitted design is `docs/info.md` in
-> `jyh/tt-neural-dataflow-fabric`. It is longer, it has the erratum on `SRA`, `SRAI` and `LW`, and
-> it describes the cocotb bench, which this copy says does not exist.
+> `jyh/tt-neural-dataflow-fabric`. It is longer, it has the erratum on `SRA`, `SRAI` and `LW`, it
+> says how much memory a host can serve (added 2026-12-23), and it describes the cocotb bench, which this copy says does not exist.
 
 ## How it works
 

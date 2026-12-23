@@ -1,3 +1,8 @@
+> **📌 2026-12-23, after submission. This is a draft of the chip's public page, kept as a record; do not use it to drive the chip.** The cells do not compute the
+> 2-2-1 network. No order of sending loads an int8 weight, except 0 and −1, and a result frame carries bits 6 to 13 of the accumulator. The proof of the
+> accumulation begins with the weight in its register, so it does not cover the drive schedule, which includes the loading. See
+> [`ERRATUM-ndf-mac-weights-2026-12-23.md`](../ERRATUM-ndf-mac-weights-2026-12-23.md).
+
 ## How it works
 
 A **neural dataflow fabric**: four bit-serial multiply-accumulate

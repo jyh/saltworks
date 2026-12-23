@@ -8,8 +8,9 @@ the scope that the table below gives: the program was not produced by the compil
 and no executive code was compiled. The chip is a neural dataflow fabric with a small
 RISC-V core beside it
 ([`jyh/tt-neural-dataflow-fabric`](https://github.com/jyh/tt-neural-dataflow-fabric)).
-The processor was not verified before submission, and the correction below says what
-that means. No proof passed through human review, and no RTL was written by a human.
+The processor was not verified before
+submission, and the neural half does not compute the network that it was built for. The two corrections
+below say what that means. No proof passed through human review, and no RTL was written by a human.
 The working discipline — the Salt
 method — rests on a proof kernel no hallucinated proof can pass: proved results
 travel between agents as kernel-checked artifacts, and human attention is meant for
@@ -44,8 +45,9 @@ The three defects, their causes and measured software workarounds are in
 
 ### Addendum, 2026-10-25
 
-The correction above is kept as written; the lines dated 2026-12-22 below narrow
-three points of it. Since 2026-10-06, after submission, the core is related to RV32I by
+The correction above is kept as written; the lines added on 2026-12-22 at the
+end of this section narrow three points of it.
+Since 2026-10-06, after submission, the core is related to RV32I by
 a Lean theorem about a transcription of it and by two SAT checks, which tie that
 transcription to the design submitted for fabrication.
 `core32bus_refinesE : RefinesE core32bus`, in
@@ -90,6 +92,15 @@ the correction of 2026-10-05 need a narrower reading:
   bus adapter and the module that joins them. The measured tables are printed by
   [`run_step0.sh`](SaltWorks/Silicon/Sim/conformance/run_step0.sh), which first checks
   the hashes of the core's source file and of the signed-off netlist.
+
+## Correction, 2026-12-23: the MAC cells
+
+The neural half of the submitted chip does not compute the 2-2-1 network that its timetable was built for. Of the 256
+int8 weights, 0 and −1 load as sent and the others do not, and a result frame carries bits 6 to 13 of the accumulator, not its low
+byte. The cells can still test the sign of a weighted sum. This was found after submission, in simulation, and it is the same on the
+submitted RTL and on the signed-off netlist. No theorem here is contradicted: the one about the cell starts with the
+weight in its register, and none is about the sequencer that loads it. The causes, what a host can still use, and why no check saw it are in
+[`docs/ERRATUM-ndf-mac-weights-2026-12-23.md`](docs/ERRATUM-ndf-mac-weights-2026-12-23.md).
 
 ## The stack, layer by layer
 
@@ -145,7 +156,7 @@ repository that rests on an axiom beyond Lean's usual three.
 <!-- claim-check: not-a-claim: states the method's rule, not a claim about an artifact; the artifacts are cited in the table above -->
 The method makes three commitments. The first is a rule, not a report: a claim
 counts only once it lands in the kernel, and nothing unverified accumulates into
-the record as checked; the correction above says that the processor was not verified.
+the record as checked; the first correction above says that the processor was not verified.
 Whatever the kernel cannot check is checked by structured opposition: designs receive
 adversarial refuter passes before execution, landings are witnessed
 independently, and measurements travel with the commands that produced them. These
@@ -244,7 +255,7 @@ the Lean kernel as the final referee for all formal claims. The collaboration
 methodology and its numbers of record are described in the paper,
 [AI with Authority, from Application to Silicon](https://arxiv.org/abs/2608.21356).
 Its version 2 is dated 2026-08-25, before the chip's final submission on 2026-09-07
-and before the correction above.
+and before the corrections above.
 
 ## License
 
