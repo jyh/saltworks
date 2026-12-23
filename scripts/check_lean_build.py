@@ -25,6 +25,7 @@ All of that believes the compiled files. A module can tell Lean not to check a p
 declaration past the kernel), and Lean then compiles it without a word. --kernel is for that: `leanchecker`, which comes with Lean, gives
 each module's declarations to the kernel again, on top of what the module imports. It fails if the kernel refuses one, or if it did not
 come to every compiled file. It passes over `unsafe` and `partial` declarations, which the kernel lets no other declaration use.
+(From Lean v4.38 `leanchecker` reads an export and no compiled file, so --kernel is red there; `lake check` is what comes in its place.)
 
 What it does not see: an `example` that uses `sorry` with its warning silenced (Lean stores no example); a fault in mathlib's compiled files
 or in Lean's own, which are believed. It does not judge what a statement means.
