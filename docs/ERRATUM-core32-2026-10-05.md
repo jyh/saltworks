@@ -117,7 +117,7 @@ A reader who had written none of this page compared it with the sources. These s
   say that it needs a clone of the chip's repository.
 
 Added later on 2026-12-23, from a separate check. The page of 2026-10-05 said "issue it twice, with
-rd != rs1 and no other load between the two", and the correction of 2026-12-23 added the store. Neither
+rd != rs1 and no other load between the two", and the correction of 2026-12-22 added the store. Neither
 named an instruction that writes `rs1` or reads `rd`, or said that the rule is about the order in which
 instructions run. Each of these gave wrong registers in simulation.
 
