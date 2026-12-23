@@ -19,7 +19,7 @@ one() {  # FILE.aig NAME
   esac
   check "$1" "$2"
 }
-check() { (cd "$HERE" && "$BIN/lean" --run Miter.lean "$1" "$W/$2.lrat") > "$W/$2.chk" 2>&1; local rc=$?; echo "$2: $(grep -v '^.Miter' "$W/$2.chk" | tail -1)"; return $rc; }
+check() { (cd "$HERE" && "$BIN/lean" --run "${MITER:-Miter.lean}" "$1" "$W/$2.lrat") > "$W/$2.chk" 2>&1; local rc=$?; echo "$2: $(grep -v '^.Miter' "$W/$2.chk" | tail -1)"; return $rc; }
 
 if [ "$1" = --selftest ]; then
   bad=0
@@ -40,6 +40,9 @@ if [ "$1" = --selftest ]; then
   cp "$W/zero.lrat" "$W/and.lrat"; arm 1 "the proof of another circuit" check "$W/and.aig" and
   cp "$W/zero.lrat" "$W/turned.lrat"; arm 1 "the proof of the same circuit with its output turned" check "$W/turned.aig" turned
   sed '$d' "$W/zero.lrat" > "$W/cut.lrat"; arm 1 "a proof without its last line" check "$W/zero.aig" cut
+  sed 's/^  have hu := LRAT.check_sound p g.cnf h a$/  sorry/' "$HERE/Miter.lean" | awk '/^  sorry$/ { print; cut = 1; next } /^$/ { cut = 0 } !cut' > "$W/Sorry.lean"
+  grep -qx '  sorry' "$W/Sorry.lean" || { echo "the arm with sorry has no sorry"; exit 2; }
+  MITER=$W/Sorry.lean; arm 2 "a checker whose theorem is not proved" check "$W/zero.aig" zero; MITER=
   [ $bad = 0 ] && echo "every fault was seen" || echo "A FAULT WAS NOT SEEN"
   exit $bad
 fi
