@@ -491,23 +491,37 @@ until mkdir "$LOCK" 2>/dev/null; do
   #   this user owns, so a dead holder whose pid was reused kept the marker until MAXWAIT and every build aborted.
   #   Driven: a live pid with a wrong stamp waited 11 s to a 10 s MAXWAIT and aborted; now it is reaped at once.
   #   A holder stamps `start` beside `pid`. A marker with NO stamp is an older wrapper's and keeps the kill -0
-  #   judgement (interop, as the flock/marker pair itself is). A stamp that cannot be compared (ps refused, as
-  #   inside the bench sandbox) judges DEAD, saltqueue's direction: the claim then meets the same sandbox and
-  #   exits 75, and outside a sandbox ps answers.
-  holder_live() { # holder_live <marker-dir>
-    local pid st_then st_now
+  #   judgement (interop, as the flock/marker pair itself is).
+  # ⛔⛔ 2026-12-22 — A HOLDER THAT CAN NOT BE ASKED AFTER IS NOT A DEAD ONE. `kill -0` fails for a dead pid AND when
+  #   this process may not signal the holder (a sandbox), and ps may be refused there too. Both read as DEAD here, so
+  #   a build in a sandbox that allows $LOCK* removed a LIVE holder's marker and ran beside it (lock-test K1). DEAD
+  #   now needs evidence: "No such process", a start time that was READ and differs, or a pid that is another user's
+  #   process now. Anything else is UNMEASURED: the marker is not touched, and the build does NOT wait (it holds the
+  #   flock, and nothing inside the sandbox could end that wait: row LK): exit 75, which releases it.
+  holder_state() { # holder_state <marker-dir>: HS=live|dead|unmeasured; HS_WHY says why it could not be measured
+    local pid st_then st_now uid
+    HS=dead; HS_WHY=""
     pid="$(cat "$1/pid" 2>/dev/null)"
-    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
-    st_then="$(sed -n '1p' "$1/start" 2>/dev/null)"
-    [ -n "$st_then" ] || return 0
-    st_now="$(sb_starttime "$pid")"
-    [ "$st_then" = "$st_now" ]
+    case "$pid" in ''|*[!0-9]*) return 0 ;; esac
+    if HS_WHY="$(LC_ALL=C kill -0 "$pid" 2>&1)"; then
+      st_then="$(sed -n '1p' "$1/start" 2>/dev/null)"
+      [ -n "$st_then" ] || { HS=live; return 0; }
+      st_now="$(sb_starttime "$pid")"
+      if [ -n "$st_now" ]; then [ "$st_then" = "$st_now" ] && HS=live; return 0; fi
+      # No start time: it ended between the two questions, or ps is refused here. The kernel is asked again.
+      HS_WHY="$(LC_ALL=C kill -0 "$pid" 2>&1)" && HS_WHY="its start time can not be read"
+    fi
+    case "$HS_WHY" in *"No such process"*) return 0 ;; esac
+    uid="$(ps -o uid= -p "$pid" 2>/dev/null | tr -d ' ')"
+    case "$uid" in ''|*[!0-9]*) ;; *) [ "$uid" = "$(id -u)" ] || return 0 ;; esac
+    HS=unmeasured
   }
   claim_reap() {
     local pid claim err
     pid="$(cat "$LOCK/pid" 2>/dev/null)"
     # A live holder is refused outright: we never move a live lock in the common case.
-    if holder_live "$LOCK"; then return 1; fi
+    holder_state "$LOCK"
+    case "$HS" in live) return 1 ;; unmeasured) REAP_REFUSED_PID="$pid"; return 3 ;; esac
     claim="$LOCK.reaping.$$"
     rm -rf "$claim" 2>/dev/null
     if ! err="$(mv "$LOCK" "$claim" 2>&1)"; then
@@ -516,9 +530,10 @@ until mkdir "$LOCK" 2>/dev/null; do
       return 2
     fi
     pid="$(cat "$claim/pid" 2>/dev/null)"
-    if holder_live "$claim"; then
+    holder_state "$claim"
+    if [ "$HS" != dead ]; then
       mv "$claim" "$LOCK" 2>/dev/null || rm -rf "$claim"
-      return 1
+      return 1   # the loop asks again, and an unmeasured one then exits 75 above
     fi
     rm -rf "$claim"
     echo "saltbuild: reaped a marker whose holder (pid ${pid:-none}) is dead"
@@ -531,6 +546,12 @@ until mkdir "$LOCK" 2>/dev/null; do
     echo "saltbuild: ⛔ the interop marker's holder (pid $REAP_REFUSED_PID) is DEAD, and this process may not remove its marker: ${REAP_REFUSED_ERR:-rename refused}"
     echo "saltbuild:    (a sandbox that allows $LOCK but not $LOCK.reaping.* does this). Releasing the fleet lock so a build that CAN reap takes it."
     echo "saltbuild EXIT=75 (REAP REFUSED on a dead holder's marker: the build NEVER STARTED - any saltbuild run outside this sandbox reaps it; then RETRY the same command)"
+    exit 75
+  fi
+  if [ $_reap = 3 ]; then
+    lock_log WAIT-ABORT stage=holder-unmeasured "waited=$(( $(date +%s) - LOCK_T0 ))s" "holder=$REAP_REFUSED_PID"
+    echo "saltbuild: ⛔ the interop marker's holder (pid $REAP_REFUSED_PID) is UNMEASURED, not dead: this process may not ask after it ($HS_WHY). Its marker stands."
+    echo "saltbuild EXIT=75 (HOLDER UNMEASURED: the build NEVER STARTED - run the same command outside this sandbox, or RETRY when that build is done)"
     exit 75
   fi
   if [ $WAITED -ge $MAXWAIT ]; then

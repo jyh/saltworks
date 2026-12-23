@@ -402,6 +402,33 @@ unjam
   || no "J4  normal run: $(cut -f2,6 "$LOG" | tr '\n' '|')"
 unjam
 
+echo "== K — A HOLDER THAT CAN NOT BE ASKED AFTER IS NOT A DEAD HOLDER (2026-12-22) =="
+# ⛔ `kill -0` fails for a dead pid AND when this process may not signal the holder (a sandbox; gemini drove it on the queue's and the commit tool's locks). The wrapper read both
+#   as dead and removed a LIVE holder's marker. It must not wait either: it holds the flock here, and a wait that nothing in the sandbox can end is row LK's wedge (F above).
+#   ⇒ exit 75 at once, the marker untouched. The refusals are functions, put into the one process under test by BASH_ENV.
+printf '%s\n' 'kill(){ if [ "$1" = -0 ] && [ "$2" = "$ASKED" ]; then echo "bash: kill: ($2) - Operation not permitted" >&2; return 1; fi; builtin kill "$@"; }' > "$TD/no-kill.sh"
+printf '%s\n' 'ps(){ case "$*" in *lstart*"$ASKED"*) return 1 ;; esac; command ps "$@"; }' > "$TD/no-ps.sh"
+printf '%s\n' 'ps(){ case "$*" in *lstart*"$ASKED"*) builtin kill -9 "$ASKED"; sleep 0.3; return 1 ;; esac; command ps "$@"; }' > "$TD/ends-now.sh"
+KRUN(){ # KRUN <bash_env file> <holder pid>: sets o rc dt
+  local t0; t0=$(date +%s); : > "$LOG"
+  o=$( cd "$TD" && HOME="$GH" BASH_ENV="$1" ASKED="$2" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=kseat bash "$SB" K 2>&1 ); rc=$?
+  dt=$(( $(date +%s) - t0 )); }
+kclear(){ rm -rf -- "${LK:?}" "${LK:?}".tkt.* "${LK:?}".reaping.*; }
+kmark(){ kclear; mkdir -p "$LK"; echo "$1" > "$LK/pid"; sb_st "$1" > "$LK/start"; }   # a TRUE stamp
+KH=$( sleep 90 >/dev/null 2>&1 & echo $! ); KEEP="$KEEP $KH"; sleep 0.2
+for w in no-kill no-ps; do
+  kmark "$KH"; KRUN "$TD/$w.sh" "$KH"
+  [ "$rc" = 75 ] && [ "$(cat "$LK/pid" 2>/dev/null)" = "$KH" ] && [ "$(ev ACQUIRED)" -eq 0 ] && [ "$dt" -lt 5 ] && [ "$(field WAIT-ABORT stage)" = stage=holder-unmeasured ] && printf '%s' "$o" | grep -F -q UNMEASURED \
+    && ok "K1  ⭐ ($w) a live holder that can not be asked after keeps its marker; exit 75 in ${dt}s, logged and said" \
+    || no "K1  ($w) rc=$rc in ${dt}s, marker pid [$(cat "$LK/pid" 2>/dev/null)] (want $KH), ACQUIRED=$(ev ACQUIRED), $(field WAIT-ABORT stage) :: $(printf '%s' "$o" | tail -1 | cut -c1-140)"
+done
+kmark "$KH"; echo 1 > "$LK/pid"; KRUN "" 1
+if kill -0 1 2>/dev/null; then echo "  (K2 skipped: this user may signal pid 1)"
+else [ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -ge 1 ] && [ "$dt" -lt 5 ] && ok "K2  CONTROL: a pid that is another user's process now (refused by the kernel too) is reaped at once" || no "K2  rc=$rc in ${dt}s ACQUIRED=$(ev ACQUIRED) :: $(printf '%s' "$o" | tail -1 | cut -c1-140)"; fi
+kmark "$KH"; KRUN "$TD/ends-now.sh" "$KH"
+[ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -ge 1 ] && ok "K3  CONTROL: a holder that ENDS between the two questions is dead: reaped, and the build runs" || no "K3  rc=$rc in ${dt}s ACQUIRED=$(ev ACQUIRED) :: $(printf '%s' "$o" | tail -1 | cut -c1-140)"
+kclear
+
 echo
 printf 'saltbuild-lock-test: %d/%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
