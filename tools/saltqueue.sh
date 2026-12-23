@@ -70,41 +70,71 @@ q__rank() {
 # The start-time stamp. Second resolution (`ps -o lstart=`) is ample: a pid recycled within
 # the same second as its predecessor is not a case this defends against, and cannot be.
 q__starttime() { ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
+# ⛔ `ps` ANSWERS IN THE ASKER'S TIME ZONE AND LANGUAGE (gemini, 2026-12-22, driven): a build with TZ=UTC read
+#   a live holder's start as another moment, deleted its ticket and removed its marker. So a stamp is written
+#   twice: line 1 as before, which an OLDER copy of this file reads, and a last line `utc <time>`, in one zone
+#   and one language, which is the one that is compared here whenever it is there.
+q__starttime_utc() { local t; t="$(LC_ALL=C TZ=UTC0 q__starttime "$1")"; [ -n "$t" ] && echo "utc $t"; }
+# q__same_start <pid> <line 1> <utc line>: 0 it is the process that was stamped · 1 it is another one · 2 ps does not say.
+#   A stamp with no utc line is an older copy's: it is the same if it reads the same here or in UTC.
+q__same_start() {
+  local now
+  now="$(q__starttime_utc "$1")"; [ -n "$now" ] || return 2
+  if [ -n "$3" ]; then [ "$now" = "$3" ]; return; fi
+  [ "$now" = "utc $2" ] || [ "$(q__starttime "$1")" = "$2" ]
+}
+# q__age <pid>: how long it has run, in seconds (`ps -o etime`, which has no zone and no language: [[dd-]hh:]mm:ss).
+q__age() {
+  local e d=0 h=0
+  e="$(ps -o etime= -p "$1" 2>/dev/null | tr -d ' ')"
+  case "$e" in ''|*[!0-9:-]*) return 1 ;; esac
+  case "$e" in *-*) d="${e%%-*}"; e="${e#*-}" ;; esac
+  case "$e" in *:*:*) h="${e%%:*}"; e="${e#*:}" ;; esac
+  case "$e" in *:*) ;; *) return 1 ;; esac
+  echo $(( 10#$d * 86400 + 10#$h * 3600 + 10#${e%%:*} * 60 + 10#${e#*:} ))
+}
 
 q__now_ns() { /bin/date +%s%N; }
 
 # A ticket is LIVE iff pid alive AND start time matches what was stamped. This is the CONFIRMED
 # answer, and a signal is sent on nothing less (q_lease_cancel). Who may be REAPED is q__dead's.
 q__live() {
-  local f="$1" pid st_now st_then
+  local f="$1" pid st_then
   pid="${f##*.}"
   [ -n "$pid" ] || return 1
   kill -0 "$pid" 2>/dev/null || return 1
+  # A ticket with no stamp is never CONFIRMED.
   st_then="$(sed -n '1p' "$f" 2>/dev/null)"
-  st_now="$(q__starttime "$pid")"
-  # An unreadable/empty stamp is treated as DEAD. Failing toward reaping is right: a
-  # spurious reap costs one out-of-order build; a spurious KEEP is the immortal ticket.
-  [ -n "$st_then" ] && [ -n "$st_now" ] && [ "$st_then" = "$st_now" ]
+  [ -n "$st_then" ] && q__same_start "$pid" "$st_then" "$(sed -n '4p' "$f" 2>/dev/null)"
 }
 
 # ⛔⛔ A REFUSED QUESTION IS NOT AN ANSWER (2026-12-22; gemini drove it). `kill -0` fails when no such
 #   process exists AND when this process may not ask: inside a sandbox every pid outside it is refused, and
 #   `ps` may be too. Reaping by `! q__live` read both as dead, so ONE build in a sandbox deleted the ticket
 #   of every live build on the box. ⇒ DEAD needs evidence: the kernel says "No such process"; or the start
-#   time was READ and differs; or the pid is another user's process now (no build of ours is); or the ticket
-#   itself holds no pid or no stamp. Anything else is UNMEASURED: it stands, it counts, and it is said once.
+#   time was READ and differs; or the pid is another user's process now (no build of ours is); or it is a zombie
+#   (it has ended, its parent has not asked); or the ticket's name holds no pid. A ticket with NO STAMP was taken
+#   where ps does not start (a sandbox): it is dead only if its process is YOUNGER than the ticket, by the time in
+#   the ticket's own name. Anything else is UNMEASURED: it stands, it counts, and it is said once.
 #   Not the immortal ticket: any process outside the sandbox can ask, and reaps it. Dead-ticket removal is
 #   still the ONLY anti-hostage mechanism here (no timeout exists).
 Q_UNMEASURED_SAID=" "
 q__dead() { # q__dead <ticket>: 0 only when the ticket's process is KNOWN to be gone
-  local f="$1" pid st_then st_now e uid
+  local f="$1" pid st_then e uid age taken
   pid="${f##*.}"
-  case "$pid" in ''|*[!0-9]*) return 0 ;; esac
-  st_then="$(sed -n '1p' "$f" 2>/dev/null)"
-  [ -n "$st_then" ] || return 0
+  case "$pid" in ''|*[!0-9]*|0*) return 0 ;; esac   # (kill -0 0 asks this process group, and says yes)
   if e="$(LC_ALL=C kill -0 "$pid" 2>&1)"; then
-    st_now="$(q__starttime "$pid")"
-    if [ -n "$st_now" ]; then [ "$st_now" != "$st_then" ]; return; fi
+    case "$(ps -o stat= -p "$pid" 2>/dev/null)" in Z*) return 0 ;; esac
+    st_then="$(sed -n '1p' "$f" 2>/dev/null)"
+    if [ -n "$st_then" ]; then
+      q__same_start "$pid" "$st_then" "$(sed -n '4p' "$f" 2>/dev/null)"
+      case $? in 0) return 1 ;; 1) return 0 ;; esac
+    elif age="$(q__age "$pid")"; then
+      # 2 s of slack: etime is cut to whole seconds, and the clock is read a moment later.
+      taken="${f%.*}"; taken="${taken##*.}"; taken="${taken%?????????}"
+      case "$taken" in ''|*[!0-9]*) return 0 ;; esac
+      [ $(( $(/bin/date +%s) - age )) -gt $(( taken + 2 )) ]; return
+    fi
     # No start time: it ended between the two questions, or ps is refused here. The kernel is asked again.
     e="$(LC_ALL=C kill -0 "$pid" 2>&1)" && e="its start time can not be read"
   fi
@@ -127,12 +157,12 @@ q__reap() {
 }
 
 q_take() {
-  local class="${1:-P2}" seat="${2:-${SELF:-${SEAT:-unknown}}}" ns st
+  local class="${1:-P2}" seat="${2:-${SELF:-${SEAT:-unknown}}}" ns st stu
   # The stamp is read BEFORE the file is made: an unstamped ticket is a dead one, and a peer's reap may come while ps runs.
-  st="$(q__starttime "$$")"
+  st="$(q__starttime "$$")"; stu="$(q__starttime_utc "$$")"
   ns="$(q__now_ns)"
   Q_TICKET="${Q_TKT_GLOB}.$(q__rank "$class").${ns}.$$"
-  { printf '%s\n%s\n%s\n' "$st" "$class" "$seat"; } > "$Q_TICKET" 2>/dev/null || {
+  { printf '%s\n%s\n%s\n%s\n' "$st" "$class" "$seat" "$stu"; } > "$Q_TICKET" 2>/dev/null || {
     # A queue we cannot join must never block the build: degrade to today's race.
     echo "saltqueue: WARNING — could not write a ticket; proceeding UNQUEUED (exclusion unaffected)" >&2
     Q_TICKET=""; return 1; }
@@ -182,7 +212,7 @@ q_lease_cancel() {
 Q_LEASE_PID=""
 Q_LEASE_TTL=""
 q_lease_write() {
-  local seat="${1:-unknown}" ttl="${2:-0}" sp st f
+  local seat="${1:-unknown}" ttl="${2:-0}" sp st stu f
   Q_LEASE_PID=""; Q_LEASE_TTL=""
   case "$ttl" in ''|*[!0-9]*) return 0 ;; esac
   [ "$ttl" -gt 0 ] || return 0
@@ -192,10 +222,10 @@ q_lease_write() {
   ( exec sleep "$ttl" ) 9>&- </dev/null >/dev/null 2>&1 &
   sp=$!
   disown "$sp" 2>/dev/null || true   # not our job to reap or report: it outlives this shell by design
-  st="$(q__starttime "$sp")"
+  st="$(q__starttime "$sp")"; stu="$(q__starttime_utc "$sp")"
   [ -n "$st" ] || { kill "$sp" 2>/dev/null; return 0; }
   f="${Q_TKT_GLOB}.1.$(q__now_ns).${sp}"
-  { echo "$st"; echo "$Q_LEASE_CLASS"; echo "$seat"; } > "$f" 2>/dev/null || { kill "$sp" 2>/dev/null; return 0; }
+  { echo "$st"; echo "$Q_LEASE_CLASS"; echo "$seat"; echo "$stu"; } > "$f" 2>/dev/null || { kill "$sp" 2>/dev/null; return 0; }
   Q_LEASE_PID="$sp"; Q_LEASE_TTL="$ttl"
   return 0
 }
