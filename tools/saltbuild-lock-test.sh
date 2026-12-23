@@ -18,13 +18,32 @@ case "$(basename "$SB")" in saltbuild.sh) ;; *) SB="$HERE/saltbuild.sh" ;; esac
 [ -r "$SB" ] || { echo "ABORT: no saltbuild.sh at $SB" >&2; exit 2; }
 TD=$(mktemp -d "${TMPDIR:-/tmp}/sblock.XXXXXX") && [ -d "$TD" ] || { echo "no scratch folder: nothing was run" >&2; exit 2; }
 KEEP=""
-cleanup(){ for p in $KEEP; do kill "$p" 2>/dev/null; done; rm -rf -- "${TD:?}"; }
+end(){ # end <signal> <pid>... -> every signal that this suite sends to a NUMBER goes through here: a whole number above 1, and never this shell's own.
+  #   To kill, a -1 is every process of this user, a 0 this process group, a 1 launchd or init. Anything else is passed over, not an error.
+  #   What was ended is forgotten: minutes later its number can be somebody else's process, and the EXIT trap ended it a second time
+  local s="$1" p; shift
+  for p in "$@"; do case "$p" in ''|*[!0-9]*|0*|1|"$$") ;; *) kill "-$s" "$p" 2>/dev/null; over "$p" ;; esac; done
+}
+over(){ KEEP=" $KEEP "; KEEP="${KEEP/ $1 / }"; }   # over <pid>: it has ended (or was just told to), and is struck from the list
+cleanup(){ set -f; end TERM $KEEP; set +f; rm -rf -- "${TD:?}"; }
 trap cleanup EXIT
 pass=0; fail=0
 ok(){ pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 no(){ fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 LOG="$TD/lock.log"
 LK="$TD/flock-under-test"
+
+echo "== S — WHAT THIS SUITE ITSELF ENDS (kill and rm only print here: nothing is ended or removed) =="
+arm_S(){
+  local s; mkdir -p "$TD/digits"; : > "$TD/digits/4242"
+  s=$( kill(){ printf 'K%s ' "${*: -1}"; }; KEEP=" 201 202 203"; end TERM 202 -1 0 1 01 12x '?242' "" $$ 204; echo left: $KEEP )
+  [ "$s" = "K202 K204 left: 201 203" ] && ok "S1  only a whole number above 1, never this shell's own, and what was ended leaves the list" || no "S1  [$s]"
+  s=$( kill(){ printf 'K%s ' "${*: -1}"; }; rm(){ printf 'RM '; }; cd "$TD/digits"; KEEP=" 201 ?242 -1 203"; cleanup )
+  [ "$s" = "K201 K203 RM " ] && ok "S2  cleanup: a pattern in the list is no pid, though a file here is named so" || no "S2  [$s]"
+  s=$( kill(){ printf 'K%s ' "${*: -1}"; }; rm(){ :; }; KEEP=" 201 202"; end TERM 201; over 202; cleanup )
+  [ "$s" = "K201 " ] && ok "S3  what an arm ended, or waited for, is not ended again at the exit" || no "S3  [$s]"
+}
+arm_S
 RUN(){ # RUN [maxwait]  — a build in a dir with NO lakefile: lake fails fast, the LOCK path runs whole
   ( cd "$TD" && SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" \
       SALTBUILD_MAXWAIT="${1:-5400}" SEAT=tseat bash "$SB" >/dev/null 2>&1 )
@@ -69,7 +88,7 @@ case "$(field WAIT-ABORT waited)" in waited=*s) ok "B2  ...carrying the waited= 
 grep -F "	WAIT-ABORT	" "$LOG" | grep -F -q "holder=$HOLDER" && ok "B3  ...and WHO held it" || no "B3  no holder="
 [ "$(ev ACQUIRED)" -eq 0 ] && ok "B4  ⭐ and it did NOT also log ACQUIRED (the discrimination)" || no "B4  it logged ACQUIRED while aborting"
 [ "$(ev RELEASED)" -eq 0 ] && ok "B4b ...nor RELEASED for a lock it never held" || no "B4b it logged RELEASED"
-kill "$HOLDER" 2>/dev/null; rm -rf "$LK"
+end TERM "$HOLDER"; rm -rf "$LK"
 
 echo "== C — THE OTHER ABORT PATH: the flock, held by somebody else =="
 : > "$LOG"
@@ -81,7 +100,7 @@ if [ -n "$FL" ]; then
   [ "$(ev WAIT-ABORT)" -ge 1 ] && ok "C1  a builder blocked on the FLOCK logs WAIT-ABORT" || no "C1  no record of the flock wait"
   grep -F "	WAIT-ABORT	" "$LOG" | grep -F -q "stage=flock" && ok "C1b ...and names stage=flock, distinguishing the two waits" || no "C1b no stage=flock"
   [ "$(ev ACQUIRED)" -eq 0 ] && ok "C2  ...and did not claim ACQUIRED" || no "C2  claimed ACQUIRED"
-  kill "$FLH" 2>/dev/null
+  end TERM "$FLH"
 else
   no "C1  no flock(1) on PATH — this arm cannot run, and a control that cannot run has NOT passed"
 fi
@@ -178,7 +197,7 @@ sleep 1
 T0=$(date +%s)
 o=$( cd "$TD" && SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=reaper bash "$SB" 2>&1 )
 dt=$(( $(date +%s) - T0 ))
-wait "$FA" 2>/dev/null
+wait "$FA" 2>/dev/null; over "$FA"
 grep -F "	ACQUIRED	" "$LOG" | grep -F -q "seat=reaper" && printf '%s' "$o" | grep -F -q "reaped a marker whose holder (pid $DEAD)" && [ "$dt" -lt 15 ] \
   && ok "F2  ⭐ a builder that CAN reap gets in within ${dt}s and reaps the dead marker — the refused one did not hold it for its 30s" \
   || no "F2  the reaper took ${dt}s (the refused builder's MAXWAIT is 30s): $(grep -F 'seat=reaper' "$LOG" | cut -f2,6 | tr '\n' '|') :: $(printf '%s' "$o" | tail -1)"
@@ -196,7 +215,7 @@ mkdir -p "$LK"; echo "$LIVE" > "$LK/pid"
 ( cd "$TD" && SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=2 SEAT=live bash "$SB" >/dev/null 2>&1 )
 grep -F "	WAIT-ABORT	" "$LOG" | grep -F -q "stage=marker" && [ "$(cat "$LK/pid" 2>/dev/null)" = "$LIVE" ] \
   && ok "F4  CONTROL: a LIVE holder's marker survives and the abort is stage=marker, not reap-refused" || no "F4  live holder: $(cut -f2,6 "$LOG" | tr '\n' '|')"
-kill "$LIVE" 2>/dev/null; rm -rf "$LK"
+end TERM "$LIVE"; rm -rf "$LK"
 
 echo "== G — A SIGNALLED WRAPPER MUST NOT BUILD LATER (census D #8, 2026-09-13) =="
 # ⛔ MEASURED ON THE UNFIXED WRAPPER: a builder SIGTERM'd while QUEUED ran its trap (which returned),
@@ -214,8 +233,8 @@ gwait(){ local i; for i in $(seq 1 75); do grep -q -F "$2" "$1" 2>/dev/null && r
 : > "$LOG"; : > "$BUILT"; rm -rf "$LK" "$LK".tkt.*
 GRUN gholder 12; GHOLD=$!; KEEP="$KEEP $GHOLD"; gwait "$BUILT" "seat=gholder"
 GRUN gwaiter 1;  GWAIT=$!;  KEEP="$KEEP $GWAIT"; gwait "$TD/g-gwaiter.out" "QUEUED"
-sleep 1; kill -TERM "$GWAIT"; T0=$(date +%s); wait "$GWAIT"; grc=$?; gdt=$(( $(date +%s) - T0 ))
-wait "$GHOLD" 2>/dev/null
+sleep 1; end TERM "$GWAIT"; T0=$(date +%s); wait "$GWAIT"; grc=$?; gdt=$(( $(date +%s) - T0 ))
+wait "$GHOLD" 2>/dev/null; over "$GHOLD"
 [ "$grc" = 143 ] && [ "$gdt" -lt 15 ] && ok "G1  ⭐ a wrapper SIGTERM'd while queued exits 143 within ${gdt}s" \
   || no "G1  the signalled waiter exited rc=$grc after ${gdt}s (want 143, promptly)"
 grep -F -q "seat=gwaiter" "$BUILT" && no "G2  ⭐ the SIGTERM'd waiter BUILT anyway, after its holder finished" \
@@ -224,7 +243,7 @@ grep -F -q "seat=gwaiter" "$BUILT" && no "G2  ⭐ the SIGTERM'd waiter BUILT any
 : > "$LOG"; : > "$BUILT"; rm -rf "$LK" "$LK".tkt.*
 GRUN gholder 6; GHOLD=$!; KEEP="$KEEP $GHOLD"; gwait "$BUILT" "seat=gholder"
 GRUN gwaiter 1; GWAIT=$!; KEEP="$KEEP $GWAIT"; gwait "$TD/g-gwaiter.out" "QUEUED"
-wait "$GWAIT"; grc=$?; wait "$GHOLD" 2>/dev/null
+wait "$GWAIT"; grc=$?; wait "$GHOLD" 2>/dev/null; over "$GWAIT"; over "$GHOLD"
 grep -F -q "seat=gwaiter" "$BUILT" && [ "$grc" = 0 ] \
   && ok "G3  CONTROL: the same waiter, NOT signalled, builds after its holder (rc 0)" \
   || no "G3  CONTROL FAILED: the unsignalled waiter rc=$grc, built=$(grep -c -F seat=gwaiter "$BUILT")"
@@ -239,7 +258,7 @@ grep -F -q "seat=gwaiter" "$BUILT" && [ "$grc" = 0 ] \
 #   free the lock inside every window both suites use (on that mutant: this suite 62/0, the orphan test 7/0).
 : > "$LOG"; : > "$BUILT"; rm -rf "$LK" "$LK".tkt.*
 GRUN gheld 8; GHELD=$!; KEEP="$KEEP $GHELD"; gwait "$BUILT" "seat=gheld"
-kill -TERM "$GHELD"; wait "$GHELD"; grc=$?
+end TERM "$GHELD"; wait "$GHELD"; grc=$?
 lk_left=$([ -e "$LK" ] && echo YES || echo no); tk_left=$(ls "$LK".tkt.* 2>/dev/null | wc -l | tr -d ' ')
 GRUN gnext 0; GNEXT=$!; wait "$GNEXT"
 gw=$(field ACQUIRED waited | tail -1); case "$gw" in waited=0s|waited=1s) gw_ok=yes ;; *) gw_ok=no ;; esac
@@ -310,11 +329,11 @@ grep -F "	WAIT-ABORT	" "$LOG" | grep -F -q "stage=marker" && [ "$(cat "$LK/pid" 
 grep -F "	WAIT-ABORT	" "$LOG" | grep -F -q "stage=marker" && [ "$(cat "$LK/pid" 2>/dev/null)" = "$IL" ] \
   && ok "I3  CONTROL: an UNSTAMPED marker (an older wrapper's) with a live pid is still never reaped" \
   || no "I3  an unstamped live marker: $(cut -f2,6 "$LOG" | tr '\n' '|')"
-kill "$IL" 2>/dev/null; rm -rf "$LK" "$LK".tkt.*
+end TERM "$IL"; rm -rf "$LK" "$LK".tkt.*
 : > "$LOG"; : > "$BUILT"
 GRUN istamp 4; IS=$!; KEEP="$KEEP $IS"; gwait "$BUILT" "seat=istamp"
 hp=$(cat "$LK/pid" 2>/dev/null); hs=$(cat "$LK/start" 2>/dev/null); want=$(sb_st "$hp")
-wait "$IS" 2>/dev/null
+wait "$IS" 2>/dev/null; over "$IS"
 [ -n "$hp" ] && [ -n "$want" ] && [ "$hs" = "$want" ] \
   && ok "I4  ⭐ a holder stamps its own start time beside its pid ([$hs])" \
   || no "I4  holder pid=[$hp] start file=[$hs] ps says=[$want]"
