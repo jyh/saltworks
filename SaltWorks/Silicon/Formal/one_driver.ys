@@ -1,0 +1,13 @@
+# One driver for each net, or an error: yosys's `check -assert` on a copy of the design in which every constant is a cell.
+# For a design that is flattened (`proc -noopt` before) and that no pass has cleaned: a clean-up keeps one of two drivers and says nothing,
+# and a solver then speaks of a design that nobody wrote. `check` alone does not see a net tied to 0 and to 1: yosys takes the first constant
+# for the net, and `flatten` makes such a constant of a tie cell. So `hilomap` puts a cell in the place of each constant first.
+# The design comes back as it was. Not seen: a second driver that is 1'bz. Use: `script one_driver.ys`. Test: one_driver_test.sh.
+design -push-copy
+read_verilog <<EOT
+module one_driver_hi(output wire Y); assign Y = 1'b1; endmodule
+module one_driver_lo(output wire Y); assign Y = 1'b0; endmodule
+EOT
+hilomap -hicell one_driver_hi Y -locell one_driver_lo Y
+check -assert
+design -pop
