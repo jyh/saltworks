@@ -26,6 +26,10 @@ core and adapter bit for bit, which a SAT run proves equal to the RTL that was s
 * A word is "read" in the last clock of a fetch, when the adapter has its four bytes. Which address
   stood at the pins for them is not said here, nor what stands at the pins at any time.
 * Of a load it says which word was in `rdata_r` when it retired, and not where that word came from.
+* "What those words make" is `doWord`, the model's own core. That it is the instruction is
+  `SofSpec.lean`.
+* Nothing says that a word in flight ever retires: with `sof` high in every clock no loop ends.
+* Of two equal words the lists cannot say which of them retired; `word_balance` can, clock by clock.
 * `rst_n` is high in every clock after the reset edge.
 -/
 
@@ -244,8 +248,8 @@ theorem occurs_next {σ : St} {fin : Bool} (h : occurs (abst σ fin) = true) (s 
 
 /-! ## The words -/
 
-/-- When a new word is there, the word before it has retired; and a word that retires from `instr_r`
-had not retired before. -/
+/-- In every state that occurs: when a new word is there, the word before it has retired; and a word
+that retires from `instr_r` had not retired before. -/
 theorem no_second_time : (HDL.BusSof.eachCyc fun c => HDL.BusSof.eachIn fun i =>
     !occurs c || ((!avail c || c.finished)
       && (avail c || (!retires retireSubmitted c i.word || !c.finished)))) = true := by
@@ -265,8 +269,8 @@ theorem balance (w ir : W) : ∀ (A R fin : Bool),
   | false, false, true, _ => rfl
   | false, false, false, _ => rfl
 
-/-- One clock: what was in flight and what is read now, is what retires now and what is in flight
-after. -/
+/-- One clock, from a state that occurs: what was in flight and what is read now, is what retires now
+and what is in flight after. -/
 theorem word_balance (σ : St) (fin : Bool) (s : BitVec 1) (b : BitVec 8)
     (ho : occurs (abst σ fin) = true) :
     (if fin then [] else [σ.instrR])
@@ -505,7 +509,7 @@ theorem the_chip_runs_what_it_read (r0 : BitVec 5 → W) (l : List (BitVec 1 × 
 
 /-! ## Controls -/
 
-/-- ⛔ **WITHOUT THE BIT A LOAD RUNS AGAIN.** `lw x0, 0(x0)` has retired and is still in `instr_r`; the
+/-- ⛔ **WITHOUT THE BIT THE LOAD'S LOOP COMES AGAIN.** `lw x0, 0(x0)` has retired and is still in `instr_r`; the
 fetch of the next word is at its first clock, and `sof` comes. With `fetch_owed` high the next loop is
 a fetch; with it low it is the load. -/
 theorem the_bit_decides :

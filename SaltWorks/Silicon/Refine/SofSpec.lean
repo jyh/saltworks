@@ -48,7 +48,8 @@ theorem word_of_parts (iw : W) :
   · simp [h2, hi]
   · simp [h2, hi, show i - 24 < 8 by omega, show 24 + (i - 24) = i by omega]
 
-/-- Wherever `iw` retires with `d` in `rdata_r`, `pc` and the registers become `doWord`'s. -/
+/-- Wherever `iw` retires in a clock with `sof` low, `pc` and the registers become `doWord`'s, with what
+stood in `rdata_r`. -/
 theorem doWord_at (σ : St) (b : BitVec 8) (iw : W)
     (ht : hi (retire.eval σ (clk 0#1 b)) = true) (hw : c_instr.eval σ (clk 0#1 b) = iw) :
     archOf (step σ (clk 0#1 b)) = doWord (archOf σ) (iw, σ.rdataR) := by
