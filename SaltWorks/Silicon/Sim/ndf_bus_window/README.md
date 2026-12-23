@@ -9,7 +9,8 @@ hosts at the pins, on random programs scattered over an image, and shows
 - that a host which raises `sof` for one cycle in phase 2 of each fetch and load loop runs all of them, up to 16 MiB: the loop starts again with the same address, and
   by then the host knows address bits 23 to 0.
 
-That is not a limit of 256 bytes for every host that leaves `sof` low. The datasheet has a way to serve a larger program, and it is not tested here.
+That is not a limit of 256 bytes for every host that leaves `sof` low. The datasheet has a way to serve a larger program, and
+[`ndf_three_hosts`](../ndf_three_hosts/) tests it.
 
 It stands behind the section "How much memory a host can serve" of the chip's
 [datasheet](https://github.com/jyh/tt-neural-dataflow-fabric/blob/main/docs/info.md), which tells a host how to do it.
@@ -63,8 +64,8 @@ its word, is the one that a model of the processor makes, in the same order. Eve
 - These are simulations without delays, and a solver's run on the logic. Nothing was measured on a chip or a board.
 - The programs keep out of the way of the processor's known faults ([erratum](../../../../docs/ERRATUM-core32-2026-10-05.md)): no `SRA`, no `SRAI`, and every `LW` stands
   twice. They have `LW` and `SW` and no smaller loads or stores.
-- Two more sentences of that section of the datasheet are not tested here: that a plain host can serve 256 bytes of program and another 256 bytes of data, and that a host which
-  remembers the last fetch can serve a larger program with `sof` low.
+- Two more sentences of that section of the datasheet are not tested here. One is that a plain host can serve 256 bytes of program and another 256 bytes of data. The other is
+  that a host which remembers the last fetch can serve a larger program with `sof` low; `ndf_three_hosts` has that.
 - The solver answers for one clock edge. That a whole run with pulses is the run without them, with some cycles repeated, is argued from that answer and seen in the
   simulations. Nothing here settles it for every program.
 
