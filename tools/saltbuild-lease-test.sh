@@ -18,6 +18,7 @@
 #   L9  no lease outlives its cap: a huge SALTBUILD_P1_LEASE is clamped to Q_LEASE_MAX (600 s), and the LEASE log line
 #       names the CLAMPED ttl (ttl=600s), never the requested one (h2c's AGN read, the LOW).   (L9b RED on 550f40a6f912)
 set -u
+export SALTBUILD_HOLD_FILE=""   # (a hold that stands on this box must not decide an arm; the lock test's section L makes its own)
 SB="${1:-$(cd "$(dirname "$0")" && pwd)/saltbuild.sh}"
 FLOCK="$(command -v flock)" || { echo "SKIP: no flock(1) on PATH — saltbuild itself refuses to run here"; exit 3; }
 TD="$(mktemp -d "${TMPDIR:-/tmp}/sb-lease.XXXXXX")" || { echo "no scratch folder: nothing was run" >&2; exit 1; }; [ -d "$TD" ] || exit 1
