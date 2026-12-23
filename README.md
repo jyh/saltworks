@@ -133,6 +133,12 @@ the second compiles mathlib from source.
     lake exe cache get
     lake build
 
+The check "the Lean tree builds from its sources" ([lean.yml](.github/workflows/lean.yml))
+does this on a GitHub-hosted machine for each pull request and each push to `master` that
+changes a Lean file, and once a week. It fails on a `sorry` (the audit command's own test
+keeps one on purpose) and on an axiom beyond Lean's usual three in an audited declaration.
+[Its script](scripts/check_lean_build.py) says at the top what it does not see.
+
 ## The Salt method
 
 <!-- claim-check: not-a-claim: states the method's rule, not a claim about an artifact; the artifacts are cited in the table above -->
