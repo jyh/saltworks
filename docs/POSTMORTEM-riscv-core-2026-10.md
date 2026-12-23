@@ -72,6 +72,9 @@ The sentence described an intention: the campaign plan was a Lean-emitted, verif
 | `core32.v` + `busadapt8.v` (fabricated) | RTL/GL simulation of **bus-protocol** properties: retire, store accounting, `sof` resync, traps | protocol, never instruction semantics |
 | the fabricated top | the chip CI's `test.py` | *"All this asserts is that the pins are not stuck"* (`01e19f7:test/test.py:120`); functional checking is deferred to `tb_plane32bus_lwsw` |
 
+> **📌 2026-12-23.** The row "the fabricated top" says that the chip's test asserts only that the pins are not stuck. That was true of the neural half as well, and nobody
+> drew the conclusion then: its int8 weights do not load. See [`ERRATUM-ndf-mac-weights-2026-12-23.md`](ERRATUM-ndf-mac-weights-2026-12-23.md).
+
 No theorem and no suite ever related `core32.v` to RV32I before 2026-10-04.
 
 **(3) Where was the gap visible, and who saw it?** In at least five places before tapeout: the
@@ -137,6 +140,9 @@ spoke as if we had.
    (core + adapter, where LW lives), and a load bench must load **distinct** words from **distinct**
    addresses, never one looped program. *Wrong if:* a core reaches tapeout with an in-scope
    instruction no bench issued.
+   > **📌 2026-12-23.** This recommendation names processors only. The same holds for every part on a die: before a submission it needs an
+   > end-to-end run through the pins, with random data.
+
 5. **A fence is applied where it binds.** When a record says "no theorem relates A to B", the public
    text is searched for claims about B the same day. *Wrong if:* a fence stands while public prose
    claims what it fences.

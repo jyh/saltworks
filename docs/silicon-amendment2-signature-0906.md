@@ -160,7 +160,8 @@ right question and the answer clears (B).**
 and no instruction register**, so the measured 3-cycle window and the stale decode are **NOT
 EXPRESSIBLE IN THE LEAN MODEL**. A theorem there that looks like it covers this defect covers only
 its loop-level shadow. ⇒ **THE CYCLE-LEVEL STATEMENT IS A NEW AND OPEN OBLIGATION** — the RTL
-measurement is currently the only witness at the granularity where the defect lives.
+measurement is currently the only witness at the granularity where the defect lives. [2026-12-22: stated and
+proved since, see the note under ④ of the repair.]
 
 **④ AND compiler'S CORRECTION OF ITS OWN EXHIBIT EXPLAINS WHY THIS TOOK TWO SEATS.** Its 09-04
 exhibit filtered on `retire = true` — *"a COMPLETED transaction"* — so **its own filter excluded the
@@ -287,6 +288,12 @@ nowhere.
 The cycle-level obligation from ③ above is **unchanged and open**. `BusState` has no phase and no
 instruction register, so neither the defect nor this repair is expressible in the Lean model.
 **No green kernel run covers `fetch_owed`.** The RTL census is its only witness.
+
+[2026-12-22: the statement exists now. `SaltWorks/HDL/BusSof.lean` has the phase, the decode of the word
+held, and the bit, for master's adapter and for the submitted one. It proves that whatever `sof` does, the
+instructions that retire are the instructions that were read, in order, each once, but for at most one in
+flight; and that the law breaks when a term of the guard is taken out, `mem_retire_now` of ⑤ among them.
+The kernel says nothing about the RTL: `Sim/busclock/run_sof_clock.sh` compares the two.]
 
 ### ⑤ ⛔⛔ (B) NEEDED A SECOND TERM — THE RETIRING EDGE IS INSIDE THE WINDOW
 

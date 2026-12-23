@@ -18,6 +18,9 @@ slot pins for `tt_um_saltworks_ndf_c32`; it carries **shape (B)**, the `fetch_ow
   date* 2027-05-12. That read **cannot be re-derived**: the Wayback captures of the page (09-21,
   09-28, 10-12) hold no table text. It is kept as a dated read, not as the current estimate.
 
+- **Two errata describe faults of this design** (added 2026-12-23): [the RISC-V core](../../../../docs/ERRATUM-core32-2026-10-05.md), in SRA, SRAI and LW,
+  and [the MAC cells](../../../../docs/ERRATUM-ndf-mac-weights-2026-12-23.md), in the loading of weights and in the result frame.
+
 ⚠️ **THE NAME `Fabricated/` IS THE SHUTTLE SLOT'S LABEL, NOT A CLAIM THAT FABRICATION HAPPENED.**
 The path (and the labels in `PIN.psv` and `check_fabricated_fixture.sh`) name the design that goes
 to fab on this shuttle. The directory keeps its name because other files cite this path.
