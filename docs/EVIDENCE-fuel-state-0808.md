@@ -129,7 +129,7 @@ unattended run to anyone counting spans.*
 ```
 12:14  AWAY    "you have the helm"                          (his words, relayed)
 18:35  RETURN  "That is deeply meaningful my friend…"       (his words, relayed)
-19:53  AWAY    "away for family time and sleep… Sancho has
+19:53  AWAY    "away … Sancho has
                 the helm until the morning council"          (maestro, relayed)
 21:04  PRESENT "The Captain is AT THE HELM tonight and
                 asked after layout"                          (maestro, relayed)
