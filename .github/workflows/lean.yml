@@ -1,0 +1,79 @@
+name: Lean
+
+# Builds the whole Lean tree from its sources with the two commands of the README (`lake exe cache get`, `lake build`), so
+# that a reader can see it pass without building it. Only mathlib comes compiled; nothing of this repository is cached.
+# It is not a required check: a build takes far longer than the Scrub gates, and a change of prose does not start one.
+on:
+  push:
+    branches: [master]
+    paths: &inputs
+      - '**.lean'
+      - lakefile.toml
+      - lake-manifest.json
+      - lean-toolchain
+      - scripts/check_lean_build.py
+      - .github/workflows/lean.yml
+  pull_request:
+    paths: *inputs
+  schedule:
+    - cron: '23 10 * * 1' # weekly, so that a runner image or a toolchain that has moved is seen without a push
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request's newer push replaces its older build. On master a build that has started runs to its end.
+concurrency:
+  group: lean-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash # with -eo pipefail: a failed build is not hidden behind `tee`
+
+jobs:
+  build:
+    name: the Lean tree builds from its sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: The checker's own test
+        run: python3 scripts/check_lean_build.py --self-test
+      # One module needs 9 to 15 GB and the runner has 16, so there is swap behind it.
+      - name: Swap, and what this runner has
+        run: |
+          sudo fallocate -l 12G /swap-lean && sudo chmod 600 /swap-lean && sudo mkswap -q /swap-lean && sudo swapon /swap-lean
+          nproc; free -g; df -h /
+      - name: Lean, and mathlib's compiled files
+        uses: leanprover/lean-action@v1
+        with:
+          auto-config: false
+          build: false
+          use-mathlib-cache: true
+          use-github-cache: false
+      # `lake build` runs one module per core. The two heaviest are built first, each alone once what it imports is there.
+      - name: The heaviest modules, one at a time
+        run: |
+          (while sleep 20; do free -m | awk '/^Mem|^Swap/ {printf "%s ", $3} END {print ""}'; done > "$RUNNER_TEMP/memory.txt" 2>&1 < /dev/null) &
+          for m in SaltWorks.Silicon.Equiv.FabricRoutes SaltWorks.HDL.EnableNonWriters; do
+            lake build "$m" 2>&1 | grep -vE '^(info|ℹ)' | tail -n 5
+          done
+      - name: lake build
+        run: lake build > "$RUNNER_TEMP/build.log" 2>&1 || { grep -vE '^info' "$RUNNER_TEMP/build.log" | tail -n 80; exit 1; }
+      - name: What the build shows
+        run: python3 scripts/check_lean_build.py "$RUNNER_TEMP/build.log"
+      - name: Memory and disk at the end
+        if: always()
+        run: |
+          sort -n -k1,1 "$RUNNER_TEMP/memory.txt" | tail -n 1 | sed 's/^/most memory and swap in use at once, MB: /' || true
+          sort -n -k2,2 "$RUNNER_TEMP/memory.txt" | tail -n 1 | sed 's/^/the reading with most swap, MB: /' || true
+          df -h /
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lean-build-log
+          path: ${{ runner.temp }}/build.log
+          if-no-files-found: ignore
