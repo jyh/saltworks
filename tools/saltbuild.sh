@@ -16,7 +16,8 @@
 # While the file stands, nothing here starts: no build, no fetch, no copy of a reference's packages. The file itself can let a kind through, on a line of its own:
 #     ALLOW lean          a build or an audit may run        ALLOW lean 20       ...with 20 GiB or more free where it runs
 #     ALLOW fetch         --fetch may run                    ALLOW clone         the copy of a reference's packages may be made (BIRTH CLONE, below)
-#   Without such a line, presence alone holds; so does a file that can not be read, is no plain file or holds a NUL byte, and free space that can not be measured. Of two lines for one kind the stricter counts.
+#   Without such a line, presence alone holds; so does a file that can not be read, is no plain file or holds a NUL byte, and free space that can not be measured. Of two lines for one kind the stricter counts, and
+#   a line for this kind that only looks like one (`ALLOW lean 20GB`, a space at its end, small letters) holds, also beside a good one. tools/hold-check.sh of the seat tree has the same rule.
 # Asked here, before anything is written or a ticket is taken; again after each wait (the fleet lock, then the marker folder), since a hold can go up while a build waits an hour; before the
 #   copy; and once more at the door, right before lake starts. The answer is exit 75, as for every build that NEVER STARTED: the same command is run again later. It does not wait: a waiter
 #   would hold its place in the queue.
@@ -33,14 +34,17 @@ sb_free_gib() { # the GiB free here, whole; nothing when df does not say. Its co
   df -Pk . 2>/dev/null | awk 'NR == 2 { for (i = 5; i <= NF; i++) if ($i ~ /^[0-9]+%$/ && $(i-1) ~ /^[0-9]+$/ && $(i-2) ~ /^[0-9]+$/ && $(i-3) ~ /^[0-9]+$/) { print int($(i-1) / 1048576); exit } }'
 }
 sb_hold() { # sb_hold <where in the run> [<kind>] : 0 = nothing holds this run; 1 = held, and it has said why
-  local kind="${2:-$SB_KIND}" hf txt a min free why
+  local kind="${2:-$SB_KIND}" hf txt a odd min free why good
+  good="^ALLOW $kind( [0-9]{1,6})?\$"
   for hf in ${HOLD_FILES[@]+"${HOLD_FILES[@]}"}; do
     [ -n "$hf" ] || continue; [ -e "$hf" ] || [ -L "$hf" ] || continue
     # The text once, each NUL as another byte: grep and bash 3.2 end a line or a word at a NUL, each in its own way, and `ALLOW lean`, NUL, anything passed (reader-gemini, on #209).
     # A file that holds a NUL anywhere is no file of ours, and holds whole (gemini, @153,955,912).
     txt=""; [ ! -f "$hf" ] || txt="$(LC_ALL=C tr '\000' '\001' < "$hf" 2>/dev/null)"
-    a="$(printf '%s\n' "$txt" | LC_ALL=C grep -aE "^ALLOW $kind( [0-9]{1,6})?\$" | LC_ALL=C sort -k3,3n | tail -1)"
+    a="$(printf '%s\n' "$txt" | LC_ALL=C grep -aE "$good" | LC_ALL=C sort -k3,3n | tail -1)"
     why="it has no line 'ALLOW $kind'"; [ -f "$hf" ] || why="it is no plain file"
+    odd="$(printf '%s\n' "$txt" | LC_ALL=C grep -aiE "^[^A-Za-z0-9]*ALLOW[^A-Za-z0-9]+$kind([^A-Za-z0-9_-]|\$)" | LC_ALL=C grep -avE "$good" | head -1)"
+    [ -z "$odd" ] || { a=""; why="it has a line for this kind that can not be read: '$(printf %s "$odd" | cut -c1-120)'"; }
     case "$txt" in *$'\001'*) a=""; why="it holds a NUL byte" ;; esac
     if [ -n "$a" ]; then
       min="${a#ALLOW $kind}"; min="${min# }"; [ -n "$min" ] || continue
@@ -886,8 +890,9 @@ trap '_sb_signalled=1; lake_group_kill; release; exit 143' TERM
 #   lake_group_kill did not, so an unready counter lived on holding the caller's output (24.8 s), and lake's group waited for the
 #   watchdog's ~1 s. The queue phase above needs no HUP trap: its EXIT trap releases the ticket (measured on bash 3.2).
 trap '_sb_signalled=1; lake_group_kill; release; exit 129' HUP
-# At the door: a dead holder's marker can have been reaped since the hold was last asked after, with no wait between. The EXIT trap gives back the marker and the ticket.
-sb_hold "at the door, with the lock in hand" || { lock_log HELD-AT-THE-DOOR "waited=$(( $(date +%s) - LOCK_T0 ))s"; exit 75; }
+# At the door: a dead holder's marker can have been reaped since the hold was last asked after, with no wait between. The EXIT trap gives back the marker and the ticket,
+#   and leaves no P1 lease, as after a signal: a P1 that built nothing has no next call to keep a place for (lock-test L22).
+sb_hold "at the door, with the lock in hand" || { _sb_signalled=1; lock_log HELD-AT-THE-DOOR "waited=$(( $(date +%s) - LOCK_T0 ))s"; exit 75; }
 export LEAN_NUM_THREADS=4
 CAP=24000
 if [ "$1" = "--cap" ]; then CAP="$2"; shift 2; fi
