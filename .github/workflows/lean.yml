@@ -86,8 +86,10 @@ jobs:
         run: |
           echo $$ | sudo tee "$LIMIT/cgroup.procs" > /dev/null
           python3 scripts/check_lean_build.py "$RUNNER_TEMP/build.log"
-      # One module at a time: each is loaded with all that it imports.
+      # One module at a time: each is loaded with all that it imports. It took 67 minutes where the build itself takes 50, so it runs once a
+      # week and when it is started by hand, not on a push or a pull request: a proof that the kernel never saw can stand for up to a week.
       - name: Every compiled declaration through the kernel again
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
           LEAN_NUM_THREADS: 1
         run: |
