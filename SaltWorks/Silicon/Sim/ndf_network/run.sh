@@ -22,6 +22,7 @@ KINDS=${*:-rtl}
 for k in $KINDS; do case $k in rtl|gates|solver) ;; *) sed -n '2,9p' "$0"; exit 2;; esac; done
 verdict=; W=
 finish() {
+  set +e                                                 # what fails in here must not change the exit code
   [ -n "${OUT:-}" ] || [ -z "$W" ] || rm -rf "${W:?}"
   [ -n "$verdict" ] || { verdict=2; echo "COULD NOT LOOK: this run says nothing about the design"; }
   exit $verdict
@@ -135,5 +136,5 @@ for k in $KINDS; do
   [ $before = 0 ] || blind=1
 done
 if [ $blind = 1 ]; then exit 2; fi                       # finish says it
-if [ $bad = 0 ]; then echo "OK: the submitted design fails, the controls pass${RECORD:+ (results/ was written, not compared)}"; else echo "NOT AS EXPECTED"; fi
+if [ $bad = 0 ]; then echo "OK, in what ran ($KINDS): the submitted design fails, the controls pass${RECORD:+ (results/ was written, not compared)}"; else echo "NOT AS EXPECTED"; fi
 verdict=$bad
