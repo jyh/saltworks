@@ -509,16 +509,29 @@ kclear; hold "ALLOW lean"; chmod 000 "$HF"; if [ -r "$HF" ]; then echo "  (L7 no
 kclear; mkdir -p "$GH/.fleet/watch"; hold ""; cp "$HF" "$GH/.fleet/watch/HOLD-LARGE-WRITES"; : > "$LOG"; : > "$BUILT"
 o=$( cd "$TD" && unset SALTBUILD_HOLD_FILE; HOME="$GH" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=lseat bash "$SB" K 2>&1 ); rc=$?
 held && ok "L8  with nothing set, the file under the home folder is the one that is read" || no "L8  $(said)"; rm -f -- "${GH:?}/.fleet/watch/HOLD-LARGE-WRITES"
-# L19: a seat's HOME can be a folder of its own, with no hold file in it (reader-gemini, on #209: each Gemini seat's is). The account's home is asked too: here `id` is a stand-in that names
-#   an account whose home, by the shell's own ~, is not HOME. root is one on every box; its home holds no such file, so the control passes and the arm asks the stand-in's path by its words
+# L19: a seat's HOME can be a folder of its own, with no hold file in it (reader-gemini, on #209: each Gemini seat's is). The account's home is asked too: the run here is a copy of the wrapper
+#   in which the one line that asks for that home names a test folder; L20 asks the line itself. L19b, L19c: a file under HOME that lets lean through does not answer for the account's
 kclear; mkdir -p "$TD/acct/.fleet/watch"; echo "HOLD, in the account's home" > "$TD/acct/.fleet/watch/HOLD-LARGE-WRITES"; : > "$LOG"; : > "$BUILT"
 grep -q '_sb_h="$(eval "printf %s ~' "$SB" && sed "s|^  _sb_h=.*; HOLD_FILES=()\$|  _sb_h=\"$TD/acct\"; HOLD_FILES=()|" "$SB" > "$TD/sb-acct.sh" && ! cmp -s "$SB" "$TD/sb-acct.sh" && cp "$(dirname "$SB")"/saltqueue.sh "$TD/" 2>/dev/null
 for w in "$GH" ""; do
   o=$( cd "$TD" && unset SALTBUILD_HOLD_FILE; HOME="$w" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=lseat bash "$TD/sb-acct.sh" K 2>&1 ); rc=$?
   held && printf '%s' "$o" | grep -q "HOLD, in the account's home" && ok "L19 ⭐ a hold in the account's home holds a run whose HOME is ${w:-empty}" || no "L19 HOME=[$w] $(said)"
 done
+mkdir -p "$GH/.fleet/watch"
+for w in "L19b|ALLOW lean" "L19c|ALLOW lean 0"; do
+  kclear; printf 'HOLD, under HOME\n%s\n' "${w#*|}" > "$GH/.fleet/watch/HOLD-LARGE-WRITES"; : > "$LOG"; : > "$BUILT"
+  o=$( cd "$TD" && unset SALTBUILD_HOLD_FILE; HOME="$GH" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=lseat bash "$TD/sb-acct.sh" K 2>&1 ); rc=$?
+  held && printf '%s' "$o" | grep -q "HOLD, in the account's home" && ok "${w%%|*} '${w#*|}' under HOME does not let a run past a hold in the account's home" || no "${w%%|*} $(said)"
+done
+rm -f -- "${GH:?}/.fleet/watch/HOLD-LARGE-WRITES"
 want="$(python3 -c 'import os,pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')"; got="$(env HOME="$GH" bash -c "$(grep '^  _sb_h=' "$SB" | sed 's/^ *//; s/; HOLD_FILES=()$//'); printf %s \"\$_sb_h\"")"
 [ -n "$want" ] && [ "$got" = "$want" ] && ok "L20 the account's home is read from the account and not from HOME" || no "L20 want [$want] got [$got]"
+# L23, L24 (kent, on #209): a line that was meant for this kind and can not be read holds, though a good one stands beside it. It was passed over: 'ALLOW lean 999999GB' beside 'ALLOW lean' built
+f=""; for w in "ALLOW lean 999999GB" "ALLOW lean 20 " "ALLOW lean 9999999" "ALLOW  lean 20" " ALLOW lean 20" "allow lean 20" "ALLOW lean: 20" "ALLOW lean -1" "ALLOW	lean 20" "- ALLOW lean 20"; do
+  kclear; hold "ALLOW lean"; printf '%s\n' "$w" >> "$HF"; LRUN K; held && [ ! -s "$LOG" ] && printf '%s' "$o" | grep -q 'can not be read' || f="$f [$w: $(said)]"; done
+[ -z "$f" ] && ok "L23 ⭐ a line for this kind that can not be read holds beside a good one, before the queue, and is named (ten shapes)" || no "L23 $f"
+kclear; hold "ALLOW lean"; printf '%s\n' "ALLOW leaning 20 or so" "ALLOW lean-chain 20GB" "ALLOW fetch x" "we ALLOW lean when the disk is well" "ALLOWED: lean 20" >> "$HF"; LRUN K
+ran && ok "L24 ...and another kind's bad line, or prose, does not" || no "L24 $(said)"
 # L9: the hold goes up while a build waits for the lock. A holder builds for 4 s; the second build is queued, then the file appears
 kclear; rm -f -- "${HF:?}"; : > "$LOG"; : > "$BUILT"
 ( cd "$TD" && HOME="$GH" STUB_SLEEP=4 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SEAT=lholder bash "$SB" K > "$TD/l9h.out" 2>&1 ) & lh=$!; gwait "$BUILT" "seat=lholder"
@@ -548,6 +561,14 @@ for w in "$HF" ""; do
       && ok "L21 ⭐ a hold that goes up while a dead holder's marker is reaped stops the build at the door: exit 75, no lake, the marker and the ticket given back" || no "L21 $(said) left [$(ls -d "$LK" "$LK".tkt.* 2>/dev/null | tr '\n' ' ')]"
   else ran && ok "L21b CONTROL: the same reap with no hold: the build runs" || no "L21b $(said)"; fi
   rm -f -- "${HF:?}"; kclear
+done
+# L22 (gemini, on #209): a P1 that is held at the door built nothing, so it leaves no P1 lease: a lease kept every P2 out of the queue for its 120 s. The control: the same P1 with no hold leaves one
+for w in "$HF" ""; do
+  mkdir -p "$LK"; echo 99999999 > "$LK/pid"; PRIO=P1 SALTBUILD_P1_LEASE=60 PUT_UP="$w" LENV="$TD/at-reap.sh" LRUN K; sl="$(field LEASE sleeper)"; sl="${sl#sleeper=}"
+  if [ -n "$w" ]; then [ "$rc" = 75 ] && [ ! -s "$BUILT" ] && grep -q HELD-AT-THE-DOOR "$LOG" && [ "$(ev LEASE)" -eq 0 ] && [ -z "$(ls -d "$LK" "$LK".tkt.* 2>/dev/null)" ] \
+      && ok "L22 ⭐ a P1 that is held at the door leaves no lease behind it" || no "L22 $(said) LEASE=$(ev LEASE) left [$(ls -d "$LK" "$LK".tkt.* 2>/dev/null | tr '\n' ' ')]"
+  else ran && [ "$(ev LEASE)" -eq 1 ] && ok "L22b CONTROL: the same P1 with no hold builds, and leaves its lease" || no "L22b $(said) LEASE=$(ev LEASE)"; fi
+  end TERM "$sl"; rm -f -- "${HF:?}"; kclear
 done
 
 echo
