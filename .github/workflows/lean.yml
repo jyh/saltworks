@@ -61,6 +61,8 @@ jobs:
           build: false
           use-mathlib-cache: true
           use-github-cache: false
+      - name: The walk for axioms, on planted faults
+        run: python3 scripts/check_lean_build.py --self-test-walk
       # `lake build` runs one module per thread. The two heaviest and what they import are built first, on one thread; the rest on two.
       # Each module of this repository is printed with its time as it ends, so that a build that is stopped shows where it stood.
       - name: The heaviest modules, one at a time
@@ -79,7 +81,9 @@ jobs:
           echo $$ | sudo tee "$LIMIT/cgroup.procs" > /dev/null
           lake build 2>&1 | tee "$RUNNER_TEMP/build.log" | { grep --line-buffered -E 'Built SaltWorks|error|exited|Build completed' || true; }
       - name: What the build shows
-        run: python3 scripts/check_lean_build.py "$RUNNER_TEMP/build.log"
+        run: |
+          echo $$ | sudo tee "$LIMIT/cgroup.procs" > /dev/null
+          python3 scripts/check_lean_build.py "$RUNNER_TEMP/build.log"
       - name: Memory and disk at the end
         if: always()
         run: |
