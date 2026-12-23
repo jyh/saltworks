@@ -11,7 +11,8 @@ import SaltWorks.Tactic.AuditAxioms
 
 The host of `HostPort.lean` does nine of RV32I's instructions for the submitted chip: `lw`, `sra`, `srai`, and the six of `BytesSpec.lean`.
 Here are its modes, and its wires for such a word: `Mine`, `Shift`, `Store`, `loadOf`, `sraOf` and `immOf` are `own`, `shift`, `store`,
-`load`, `sra` and `imm` of `rv32i_port.v`. The lemmas say that these wires do what the specification says:
+`load`, `sra` and `imm` of `rv32i_port.v`, and `lanesOf` and `bitsOf` are what a store puts into its `d` and `we`. The lemmas say that these
+wires do what the specification says:
 * `mine_part`, `mine_own`, `mine_only`: which words the host takes for itself;
 * `part_result`, `own_result`, `load_part`: the address, and what a load or a shift puts into `rd`;
 * `merge_part`: what a store of a byte or a half-word writes, by the memory's four write bits (`merge`).
@@ -24,7 +25,7 @@ open SaltWorks.Silicon.Refine.Host (bytes_word four)
 open SaltWorks.Silicon.Refine.Flat (Mem ix)
 open SaltWorks.Silicon.Refine.Bytes
 
-/-! ## The registers and the wires -/
+/-! ## The modes and the wires -/
 
 abbrev LOOK : BitVec 4 := 0#4
 abbrev AGAIN : BitVec 4 := 1#4
@@ -46,20 +47,6 @@ abbrev PK2B : BitVec 4 := 15#4
 abbrev WORD : BitVec 2 := 0#2
 abbrev RESULT : BitVec 2 := 1#2
 abbrev DONE : BitVec 2 := 2#2
-
-/-- The registers of an earlier design, with a count `n` of rounds and no request. `merge_part` is said of its write wires;
-`HostPort.lean` has registers of its own. -/
-structure Regs where
-  mode  : BitVec 4
-  t     : BitVec 2
-  job   : BitVec 2
-  n     : BitVec 8
-  fetch : BitVec 1
-  a0    : BitVec 8
-  a1    : BitVec 8
-  a2    : BitVec 8
-  x     : W
-  d     : W
 
 /-- `own`: the words that this host does itself. -/
 abbrev Mine (i : W) : Prop :=
@@ -87,19 +74,11 @@ def sraOf (d x : W) (a0 : BitVec 8) : W :=
 def immOf (d : W) : W :=
   (d.extractLsb' 25 7 ++ (if Store d then d.extractLsb' 7 5 else d.extractLsb' 20 5) : BitVec 12).signExtend 32
 
-/-- Its write bits: one for each byte. -/
-def Regs.we (r : Regs) : BitVec 4 :=
-  if r.mode = DATA ∧ r.t = 3#2 then 15#4
-  else if r.mode = PK2B ∧ r.t = 3#2 ∧ Store r.d then
-    if r.d.extractLsb' 12 1 = 1#1 then (if r.x.extractLsb' 1 1 = 1#1 then 12#4 else 3#4)
-    else 1#4 <<< (r.x.extractLsb' 0 2).toNat
-  else 0#4
-
-/-- The word that it writes. `uo` is what the chip's pins say in this clock. -/
-def Regs.wd (r : Regs) (uo : BitVec 8) : W :=
-  if r.mode = DATA then uo ++ r.a2 ++ r.a1 ++ r.a0
-  else if r.d.extractLsb' 12 1 = 1#1 then r.a1 ++ r.a0 ++ r.a1 ++ r.a0
-  else r.a0 ++ r.a0 ++ r.a0 ++ r.a0
+/-- The bytes that a store of the six writes, and its write bits. -/
+def lanesOf (d : W) (a1 a0 : BitVec 8) : W :=
+  if d.extractLsb' 12 1 = 1#1 then a1 ++ a0 ++ a1 ++ a0 else a0 ++ a0 ++ a0 ++ a0
+def bitsOf (d x : W) : BitVec 4 :=
+  if d.extractLsb' 12 1 = 1#1 then (if x.extractLsb' 1 1 = 1#1 then 12#4 else 3#4) else 1#4 <<< (x.extractLsb' 0 2).toNat
 
 /-! ## The memory -/
 
@@ -251,32 +230,15 @@ theorem load_word {i : W} (h : i.extractLsb' 12 3 = 2#3) (q x : W) : loadOf i q 
 theorem merge_all (old new : W) : merge old new 15#4 = new := four_lanes new
 
 /-- The byte or the half-word that the memory takes, by its write bits, is what `change` says. -/
-theorem merge_part {i : W} {p : PDec} (h : decodeP i = some p) (o : p.op = .sb ∨ p.op = .sh) (old v x : W) (a2 : BitVec 8)
-    (job : BitVec 2) (n : BitVec 8) (fe : BitVec 1) :
-    merge old (Regs.wd ⟨PK2B, 3#2, job, n, fe, v.extractLsb' 0 8, v.extractLsb' 8 8, a2, x, i⟩ (v.extractLsb' 24 8))
-      (Regs.we ⟨PK2B, 3#2, job, n, fe, v.extractLsb' 0 8, v.extractLsb' 8 8, a2, x, i⟩) = change p.op old x v := by
-  obtain ⟨-, -, -, f, g⟩ := part_fields h
-  have st : Store i := by
-    rcases g with ⟨-, g, -⟩ | ⟨n, -⟩
-    · exact (of_store g).1
-    · exact absurd o n
+theorem merge_part {i : W} {p : PDec} (h : decodeP i = some p) (o : p.op = .sb ∨ p.op = .sh) (old v x : W) :
+    merge old (lanesOf i (v.extractLsb' 8 8) (v.extractLsb' 0 8)) (bitsOf i x) = change p.op old x v := by
+  obtain ⟨-, -, -, f, -⟩ := part_fields h
   obtain ⟨-, -, b12, -⟩ := bits i
   rw [f] at b12
-  obtain ⟨-, lb⟩ := low_bits x
-  have W : Regs.we ⟨PK2B, 3#2, job, n, fe, v.extractLsb' 0 8, v.extractLsb' 8 8, a2, x, i⟩
-      = if (Part.f3 p.op).extractLsb' 0 1 = 1#1 then (if x.extractLsb' 1 1 = 1#1 then 12#4 else 3#4)
-        else 1#4 <<< (x.extractLsb' 0 2).toNat := by
-    show (if PK2B = DATA ∧ (3#2 : BitVec 2) = 3#2 then 15#4 else if PK2B = PK2B ∧ (3#2 : BitVec 2) = 3#2 ∧ Store i then
-      (if i.extractLsb' 12 1 = 1#1 then _ else _) else 0#4) = _
-    rw [if_neg (by decide), if_pos ⟨rfl, rfl, st⟩, b12]
-  have D : Regs.wd ⟨PK2B, 3#2, job, n, fe, v.extractLsb' 0 8, v.extractLsb' 8 8, a2, x, i⟩ (v.extractLsb' 24 8)
-      = if (Part.f3 p.op).extractLsb' 0 1 = 1#1 then lane v 1 ++ lane v 0 ++ lane v 1 ++ lane v 0
-        else lane v 0 ++ lane v 0 ++ lane v 0 ++ lane v 0 := by
-    show (if PK2B = DATA then _ else if i.extractLsb' 12 1 = 1#1 then _ else _) = _
-    rw [if_neg (by decide), b12]
-    rfl
-  rw [W, D]
-  clear W D
+  unfold lanesOf bitsOf
+  rw [b12]
+  show merge old (if (Part.f3 p.op).extractLsb' 0 1 = 1#1 then lane v 1 ++ lane v 0 ++ lane v 1 ++ lane v 0
+      else lane v 0 ++ lane v 0 ++ lane v 0 ++ lane v 0) _ = _
   have L : ∀ a b c d : BitVec 8, (a ++ b ++ c ++ d : BitVec 32).extractLsb' 0 8 = d ∧ (a ++ b ++ c ++ d : BitVec 32).extractLsb' 8 8 = c
       ∧ (a ++ b ++ c ++ d : BitVec 32).extractLsb' 16 8 = b ∧ (a ++ b ++ c ++ d : BitVec 32).extractLsb' 24 8 = a := lane_append
   obtain ⟨op, rd, r1, r2, im⟩ := p
@@ -374,8 +336,8 @@ theorem mine_only {i : W} (h : Mine i) : (∃ p, decodeP i = some p) ∨ ∃ d, 
     unfold decode
     rcases o7 with o7 | o7 <;> simp [o7, f, f7, own]
 
-#audit_axioms LOOK AGAIN BACK GIVE DATA PUT PUTV POKE POKEV LAST PK1 PK1A PK1B PK2 PK2A PK2B WORD RESULT DONE Regs
-#audit_axioms Mine Shift Store loadOf sraOf immOf Regs.we Regs.wd
+#audit_axioms LOOK AGAIN BACK GIVE DATA PUT PUTV POKE POKEV LAST PK1 PK1A PK1B PK2 PK2A PK2B WORD RESULT DONE
+#audit_axioms Mine Shift Store loadOf sraOf immOf lanesOf bitsOf
 #audit_axioms merge sub eight3 bits
 #audit_axioms Part.f3 part_fields either own_fields of_store of_load of_shift imm_store imm_load four2 low_bits
 #audit_axioms byte_lane load_part load_word merge_all merge_part sext_low aim own_result part_result mine_part
