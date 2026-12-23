@@ -31,8 +31,8 @@
 #
 # ⛔ WHAT IS STILL NOT PROVED, so the shrinkage does not read as closure: this is
 # the COMBINATIONAL core only. The clocked cell IS emitted since 08-10 (the L2 shell, a6e1c30:
-# 64 state flops and enable gating around this core); no SAT run compares it with a spec, and
-# its gating is proved on the Lean shCore, not on the file. The sequencer and the pin wrapper
+# 64 state flops and enable gating around this core); since 2026-12-23 another run compares that file
+# with a spec (SaltWorks/Silicon/Formal/mac_cell/run_mac_cell.sh), and its gating is proved on the Lean shCore. The sequencer and the pin wrapper
 # remain hand RTL, EXCLUDED BY NAME from any fabbed-is-verified sentence. (Corrected 2026-12-02.)
 #
 # ⛔ SILICON'S TWO TRAPS, inherited deliberately rather than rediscovered:
