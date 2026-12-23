@@ -25,6 +25,12 @@ uio_oe = 8'b1011_0011  ⇒ OUT={7,5,4,1,0}  IN={6,3,2}
 
 ## ⛔⛔ FIRMWARE, READ THIS BEFORE YOU DRIVE `uio_in[6]` — THE `sof` TIMING RULE (2026-09-06)
 
+> **📌 Dated note, 2026-12-23, after submission: for the submitted chip (`01e19f7`), follow the chip's datasheet and not this rule.** This rule was written for the bus adapter before its repair of 2026-09-06. The submitted chip has the repair.
+> There a pulse of `sof` at any time after reset issues no completed transaction again and loses no instruction. The loop that it cuts short starts again, a store from its address loop, so it costs cycles;
+> and it sends the neural half back to its frame zero. Pulses that come too often stop the processor. A host that pulses in a store before its last cycle must start its
+> own count of the store's two loops again, for the pins show the same type in both. A pulse in the last cycle comes when the store is complete. The chip's datasheet gives the numbers, and it describes a use of `sof` that this rule forbids:
+> [`docs/info.md`](https://github.com/jyh/tt-neural-dataflow-fabric/blob/main/docs/info.md), "How it works" and "How much memory a host can serve".
+
 **`sof` HAS TWO CONSUMERS ON ONE WIRE AND THEY DO NOT SHARE A SCHEDULE.** It resets the neural
 fabric's **22-frame × 14-cycle** sequencer — asserting it is how a host STARTS A FABRIC RUN — and
 the same net reaches the CPU's bus adapter, whose loop is **4 cycles**. There is no handshake

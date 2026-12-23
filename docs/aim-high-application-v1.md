@@ -1,5 +1,8 @@
 # AIM-HIGH BLOCK ③ — THE SIGNIFICANT APPLICATION (v1)
 
+> **📌 2026-12-23, after submission.** Where this page says "one int8 frame per result", the submitted chip sends one eight-bit frame that carries bits 6 to 13 of the
+> accumulator, and its int8 weights do not load, except 0 and −1: [`ERRATUM-ndf-mac-weights-2026-12-23.md`](ERRATUM-ndf-mac-weights-2026-12-23.md).
+
 **Maestro draft (Fable hand), 2026-08-10, for the 16:00 council. Feeds the
 Captain's push ③: "a SIGNIFICANT APPLICATION." His inputs on record: the GNN
 compiler is one named option (8/9 03:0x pull: differentiability the hard
