@@ -212,6 +212,10 @@ serial load: 8 value + 24 sign-extension bits) so the register ends
 holding exactly `bitsOf W`; the 4× weight-load cost is PROPAGATED
 into the schedule budget (§D5) — a schedule fact, not a footnote.
 
+> **📌 2026-12-23, after submission: the last sentence above is wrong.** The register does not end holding `bitsOf W`. It moves up from bit 0, so
+> eight value bits followed by 24 sign bits leave the value in bits 24 to 31, reversed. Of the int8 weights only 0 and −1 load. See
+> [`ERRATUM-ndf-mac-weights-2026-12-23.md`](ERRATUM-ndf-mac-weights-2026-12-23.md).
+
 **(g) Per-instance obligations.** instOK per organ + ONE
 coverage/disjointness theorem for the whole die + one seam theorem
 per wire class (the landed shapes).
@@ -236,6 +240,10 @@ LATCH NEEDS NO RESET, EVER: the full-width load is self-cleaning
 ∀st₀ power-gating discharge). The acc CLEAR is the cell's ONLY
 reset, and it opens the NEXT neuron rather than riding ACTIVATE —
 ACTIVATE is read-only on the cell.**
+
+> **📌 2026-12-23, after submission:** the order given here, eight value bits and then 24 copies of the sign, does not load the
+> weight: see the note in (f). An emitted frame carries bits 6 to 13 of the accumulator, not its low byte, and the
+> chip sends one result frame, not four.
 
 ## D5. THE SEQUENCER AND THE CPU — honest staging
 
@@ -439,6 +447,7 @@ control: a mismatched pair must FAIL.
 | V8 | overflow at int8: shiftSafe_at_int8_scale + noOverflowFrom per network (compiler's schedule rows) | landed + duty |
 | V9 | the SHELL's kernel model: enable/clear-aware Seq form + refinement to scellSeq's per-input shape | NEW, compiler |
 | V10 | PER-ROUND schedule fixtures (one-hot payloads) for every demo round | NEW |
+| — | *(added 2026-12-23, after submission)* a load leaves `bitsOf W` in the register | FALSE for `01e19f7`: see the note in D4(f). No row asked it, and no row asked for a network's result to be compared with arithmetic. That was first done on 2026-12-22 |
 | F3 | chip-level "down to silicon" clears ONLY at the run on THIS top module, scope named | stands |
 
 ## D10. FOR THE SITTING

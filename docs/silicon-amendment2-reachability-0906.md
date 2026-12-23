@@ -1,5 +1,10 @@
 # IS A SPURIOUS `sof` REACHABLE IN THE SHIPPED CONFIGURATION?
 
+> **📌 Dated note, 2026-12-23, after submission: for the submitted chip (`01e19f7`), follow the chip's datasheet and not the rule proposed here.** This page measures the bus adapter before its repair of 2026-09-06, and the rule was written for that adapter. The submitted chip has the repair.
+> There a pulse of `sof` at any time after reset issues no completed transaction again and loses no instruction. The loop that it cuts short starts again, a store from its address loop, so it costs cycles;
+> and it sends the neural half back to its frame zero. Pulses that come too often stop the processor. The chip's datasheet gives the numbers, and it describes a use of `sof` that the rule proposed here forbids:
+> [`docs/info.md`](https://github.com/jyh/tt-neural-dataflow-fabric/blob/main/docs/info.md), "How it works" and "How much memory a host can serve".
+
 **silicon, 2026-09-06 06:2x.** Routed by evidence 06:15:52 as the missing factor in
 `severity = consequence × reachability`. `4d155b79` measured the consequence. This measures the
 other factor. **FACT-FINDING, NOT A RULING** — the re-submission call is the Captain's.

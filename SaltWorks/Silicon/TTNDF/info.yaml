@@ -64,7 +64,7 @@ project:
   # is scoped to the CELL'S COMBINATIONAL CORE, and every whole-neuron sentence carries
   # WHEN DRIVEN (the driver is the sequencer, V9/R6). "verified silicon" unqualified is
   # false at the die: the core is proved; the sequencer, wrapper and fabric are agent-written RTL.
-  description: "A bit-serial neural dataflow fabric: MAC cells on a self-routing banyan switch. Each cell is generated from a Lean model whose signed accumulation is proved in the Lean kernel; the combinational core it generates is proved equal to its arithmetic specification over all inputs by SAT. The shipped cell adds clear and enable gating and state flops around that core; the gating is proved on the Lean composition of the shell only, and no SAT run compares the shipped cell with a specification. The signed accumulation is proved for the drive schedule the design specifies; the sequencer that produces it, the pin wrapper and the fabric glue are agent-written RTL and are not part of either proof."
+  description: "A bit-serial neural dataflow fabric: MAC cells on a self-routing banyan switch. Each cell is generated from a Lean model whose signed accumulation is proved in the Lean kernel; the combinational core it generates is proved equal to its arithmetic specification over all inputs by SAT. The shipped cell adds clear and enable gating and state flops around that core; the gating is proved on the Lean composition of the shell only, and no SAT run compares the shipped cell with a specification. The proof covers one product, with the weight already in its register; the sequencer, which loads the weights, the pin wrapper and the fabric glue are agent-written RTL and are not part of either proof. Erratum of 2026-12-23, for the submitted commit 01e19f7: of the 256 int8 weights only 0 and -1 load as sent, and a result frame carries bits 6 to 13 of the accumulator; see docs/info.md."
 
   language:    "Verilog"
 
@@ -156,7 +156,7 @@ pinout:
   uio[3]: "edge_in_valid (in): packet port, weights/inputs"
   uio[4]: "edge_out_data (out): packet port, results"
   uio[5]: "edge_out_valid (out): packet port, results"
-  uio[6]: "sof (in): non-destructive frame re-align; rst_n is DESTRUCTIVE once the die carries state"
+  uio[6]: "sof (in): frame re-align; restarts the neural timetable and an unfinished bus loop, keeps the processor's registers; rst_n is DESTRUCTIVE once the die carries state"
   uio[7]: "valid (out): payload-window flag; phase recovers from its rising edge, which uniquely names cycle 6 of a 14-cycle frame"
 
 # The shuttle to be submitted to.

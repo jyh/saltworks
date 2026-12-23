@@ -74,6 +74,11 @@ The probe is injected into a copy of the tracked bench; the host is unchanged. O
 
 ⇒ **BOTH POSITIONS ARE DAMAGING. `sof` IS NOT A USABLE FRAME-ALIGNED WAIT STATE.**
 
+> **📌 2026-12-23, after submission.** This holds for what was tried here, a stretch of phase 0 and a pulse at phase 3, on the source of that day. On the
+> submitted design (`01e19f7`), which has the `fetch_owed` repair of 2026-09-06, a pulse of one cycle in phase 2 of a fetch or load loop starts the loop again with the
+> same address, and the program loses nothing but time. So it does serve as a wait state. The chip's datasheet says how, and at what price:
+> [`docs/info.md`](https://github.com/jyh/tt-neural-dataflow-fabric/blob/main/docs/info.md), "How much memory a host can serve".
+
 ## 4 · ⛔ AND ARM 1 IS INVISIBLE TO THE TRACKED BENCH — A CRITERION GAP
 
 Arm 1 duplicates a memory transaction and scores **6/6 green**. Two reasons, and both
