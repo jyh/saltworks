@@ -482,6 +482,14 @@ kclear; hold "ALLOW lean"; LRUN K; ran && ok "L2  'ALLOW lean' lets a build thro
 kclear; hold "ALLOW lean 999999"; LRUN K; held && printf '%s' "$o" | grep -Eq "'ALLOW lean 999999', and [0-9]+ GiB are free" && ok "L3  'ALLOW lean 999999' holds, and says how much is free" || no "L3  $(said)"
 hold "ALLOW lean 0"; LRUN K; ran && ok "L3b 'ALLOW lean 0' lets it through (the number is compared, not only read)" || no "L3b $(said)"
 kclear; printf 'df(){ return 1; }\n' > "$TD/no-df.sh"; hold "ALLOW lean 0"; LENV="$TD/no-df.sh" LRUN K; held && ok "L4  free space that can not be measured holds" || no "L4  $(said)"
+# L10-L12: the number is compared with the right column, in the right unit: a df of 900 GiB used and 7 free
+printf 'df(){ printf "Filesystem 1024-blocks Used Available Capacity Mounted\\nx 0 943718400 7340032 99%%%% /\\n"; }\n' > "$TD/df7.sh"
+f=""; for w in "7 ran" "07 ran" "8 held" "08 held"; do kclear; hold "ALLOW lean ${w% *}"; LENV="$TD/df7.sh" LRUN K; "${w#* }" || f="$f [$w: $(said)]"; done
+[ -z "$f" ] && ok "L10 with 7 GiB free and 900 used: 7 and 07 pass, 8 and 08 hold" || no "L10 $f"
+kclear; printf 'HOLD \0 x\nALLOW lean 999999\n' > "$HF"; LRUN K; held && [ ! -s "$LOG" ] && ok "L11 a NUL in the file: held before the queue, and it says why" || no "L11 $(said)"
+kclear; rm -f -- "${HF:?}"; ln -s "$TD/gone" "$HF"; LRUN K; held && ok "L12 a link to nothing holds, as in hold-check.sh" || no "L12 $(said)"; rm -f -- "${HF:?}"
+kclear; mkdir "$HF"; LRUN K; held && ok "L12b ...and so does a folder in the file's place (presence is what holds)" || no "L12b $(said)"; rmdir "$HF"
+kclear; mkdir -p "$GH/.fleet/watch"; echo HOLD > "$GH/.fleet/watch/HOLD-LARGE-WRITES"; HFS="$HF"; HF=""; LRUN K; HF="$HFS"; ran && ok "L13 set and empty: the file under the home folder is not read" || no "L13 $(said)"; rm -f -- "${GH:?}/.fleet/watch/HOLD-LARGE-WRITES"
 kclear; hold "ALLOW fetch"; LRUN K; held && ok "L5  'ALLOW fetch' does not let a build through" || no "L5  $(said)"
 LRUN --fetch update; ran && ok "L5b ...and does let a fetch through" || no "L5b $(said)"
 kclear; hold "ALLOW lean"; LRUN --fetch update; held && ok "L5c 'ALLOW lean' does not let a fetch through" || no "L5c $(said)"
@@ -499,6 +507,18 @@ wait "$lw"; rc=$?; wait "$lh"
 [ "$rc" = 75 ] && grep -q '^saltbuild EXIT=75 (HOLD: ' "$TD/l9w.out" && ! grep -q 'seat=lwaiter' "$BUILT" && [ "$(field WAIT-ABORT stage)" = stage=hold ] && [ -z "$(ls -d "$LK" "$LK".tkt.* 2>/dev/null)" ] \
   && ok "L9  ⭐ a hold that goes up while a build waits stops it at the lock: exit 75, logged, the lock and its ticket gone" || no "L9  rc=$rc, $(field WAIT-ABORT stage), left [$(ls -d "$LK" "$LK".tkt.* 2>/dev/null | tr '\n' ' ')] :: $(tail -1 "$TD/l9w.out" | cut -c1-150)"
 rm -f -- "${HF:?}"; kclear
+# L14: the wait for the marker folder is a wait too (a wrapper of the old form holds it; gemini, 2026-12-22). The wrapper's own `sleep 5` is the moment: there the hold goes up and the
+#   marker's holder ends, so the wrapper that does not ask again goes on to build. No clock is raced. The control is the same wait with no hold.
+printf '%s\n' 'sleep(){ if [ "$1" = 5 ]; then [ -z "$PUT_UP" ] || echo "HOLD, put up in the marker wait" > "$PUT_UP"; mv -- "${MARKER:?}" "${MARKER:?}.ended"; else command sleep "$@"; fi; }' > "$TD/in-wait.sh"
+LH=$( sleep 90 >/dev/null 2>&1 & echo $! ); KEEP="$KEEP $LH"; sleep 0.2   # (its own holder: section K's has ended by now on a loaded box)
+for w in "$HF" ""; do
+  kmark "$LH"; rm -rf -- "${LK:?}.ended"; PUT_UP="$w" MARKER="$LK" LENV="$TD/in-wait.sh" LRUN K
+  [ -d "$LK.ended" ] || { no "L14 FIXTURE: the wrapper never came to the marker wait: $(said)"; continue; }
+  if [ -n "$w" ]; then held && [ "$(field WAIT-ABORT stage)" = stage=hold ] && ok "L14 ⭐ a hold that goes up while a build waits for the marker folder stops it: exit 75, logged, no lake" || no "L14 $(said)"
+  else ran && ok "L14b CONTROL: the same wait with no hold: the build runs when the marker is gone" || no "L14b $(said)"; fi
+  rm -rf -- "${LK:?}.ended"; rm -f -- "${HF:?}"
+done
+kclear
 
 echo
 printf 'saltbuild-lock-test: %d/%d\n' "$pass" "$fail"

@@ -17,16 +17,16 @@
 #     ALLOW lean          a build or an audit may run        ALLOW lean 20       ...with 20 GiB or more free where it runs
 #     ALLOW fetch         --fetch may run                    ALLOW fetch 20
 #   Without such a line, presence alone holds; so does a file that can not be read, and free space that can not be measured.
-# Asked twice: here, before anything is written or a ticket is taken; and once the fleet lock is held, since a hold can go up while a build waits an hour for it.
+# Asked here, before anything is written or a ticket is taken; and again after each wait (the fleet lock, then the marker folder), since a hold can go up while a build waits an hour.
 #   The answer is exit 75, as for every build that NEVER STARTED: the same command is run again later. It does not wait: a waiter would hold its place in the queue.
 # SALTBUILD_HOLD_FILE names another file; set and EMPTY means there is none (the suites, which must not depend on the box's disk).
-# LIMIT: a sandbox that hides the file reads "no hold".
+# LIMIT: a sandbox that hides the file reads "no hold", and so does a folder on its path that this user may not enter.
 HOLD_FILE="${SALTBUILD_HOLD_FILE-${HOME:-}/.fleet/watch/HOLD-LARGE-WRITES}"
 SB_KIND=lean; [ "${1:-}" != --fetch ] || SB_KIND=fetch
 sb_hold() { # sb_hold <where in the run> : 0 = nothing holds this run; 1 = held, and it has said why
   local kind="$SB_KIND" a min free why
-  [ -n "$HOLD_FILE" ] && [ -e "$HOLD_FILE" ] || return 0
-  a="$(grep -E "^ALLOW $kind( [0-9]{1,6})?\$" "$HOLD_FILE" 2>/dev/null | head -1)"
+  [ -n "$HOLD_FILE" ] || return 0; [ -e "$HOLD_FILE" ] || [ -L "$HOLD_FILE" ] || return 0
+  a="$(grep -aE "^ALLOW $kind( [0-9]{1,6})?\$" "$HOLD_FILE" 2>/dev/null | head -1)"
   why="it has no line 'ALLOW $kind'"
   if [ -n "$a" ]; then
     min="${a#ALLOW $kind}"; min="${min# }"; [ -n "$min" ] || return 0
@@ -481,10 +481,12 @@ if ! "$FLOCK" -w "$MAXWAIT" 9; then
   exit 75
 fi
 # The hold is asked again: it can have gone up while this build waited. The flock goes with this process, the ticket with the trap.
-if ! _sb_held="$(sb_hold "with the fleet lock in hand")"; then
+hold_again() { # after a wait: held now = the wait is given up, exit 75
+  _sb_held="$(sb_hold "with the fleet lock in hand")" && return 0
   lock_log WAIT-ABORT stage=hold "waited=$(( $(date +%s) - LOCK_T0 ))s"
   printf '%s\n' "$_sb_held"; exit 75
-fi
+}
+hold_again
 # ⛔⛔ WE NOW HOLD THE FLOCK, WHICH EXCLUDES EVERY *NEW* WRAPPER — AND NOTHING ELSE.
 # A wrapper that has not been pulled yet acquires by `mkdir "$LOCK"` and has never heard
 # of the flock. The two mechanisms DO NOT EXCLUDE EACH OTHER, so during the migration
@@ -603,7 +605,7 @@ until mkdir "$LOCK" 2>/dev/null; do
     echo "saltbuild EXIT=75 (LOCK-WAIT ABORT on the interop marker, holder pid $(cat "$LOCK/pid" 2>/dev/null || echo '?'): the build NEVER STARTED - RETRY the same command)"
     exit 75
   fi
-  sleep 5; WAITED=$((WAITED+5))
+  sleep 5; WAITED=$((WAITED+5)); hold_again   # (this wait is asked after too)
   [ $((WAITED % 300)) -eq 0 ] && echo "saltbuild: waiting on the fleet lock (${WAITED}s)"
 done
 # ⛔⛔ THE MARKER WRITE IS PART OF THE ACQUIRE, NOT A COURTESY AFTER IT. 2026-10-13 17:27:03, gemini: a fenced build
