@@ -44,21 +44,36 @@
 #       it the EXIT trap still releases and the watchdog still ends lake's group, about 1 s later (a first reader of #173)
 #   S   THIS SUITE's own cleanup, against a fixed listing: it ends its own processes and nobody else's, and with a folder's name that is empty,
 #       a slash, a parent, an option, relative, on two lines or of another shape it ends and removes nothing (saltworks #193's first read)
-#   CM  MUTANTS on a copy, each of which must turn an arm red; a mutation that matches nothing is ROTTED and fails
+#   CM  MUTANTS on a copy, each of which must turn an arm red; a mutation that matches nothing is ROTTED and fails. They run side by side, four at
+#       a time (COUNTS_JOBS), and beside each runs its CONTROL: the same arm on the unchanged wrapper, which must stay green. So an arm that is red
+#       because the box is busy never passes for a mutant that was caught: the pair runs again, and with three red controls the suite fails
 #   ⚠️ HARNESS NOISE (kent's read of #172, NOTE-1): under `set -m` a forked child may print "<script>: child setpgid (N to N): Operation
 #       not permitted" on the wrapper's stderr (the fleet map's false-zero rule 6). C5 and C9 set that one line aside BY ITS SHAPE.
 set -u
+export SALTBUILD_HOLD_FILE=""   # (a hold that stands on this box must not decide an arm; the lock test's section L makes its own)
 SB="${1:-$(cd "$(dirname "$0")" && pwd)/saltbuild.sh}"
 case "$SB" in /*) ;; *) SB="$PWD/$SB" ;; esac   # every arm runs it from a directory of its own
 FLOCK="$(command -v flock)" || { echo "SKIP: no flock(1) on PATH — saltbuild itself refuses to run here (exit 3: NOT a pass)"; exit 3; }
 command -v python3 >/dev/null || { echo "SKIP: no python3 — nothing would be counted (exit 3: NOT a pass)"; exit 3; }
 # ── what this suite may end, and what it may remove ──
-own_folder(){ # own_folder <folder> -> 0 only for a folder that mktemp made for THIS suite: an absolute path, on one line, whose last part is
-  #   "sb-counts." and six letters or digits. Whatever ends a process or removes a tree asks this first
-  case "$1" in *$'\n'*) return 1 ;; /*) ;; *) return 1 ;; esac
+own_folder()( # own_folder <folder> -> 0 only for a folder that mktemp made for THIS suite: an absolute path, on one line, with no "..", whose last
+  #   part is "sb-counts." and six letters or digits (of ASCII: in another locale A-Z takes an é too, hence the subshell and its LC_ALL).
+  #   Whatever ends a process or removes a tree asks this first
+  LC_ALL=C
+  case "$1" in *$'\n'*|*/../*) return 1 ;; /*) ;; *) return 1 ;; esac
   case "$1" in */sb-counts.[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9]) return 0 ;; esac
   return 1
+)
+end(){ # end <signal> <pid>... -> every signal that this suite sends to a NUMBER goes through here: a whole number above 1, and never this shell's own.
+  #   To kill, a -1 is every process of this user, a 0 this process group, a 1 launchd or init. Anything else is passed over, not an error
+  local s="$1" p; shift
+  for p in "$@"; do case "$p" in ''|*[!0-9]*|0*|1|"$$") ;; *) kill "-$s" "$p" 2>/dev/null ;; esac; done
 }
+tap_of(){ # tap_of <pid> -> of a `ps -axo pid,ppid,command` listing on stdin, the counter that is this process's child. A whole number above 1, asked as one:
+  #   awk compares a word with 1 as TEXT, so "abc">1 is true, and "abc"+0 is 0, this process group
+  LC_ALL=C awk -v w="$1" '$2==w && $1 ~ /^[0-9]+$/ && $1+0>1 && /sb-tap\./ {print $1}'
+}
+export -f tap_of   # C10's stand-in for lake asks it from a shell of its own
 named_in(){ # named_in <folder> -> of a `ps -axo pid=,command=` listing on stdin, the pids whose command line names that folder. The fixed half
   #   of the needle is typed HERE, not taken from a variable: with no folder it would be "/sb-counts./", which names nothing
   own_folder "$1" || return 1
@@ -79,17 +94,15 @@ no(){ printf '  FAIL %s — %s\n' "$1" "$2"; fail=$((fail+1)); }
 #   folder in x, stopped a whole machine's work. This suite's needle was "$TD/" then: with no folder, in 964 of that machine's 1,123 command lines.
 ulimit -f 409600
 sweep(){ # end what was WRITTEN DOWN: $KEEP and $TD/strays. After EACH arm, for minutes later such a number can be somebody else's process.
-  #   Digits only, and above 1: a -1 is every process of this user, a 0 this process group
-  local p; for p in $KEEP $(cat "$TD/strays" 2>/dev/null); do
-    case "$p" in *[!0-9]*|0*|1) ;; *) kill -KILL "$p" 2>/dev/null ;; esac
-  done
+  #   set -f: a pattern written there is a word, and not the names of the files that it fits
+  set -f; end KILL $KEEP $(cat "$TD/strays" 2>/dev/null); set +f
   KEEP=""; : > "$TD/strays"
 }
 cleanup(){
   own_folder "$TD" || { echo "cleanup: [$TD] is not this suite's folder: nothing was ended or removed" >&2; return 1; }
   sweep
-  local p l; l="$(ps -axo pid=,command=)"   # the listing is whole before anything reads it, so no reader of it is in it
-  for p in $(printf '%s\n' "$l" | named_in "$TD"); do kill -KILL "$p" 2>/dev/null; done
+  local l; l="$(ps -axo pid=,command=)"   # the listing is whole before anything reads it, so no reader of it is in it
+  set -f; end KILL $(printf '%s\n' "$l" | named_in "$TD"); set +f
   rm -rf -- "${TD:?}"
 }
 trap cleanup EXIT
@@ -100,10 +113,10 @@ Z="warn=0 (lake 0 + lean 0; plain 0)"; E="err=0 (lake 0 + lean 0; plain 0)"
 N=0
 fresh(){ N=$((N+1)); LK="$TD/lock-$N"; rm -f -- "${TD:?}/lake.pid" "${TD:?}/lake.calls"; }
 W(){ # W [args] — the wrapper in the scratch repo, on a private lock and private logs; the caller redirects. BASH_ENV is
-    #   emptied: one that rebuilds PATH in every child bash would undo the PATH the C10 arms set. BOUNDED: 60 s, then killed, rc 99.
+    #   emptied: one that rebuilds PATH in every child bash would undo the PATH the C10 arms set. BOUNDED: 60 s (30 beside a mutant), then killed, rc 99.
   ( cd "$R" && BASH_ENV= HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec bash "${SBX:-$SB}" "$@" ) &
-  local p=$! k=0; while /bin/kill -0 "$p" 2>/dev/null && [ "$k" -lt 600 ]; do /bin/sleep 0.1; k=$((k+1)); done
-  if [ "$k" -ge 600 ]; then kill -KILL "$p" 2>/dev/null; wait "$p" 2>/dev/null; return 99; fi
+  local p=$! k=0 b="${W_TICKS:-600}"; while /bin/kill -0 "$p" 2>/dev/null && [ "$k" -lt "$b" ]; do /bin/sleep 0.1; k=$((k+1)); done
+  if [ "$k" -ge "$b" ]; then end KILL "$p"; wait "$p" 2>/dev/null; return 99; fi
   wait "$p"
 }
 counts(){ LC_ALL=C command grep -a '^saltbuild COUNTS ' "$1" | tail -1; }
@@ -112,7 +125,7 @@ is(){ # is <label> <want> <got>
 }
 bounded(){ # bounded <seconds> <pid> -> 0 ended, 1 still running (and then killed)
   local k=0; while alive "$2" && [ "$k" -lt "$(( $1 * 10 ))" ]; do sleep 0.1; k=$((k+1)); done
-  alive "$2" || return 0; kill -KILL "$2" 2>/dev/null; return 1
+  alive "$2" || return 0; end KILL "$2"; return 1
 }
 fd_has(){ # fd_has <pid> <path> -> 0 open · 1 not open · 2 no probe (the orphan test's O6 probe)
   local rp; rp="$(cd "$(dirname "$2")" 2>/dev/null && pwd -P)/$(basename "$2")"
@@ -131,19 +144,29 @@ local g=/nowhere/sb-counts.abc123 b nl=$'\n' all='  101 /usr/bin/python3 /nowher
   105 python3 -I -c x /nowhere/sb-counts.abc123/tmp/sb-tap.zzzzzz o:1
   106 /bin/bash /nowhere/sb-counts.abc124/run.sh
   107 vi /nowhere/sb-counts./notes
-  108 tail -f /nowhere/sb-counts.abc123.log'
+  108 tail -f /nowhere/sb-counts.abc123.log
+  -1 /nowhere/sb-counts.abc123/all-of-this-user
+  0 /nowhere/sb-counts.abc123/this-group
+  1 /nowhere/sb-counts.abc123/the-first
+  12x /nowhere/sb-counts.abc123/a-word
+  ?242 /nowhere/sb-counts.abc123/a-pattern'
+all="$all$nl  $$ /nowhere/sb-counts.abc123/this-very-suite"   # the last six are in no real listing, or are this shell: nobody is ended for them
 stubs(){ kill(){ printf 'K%s ' "${*: -1}"; }; rm(){ printf 'RM[%s] ' "${*: -1}"; }; ps(){ printf '%s\n' "$all"; }; command(){ printf 'COMMAND '; }; }
 would(){ ( stubs; cat(){ printf '%s\n' "$W3"; }; TD="$1"; KEEP="$2"; W3="${3:-}"; cleanup ) 2>/dev/null; }   # would <TD> <KEEP> [the strays]
 is "S its own folder: its two processes, nobody else's, and the folder"  "K103 K105 RM[$g] " "$(would "$g" "")"
 is "S ...a double slash above it: the same two"  "K103 K105 RM[/nowhere//sb-counts.abc123] " "$(would /nowhere//sb-counts.abc123 "")"
 is "S ...what was written down goes first"       "K201 K202 K103 K105 RM[$g] " "$(would "$g" " 201" 202)"
-is "S ...of that, a word, a -1, a 0 and a 1 are no pids" "K203 K103 K105 RM[$g] " "$(would "$g" " abc -1 0 1" "12x${nl}-1${nl}${nl}203${nl}01")"
+is "S ...of that, a word, a -1, a 0 and a 1 are no pids" "K203 K103 K105 RM[$g] " "$(would "$g" " abc -1 0 1 $$" "12x${nl}-1${nl}${nl}203${nl}01")"
+mkdir -p "$TD/digits"; : > "$TD/digits/4242"
+is "S a pattern is no pid, though a file here is named so" "K103 K105 RM[$g] " "$(cd "$TD/digits" && would "$g" " ?242" "[0-9]242")"
 for b in "" / /nowhere -e "$nl$g" "/nowhere/$nl/sb-counts.abc123" "$g$nl" sb-counts.abc123 ./sb-counts.abc123 "$g/tmp" "$g/" /nowhere/sb-counts.a/b/cd \
-  /nowhere/sb-counts.a..... /nowhere/sb-counts.abc12 /nowhere/sb-counts.abc1234 /nowhere/sb-counts. '/nowhere/sb-counts.??????' /nowhere/xsb-counts.abc123; do
-  is "S not its folder [${b//$nl/<newline>}]: nothing, not even what was written down" "" "$(would "$b" " 201" 202)"
+  /nowhere/../sb-counts.abc123 /../sb-counts.abc123 /nowhere/sb-counts.abc12é /nowhere/sb-counts.a..... /nowhere/sb-counts.abc12 /nowhere/sb-counts.abc1234 /nowhere/sb-counts. '/nowhere/sb-counts.??????' /nowhere/xsb-counts.abc123; do
+  is "S not its folder [${b//$nl/<newline>}]: nothing, not even what was written down" "" "$({ LC_ALL=en_US.UTF-8; } 2>/dev/null; would "$b" " 201" 202)"
 done
+is "S the counter of a wrapper: its child, a number, and nobody else's" "4242 " "$( { printf '%s 77 python3 /x/sb-tap.a/f\n' abc 12x -1 0 1 '*' 4242; printf '4243 78 python3 /x/sb-tap.b/f\n4244 77 python3 /x/other\n'; } | tap_of 77 | tr '\n' ' ')"
 is "S with no folder, the listing names nobody"  "" "$(printf '%s\n' "$all" | named_in "")"
 is "S a pid written down is ended once, not again after the next arm" "K201 K202 " "$( ( stubs; KEEP=" 201"; echo 202 > "$TD/strays"; sweep; sweep ) 2>/dev/null )"
+is "S ...and patterns work again for the next arm" "on" "$( ( stubs; KEEP=" 201"; sweep > /dev/null; [ "${-#*f}" = "$-" ] && echo on || echo OFF ) 2>/dev/null )"
 is "S ...and before the next arm starts" "K201 next " "$( ( stubs; KEEP=""; arm_s1(){ KEEP="$KEEP 201"; }; arm_s2(){ printf 'next '; }; ONLY="s1 s2" arms ) 2>/dev/null )"
 }
 # ── C1: every shape, in one stream (and C4 on the same log) ──
@@ -239,11 +262,11 @@ is "C7 ...and nothing is left in TMPDIR" 0 "$(ls "$TD/t7" | wc -l | tr -d ' ')"
 arm_C8(){
 fresh; STUB='sleep 60 & echo $! | tee "'"$TD"'/stray.pid" >> "$TD/strays"; echo "warning: A.lean:1:2: x"; exit 0'
 W > "$TD/c8.log" 2>&1 & w=$!; KEEP="$KEEP $w"
-if bounded 10 "$w"; then ok "C8 a stray child holding the output does not hold the wrapper"; else no "C8 stray child" "the wrapper was still waiting after 10 s"; fi
+if bounded 10 "$w"; then ok "C8 a stray child holding the output does not hold the wrapper"; else no "C8 a stray child holding the output" "the wrapper was still waiting after 10 s"; fi
 st=$(cat "$TD/stray.pid" 2>/dev/null); KEEP="$KEEP $st"
 is "C8 ...and the stray was really alive, and the line counted" "alive $E warn=1 (lake 1 + lean 0; plain 1)" "$(alive "$st" && echo alive || echo GONE) $(counts "$TD/c8.log" | sed 's/^saltbuild COUNTS //')"
 "$FLOCK" -w 1 "$LK.flk" true && ok "C8 ...and the lock is free" || no "C8 lock" "still held"
-kill -KILL "$st" 2>/dev/null
+end KILL "$st"
 fresh; STUB='( yes stray 2>/dev/null | head -c 100000000 ) & echo $! >> "$TD/strays"; echo "warning: A.lean:1:2: x"; sleep 0.5; exit 0'
 W > "$TD/c8b.log" 2>&1; is "C8 a stray child still writing: the wrapper ends, EXIT last" "0 saltbuild EXIT=0" "$? $(tail -1 "$TD/c8b.log")"
 # A live writer leaves gaps, and the counter ends at the first one; its BOUND is met only by an output that is never empty. So
@@ -290,7 +313,7 @@ mkdir -p "$TD/nopy"; for t in bash cat cut date dirname basename readlink flock 
 fresh; PATH="$TD/nopy" W > "$TD/c10.log" 2>&1; nt "no python3" $? "$TD/c10.log" "no python3"
 if [ "$(id -u)" = 0 ]; then echo "  note: C10 unwritable TMPDIR not run as root"; else
   fresh; TMPDIR="$TD/ro" W > "$TD/c10.log" 2>&1; nt "an unwritable TMPDIR" $? "$TD/c10.log" "no FIFO could be made under TMPDIR"; fi
-fresh; STUB='echo "error: A.lean:1:2: x"; sleep 0.5; kill -KILL $(ps -axo pid,ppid,command | awk -v w=$PPID "\$2==w && /sb-tap\\./ {print \$1}"); exit 4'
+fresh; STUB='echo "error: A.lean:1:2: x"; sleep 0.5; kill -KILL $(ps -axo pid,ppid,command | tap_of $PPID); exit 4'
 W > "$TD/c10.log" 2>&1; nt "the counter killed mid-run" $? "$TD/c10.log" "the counter ended early, rc 137"
 }
 # ── C11: a terminal ──
@@ -350,7 +373,7 @@ fresh; STUB='i=0; while [ $i -lt 400000 ]; do echo "line .......................
 if bounded 15 "$w"; then ok "C14 the reader goes away: the wrapper ends"; else no "C14 the reader goes away" "still running after 15 s"; fi
 "$FLOCK" -w 5 "$LK.flk" true && ok "C14 ...and the lock is free" || no "C14 lock" "still held"
 is "C14 ...and a count cut short is not given as a count" "saltbuild COUNTS not taken (a reader of this output went away)" "$(counts "$TD/c14.err")"
-kill -KILL "$(cat "$TD/lake.pid" 2>/dev/null)" 2>/dev/null
+end KILL "$(cat "$TD/lake.pid" 2>/dev/null)"
 }
 # ── C15/C16: fds, then the orphan case ──
 arm_C15(){
@@ -358,11 +381,11 @@ fresh; STUB='echo "error: A.lean:1:2: x"; sleep 60'
 ( cd "$R" && BASH_ENV= HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec bash "${SBX:-$SB}" ) > "$TD/c15.log" 2>&1 &
 w=$!; KEEP="$KEEP $w"; k=0; while [ ! -s "$TD/lake.pid" ] && [ "$k" -lt 300 ]; do sleep 0.1; k=$((k+1)); done
 lp=$(cat "$TD/lake.pid" 2>/dev/null); KEEP="$KEEP $lp"
-cp=$(ps -axo pid,ppid,command | awk -v w="$w" '$2==w && /sb-tap\./ {print $1}' | head -1); KEEP="$KEEP $cp"
+cp=$(ps -axo pid,ppid,command | tap_of "$w" | head -1); KEEP="$KEEP $cp"
 fd_has "$w" "$LK.flk"; a=$?; fd_has "$lp" "$LK.flk"; b=$?; if [ -n "$cp" ]; then fd_has "$cp" "$LK.flk"; c=$?; else c=nopid; fi
-[ -n "$cp" ] && kill -TERM "$cp"; sleep 0.5; is "C15 a TERM to the counter does not end it (lake would lose its output)" alive "$([ -n "$cp" ] && alive "$cp" && echo alive || echo GONE)"
+end TERM "$cp"; sleep 0.5; is "C15 a TERM to the counter does not end it (lake would lose its output)" alive "$([ -n "$cp" ] && alive "$cp" && echo alive || echo GONE)"
 is "C15 the lock's fd: open in the wrapper (control), closed in lake and in the counter" "0 1 1" "$a $b $c"
-kill -KILL "$w"; k=0; while { alive "$lp" || alive "$cp"; } && [ "$k" -lt 50 ]; do sleep 0.1; k=$((k+1)); done
+end KILL "$w"; k=0; while { alive "$lp" || alive "$cp"; } && [ "$k" -lt 50 ]; do sleep 0.1; k=$((k+1)); done
 is "C16 the wrapper SIGKILLed: lake and the counter are gone within 5 s" "gone gone" "$(alive "$lp" && echo ALIVE || echo gone) $( [ -n "$cp" ] && { alive "$cp" && echo ALIVE || echo gone; } || echo nopid )"
 "$FLOCK" -w 5 "$LK.flk" true && ok "C16 ...and the lock is free" || no "C16 lock" "still held"
 }
@@ -370,7 +393,7 @@ arm_C16(){
 mkdir -p "$TD/t16"; fresh; STUB='echo x; sleep 60'
 ( cd "$R" && BASH_ENV= TMPDIR="$TD/t16" HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec bash "${SBX:-$SB}" ) > "$TD/c16.log" 2>&1 &
 w=$!; KEEP="$KEEP $w"; k=0; while [ ! -s "$TD/lake.pid" ] && [ "$k" -lt 300 ]; do sleep 0.1; k=$((k+1)); done
-a=$(ls "$TD/t16" | wc -l | tr -d ' '); kill -TERM "$w"; wait "$w"; b=$?; k=0; lp=$(cat "$TD/lake.pid"); while alive "$lp" && [ "$k" -lt 50 ]; do sleep 0.1; k=$((k+1)); done
+a=$(ls "$TD/t16" | wc -l | tr -d ' '); end TERM "$w"; wait "$w"; b=$?; k=0; lp=$(cat "$TD/lake.pid"); while alive "$lp" && [ "$k" -lt 50 ]; do sleep 0.1; k=$((k+1)); done
 is "C16 a TERM: rc 143, lake gone, and the counter's directory (control: 1 while it ran) is removed" "1 143 gone 0" "$a $b $(alive "$lp" && echo ALIVE || echo gone) $(ls "$TD/t16" | wc -l | tr -d ' ')"
 }
 
@@ -417,7 +440,7 @@ exec sleep 60
 fresh; rm -f -- "${TD:?}/c19.py.pid"; STUB='echo ok'
 ( cd "$R" && BASH_ENV= PATH="$B19:$PATH" HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec bash "${SBX:-$SB}" ) > "$TD/c19.log" 2>&1 &
 w=$!; KEEP="$KEEP $w"; k=0; while [ ! -s "$TD/c19.py.pid" ] && [ "$k" -lt 100 ]; do sleep 0.05; k=$((k+1)); done
-pp=$(cat "$TD/c19.py.pid" 2>/dev/null); sleep 0.2; kill -TERM "$w"; wait "$w"; b=$?
+pp=$(cat "$TD/c19.py.pid" 2>/dev/null); sleep 0.2; end TERM "$w"; wait "$w"; b=$?
 k=0; while alive "$pp" && [ "$k" -lt 20 ]; do sleep 0.1; k=$((k+1)); done
 is "C19 a TERM while the counter is not ready: the wrapper ends 143 and the counter (control: it started) is gone" "started 143 gone" "$([ -n "$pp" ] && echo started || echo NOT-STARTED) $b $(alive "$pp" && echo ALIVE || echo gone)"
 }
@@ -437,7 +460,7 @@ printf '#!/bin/bash
 fresh; rm -f -- "${TD:?}/c20.ends"; STUB='echo ok; exec sleep 30'
 ( cd "$R" && BASH_ENV= PATH="$B20:$PATH" HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec bash "${SBX:-$SB}" ) > "$TD/c20.log" 2>&1 &
 w=$!; KEEP="$KEEP $w"; k=0; while [ ! -s "$TD/lake.pid" ] && [ "$k" -lt 100 ]; do sleep 0.05; k=$((k+1)); done
-sleep 0.3; kill -TERM "$w"; wait "$w"; b=$?
+sleep 0.3; end TERM "$w"; wait "$w"; b=$?
 k=0; while [ ! -s "$TD/c20.ends" ] && [ "$k" -lt 50 ]; do sleep 0.1; k=$((k+1)); done
 e=$(LC_ALL=C command grep -c '^counter rc=' "$TD/c20.ends" 2>/dev/null); k9=$(LC_ALL=C command grep -c '^counter rc=137$' "$TD/c20.ends" 2>/dev/null)
 is "C20 a TERM while the counter is READY: the wrapper ends 143 and the counter ends by itself, not by SIGKILL (ends · KILLed)" "143 1 0" "$b ${e:-0} ${k9:-0}"
@@ -459,7 +482,7 @@ mk_b21
 fresh; rm -f -- "${TD:?}/c21.child.pid"; STUB='echo ok'
 ( cd "$R" && BASH_ENV= PATH="$B21:$PATH" HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec bash "${SBX:-$SB}" ) > "$TD/c21.log" 2>&1 &
 w=$!; KEEP="$KEEP $w"; k=0; while [ ! -s "$TD/c21.child.pid" ] && [ "$k" -lt 100 ]; do sleep 0.05; k=$((k+1)); done
-cp=$(cat "$TD/c21.child.pid" 2>/dev/null); sleep 0.2; kill -TERM "$w"; wait "$w"; b=$?
+cp=$(cat "$TD/c21.child.pid" 2>/dev/null); sleep 0.2; end TERM "$w"; wait "$w"; b=$?
 k=0; while alive "$cp" && [ "$k" -lt 20 ]; do sleep 0.1; k=$((k+1)); done
 is "C21 a TERM while a FORKING counter is not ready: the wrapper ends 143 and the counter's child (control: it started) is gone" "started 143 gone" "$([ -n "$cp" ] && echo started || echo NOT-STARTED) $b $(alive "$cp" && echo ALIVE || echo gone)"
 }
@@ -486,7 +509,7 @@ exec sleep 60
 fresh; rm -f -- "${TD:?}/c22.py.pid"; STUB='echo ok'
 ( cd "$R" && BASH_ENV= PATH="$B22:$PATH" HOME="$H" SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$TD/lock.log" SALTBUILD_AUDITLOG="$TD/audit.log" SEAT=countstest STUB="$STUB" exec "$RP" -I -c "$DFL" "${SBX:-$SB}" ) > "$TD/c22.log" 2>&1 &
 w=$!; KEEP="$KEEP $w"; k=0; while [ ! -s "$TD/c22.py.pid" ] && [ "$k" -lt 100 ]; do sleep 0.05; k=$((k+1)); done
-pp=$(cat "$TD/c22.py.pid" 2>/dev/null); sleep 0.2; kill -HUP "$w"; wait "$w"; b=$?
+pp=$(cat "$TD/c22.py.pid" 2>/dev/null); sleep 0.2; end HUP "$w"; wait "$w"; b=$?
 k=0; while alive "$pp" && [ "$k" -lt 20 ]; do sleep 0.1; k=$((k+1)); done
 is "C22 a HUP while the counter is not ready: the wrapper ends 129 and the counter (control: it started) is gone" "started 129 gone" "$([ -n "$pp" ] && echo started || echo NOT-STARTED) $b $(alive "$pp" && echo ALIVE || echo gone)"
 }
@@ -495,10 +518,31 @@ arms(){ local a; for a in ${ONLY:-S C1 C2 C3 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 
 if [ -z "${SBX:-}" ] && [ "${2:-}" != "--no-mutants" ]; then
   echo "saltbuild-counts-test: arms against $SB"
   arms
-  M="$TD/mut"; mkdir -p "$M"; cp "$(dirname "$SB")"/*.sh "$M/" 2>/dev/null
-  mutant(){ # mutant <name> <the red arm's label, its id first> <old> <new> [<old2> <new2>]; only that arm is run, on the copy
+  M="$TD/mut"; J="${COUNTS_JOBS:-4}"; MP=""; MN=0; mkdir -p "$M/control"; cp "$(dirname "$SB")"/*.sh "$M/control/" 2>/dev/null
+  case "$J" in ''|*[!0-9]*|0*) echo "COUNTS_JOBS must be a whole number above 0, got [$J]" >&2; exit 1 ;; esac
+  arm_on(){ # arm_on <the wrapper> <arm id> <out>: that arm alone, in a shell of its own. $M in its command line is what lets cleanup find it
+    ONLY="$2" SBX="$1" W_TICKS=300 bash "$0" "$SB" --no-mutants "$M" > "$3" 2>&1
+  }
+  said(){ command grep -a "^  $1 " "$3" | command grep -a -cF -- "  $1 $2"; }   # said <PASS|FAIL> <label> <out> -> how many arms of that label
+  judge(){ # judge <folder> <name> <label> -> <folder>/res: "ok" or "no", the arm's name, and why
+    #   A red control sets the pair aside, and it runs again, three times at most; the line says so. (C17 is red on macOS now and then: see the arm)
+    local d="$1" v=no why t=0 set=""
+    while t=$((t+1)); do
+      arm_on "$M/control/saltbuild.sh" "${3%% *}" "$d/control.out" & arm_on "$d/saltbuild.sh" "${3%% *}" "$d/mutant.out"; wait
+      [ "$t" -ge 3 ] || [ "$(said FAIL "$3" "$d/control.out")" = 0 ] && break
+      set=" ($t set aside: the control was red)"
+    done
+    if [ "$(said PASS "$3" "$d/mutant.out")$(said FAIL "$3" "$d/mutant.out")" = 00 ]; then why="NOT RUN: no arm printed '$3'"
+    elif [ "$(said FAIL "$3" "$d/control.out")" != 0 ] || [ "$(said PASS "$3" "$d/control.out")" = 0 ]; then
+      why="the control is not green: $3 on the unchanged wrapper, beside it: $(command grep -a '^  FAIL' "$d/control.out" | cut -c1-160 | head -2 | tr '\n' '|')"
+    elif [ "$(said FAIL "$3" "$d/mutant.out")" = 0 ]; then why="$3 stayed green: $(command grep -a '^  FAIL' "$d/mutant.out" | cut -c1-120 | head -3 | tr '\n' '|')"
+    else v=ok; why="$3 is red$set"; fi
+    printf '%s\n' "$v" "CM $2" "$why" > "$d/res.part"; mv "$d/res.part" "$d/res"
+  }
+  mutant(){ # mutant <name> <the red arm's label, its id first> <old> <new> [<old2> <new2>]; only that arm is run, on a copy of its own
     #   A second pair makes one mutant of two edits (a MOVE: kent's W1); each old must occur exactly once, or it is ROTTED.
-    python3 -I - "$SB" "$M/saltbuild.sh" "${@:3}" <<'PY' || { no "CM $1" "ROTTED: the target text does not occur exactly once"; return; }
+    MN=$((MN+1)); local d="$M/$MN"; mkdir -p "$d"; cp "$M/control"/*.sh "$d/"
+    python3 -I - "$SB" "$d/saltbuild.sh" "${@:3}" <<'PY' || { printf '%s\n' no "CM $1" "ROTTED: the target text does not occur exactly once" > "$d/res"; return; }
 import sys
 src = open(sys.argv[1]).read(); edits = sys.argv[3:]
 if not edits or len(edits) % 2: sys.exit(1)   # a text with no partner would be dropped, and an unchanged copy would pass for a mutant
@@ -507,19 +551,18 @@ for old, new in zip(edits[0::2], edits[1::2]):
     src = src.replace(old, new, 1)
 open(sys.argv[2], "w").write(src)
 PY
-    mo=$(ONLY="${2%% *}" SBX="$M/saltbuild.sh" bash "$0" "$SB" --no-mutants 2>&1); mr=$(printf '%s\n' "$mo" | command grep '^  FAIL' | command grep -cF -- "FAIL $2")
-    if [ "$mr" -gt 0 ]; then ok "CM $1: $2 is red"
-    elif ! printf '%s\n' "$mo" | command grep -qF -- "  PASS $2"; then no "CM $1" "NOT RUN: no arm printed '$2'"
-    else no "CM $1" "$2 stayed green: $(printf '%s\n' "$mo" | command grep '^  FAIL' | cut -c1-120 | head -3 | tr '\n' '|')"; fi
+    while [ "$(jobs -rp | command grep -cxF -- "$MP")" -ge "$J" ]; do sleep 0.2; done
+    judge "$d" "$1" "$2" & MP="$MP
+$!"
   }
   mutant "the lean order is not counted"   "C2 alone: A.lean:3:4: error: x"   'if hits: n[3 * hits[0][1] + 1] += 1' 'pass'
   mutant "the lake order is not counted"   "C2 alone: warning: A.lean:3:4: x" 'if LAKE[i].search(s): n[3 * i] += 1; return' 'pass'
   mutant "no end position"                 "C2 alone: A.lean:3:4-5:6: error"  'AT = rb":[0-9]+:[0-9]+(-[0-9]+:[0-9]+)?:"' 'AT = rb":[0-9]+:[0-9]+:"'
   mutant "always two streams"              "C6"                               'if [ /dev/fd/1 -ef /dev/fd/2 ]; then _tap_how=one' 'if false; then _tap_how=one'
-  mutant "a tee: it waits for end-of-file" "C8 stray child"                   'exec python3 -I -c "$SB_TAP" "$_tap_dir" $pairs )' ': > "$_tap_dir/ready"; exec cat "$_tap_dir/o" )'
+  mutant "a tee: it waits for end-of-file" "C8 a stray child holding"         'exec python3 -I -c "$SB_TAP" "$_tap_dir" $pairs )' ': > "$_tap_dir/ready"; exec cat "$_tap_dir/o" )'
   mutant "the counter keeps the lock fd"   "C15"                              'exec 9>&- 7>&- </dev/null; exec python3' 'exec 7>&- </dev/null; exec python3'
   mutant "no start check"                  "C10"                              'if [ ! -e "$_tap_dir/ready" ]; then' 'if false; then'
-  mutant "lake keeps the control fd"       "C8 stray child"                   'one) "$@" 9>&- 7>&- >' 'one) "$@" 9>&- >'
+  mutant "lake keeps the control fd"       "C8 a stray child holding"         'one) "$@" 9>&- 7>&- >' 'one) "$@" 9>&- >'
   mutant "no bound after lake's exit"      "C8 bound"                         'while left > 0:' 'while True:'
   mutant "a full non-blocking pipe ends it" "C9 a NON-BLOCKING"               'except BlockingIOError: select.select([], [fd], [])' 'except ZeroDivisionError: pass'
   mutant "no terminal check"               "C11 a terminal"                   'if [ -t 1 ]; then SB_TAPNO' 'if false; then SB_TAPNO'
@@ -547,6 +590,11 @@ PY
   mutant "COUNTS on stdout"                "C5 two streams: stdout"           'else ( echo "$_sb_cl" >&2 ); fi' 'else ( echo "$_sb_cl" ); fi'
   mutant "COUNTS not in a subshell"        "C17"                              'else ( echo "$_sb_cl" >&2 ); fi' 'else echo "$_sb_cl" >&2; fi'
   mutant "the rc is not lake's"            "C17"                              '  return "$rc"' '  return 0'
+  for p in $MP; do wait "$p"; done
+  k=0; while [ "$k" -lt "$MN" ]; do k=$((k+1))
+    { IFS= read -r v; IFS= read -r l; IFS= read -r why; } 2>/dev/null < "$M/$k/res" || { no "CM number $k" "no verdict was written"; continue; }
+    if [ "$v" = ok ]; then ok "$l: $why"; else no "$l" "$why"; fi
+  done
 else
   arms
 fi

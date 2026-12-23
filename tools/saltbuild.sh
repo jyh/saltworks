@@ -12,6 +12,54 @@
 # (file mode), repo HEAD, EXIT. Logging is best-effort and can never
 # change the exit code. The log is the replayable record that a given
 # audit RAN on given bytes — green-exit-≠-verification's paper trail.
+# >>> HOLD (2026-12-22): A FILE THAT IS PUT UP WHILE THE DISK IS SHORT, AND TAKEN AWAY WHEN IT IS NOT
+# While the file stands, nothing here starts: no build, no fetch, no copy of a reference's packages. The file itself can let a kind through, on a line of its own:
+#     ALLOW lean          a build or an audit may run        ALLOW lean 20       ...with 20 GiB or more free where it runs
+#     ALLOW fetch         --fetch may run                    ALLOW clone         the copy of a reference's packages may be made (BIRTH CLONE, below)
+#   Without such a line, presence alone holds; so does a file that can not be read, is no plain file or holds a NUL byte, and free space that can not be measured. Of two lines for one kind the stricter counts, and
+#   a line for this kind that only looks like one (`ALLOW lean 20GB`, a space at its end, small letters) holds, also beside a good one. tools/hold-check.sh of the seat tree has the same rule.
+# Asked here, before anything is written or a ticket is taken; again after each wait (the fleet lock, then the marker folder), since a hold can go up while a build waits an hour; before the
+#   copy; and once more at the door, right before lake starts. The answer is exit 75, as for every build that NEVER STARTED: the same command is run again later. It does not wait: a waiter
+#   would hold its place in the queue.
+# TWO PLACES ARE READ, and either one holds: under $HOME, and under the home folder that the account has. A seat can run with a HOME of its own, where no such file stands.
+# SALTBUILD_HOLD_FILE names another file, and then only that one is read; set and EMPTY means there is none (the suites, which must not depend on the box's disk).
+# LIMITS: a sandbox that hides the file reads "no hold", and so does a folder on its path that this user may not enter. An audit that has begun to build its imports is not asked again.
+SB_KIND=lean; [ "${1:-}" != --fetch ] || SB_KIND=fetch
+if [ -n "${SALTBUILD_HOLD_FILE+set}" ]; then HOLD_FILES=("$SALTBUILD_HOLD_FILE")
+else
+  _sb_h="$(eval "printf %s ~$(id -un 2>/dev/null | tr -cd 'A-Za-z0-9._-')" 2>/dev/null)"; HOLD_FILES=()
+  for _sb_d in "${HOME:-}" "$_sb_h"; do case "$_sb_d" in /*) HOLD_FILES=(${HOLD_FILES[@]+"${HOLD_FILES[@]}"} "$_sb_d/.fleet/watch/HOLD-LARGE-WRITES") ;; esac; done
+fi
+sb_free_gib() { # the GiB free here, whole; nothing when df does not say. Its columns are counted from the capacity (`97%`), for a device's name can hold a space
+  df -Pk . 2>/dev/null | awk 'NR == 2 { for (i = 5; i <= NF; i++) if ($i ~ /^[0-9]+%$/ && $(i-1) ~ /^[0-9]+$/ && $(i-2) ~ /^[0-9]+$/ && $(i-3) ~ /^[0-9]+$/) { print int($(i-1) / 1048576); exit } }'
+}
+sb_hold() { # sb_hold <where in the run> [<kind>] : 0 = nothing holds this run; 1 = held, and it has said why
+  local kind="${2:-$SB_KIND}" hf txt a odd min free why good
+  good="^ALLOW $kind( [0-9]{1,6})?\$"
+  for hf in ${HOLD_FILES[@]+"${HOLD_FILES[@]}"}; do
+    [ -n "$hf" ] || continue; [ -e "$hf" ] || [ -L "$hf" ] || continue
+    # The text once, each NUL as another byte: grep and bash 3.2 end a line or a word at a NUL, each in its own way, and `ALLOW lean`, NUL, anything passed (reader-gemini, on #209).
+    # A file that holds a NUL anywhere is no file of ours, and holds whole (gemini, @153,955,912).
+    txt=""; [ ! -f "$hf" ] || txt="$(LC_ALL=C tr '\000' '\001' < "$hf" 2>/dev/null)"
+    a="$(printf '%s\n' "$txt" | LC_ALL=C grep -aE "$good" | LC_ALL=C sort -k3,3n | tail -1)"
+    why="it has no line 'ALLOW $kind'"; [ -f "$hf" ] || why="it is no plain file"
+    odd="$(printf '%s\n' "$txt" | LC_ALL=C grep -aiE "^[^A-Za-z0-9]*ALLOW[^A-Za-z0-9]+$kind([^A-Za-z0-9_-]|\$)" | LC_ALL=C grep -avE "$good" | head -1)"
+    [ -z "$odd" ] || { a=""; why="it has a line for this kind that can not be read: '$(printf %s "$odd" | cut -c1-120)'"; }
+    case "$txt" in *$'\001'*) a=""; why="it holds a NUL byte" ;; esac
+    if [ -n "$a" ]; then
+      min="${a#ALLOW $kind}"; min="${min# }"; [ -n "$min" ] || continue
+      free="$(sb_free_gib)"
+      case "$free" in ''|*[!0-9]*) why="'$a', and the free space here could not be measured" ;;
+        *) [ "$free" -ge "$min" ] && continue; why="'$a', and $free GiB are free here" ;; esac      # ([ -ge ] reads 08 as 8, and what is no number holds)
+    fi
+    echo "saltbuild: ⛔ HELD $1 by $hf: $why"
+    echo "saltbuild:    it says: $(printf '%s\n' "$txt" | head -1 | cut -c1-200)"
+    echo "saltbuild EXIT=75 (HOLD: the $([ "$SB_KIND" = fetch ] && echo fetch || echo build) NEVER STARTED - this is NOT a build failure; RETRY the same command when the file is gone)"
+    return 1
+  done
+}
+sb_hold "before the queue" || exit 75
+# <<< HOLD
 # >>> NO-MATHLIB-BUILD CHECK (the helm's queue item, 2026-10-26 12:12; tools/saltbuild-mathlib-test.sh)
 # ⛔ A BUILD THAT WOULD COMPILE MATHLIB UNDER THE FLEET LOCK IS REFUSED UNLESS IT IS ASKED FOR. paper's builds compiled mathlib under this lock twice on
 #   2026-10-26 (06:3x, and ~20 min at 11:43), each in a worktree with no .lake, while its own card said "copy .lake first": a card did not stop it, the
@@ -120,6 +168,7 @@ print("OK " + os.path.join(ref, rpk))
               if [ -z "$_sb_lk" ] || [ -z "$_sb_fl" ]; then
                 echo "saltbuild: BIRTH-CLONE not taken: the fleet lock cannot be held for the copy (SALTBUILD_LOCK set but empty, or no flock(1))" >&2
               else
+                sb_hold "before the copy of the packages" clone || exit 75
                 ( "$_sb_fl" -n 8 || exit 3
                   [ -d "$_sb_lk" ] && exit 4
                   mkdir -p "$(dirname "$_sb_pk")" && cp -c -R "${_sb_why#OK }" "$_sb_pk" \
@@ -451,6 +500,13 @@ if ! "$FLOCK" -w "$MAXWAIT" 9; then
   echo "saltbuild EXIT=75 (LOCK-WAIT ABORT: the build NEVER STARTED - this is NOT a build failure; RETRY the same command)"
   exit 75
 fi
+# The hold is asked again: it can have gone up while this build waited. The flock goes with this process, the ticket with the trap.
+hold_again() { # after a wait: held now = the wait is given up, exit 75
+  _sb_held="$(sb_hold "with the fleet lock in hand")" && return 0
+  lock_log WAIT-ABORT stage=hold "waited=$(( $(date +%s) - LOCK_T0 ))s"
+  printf '%s\n' "$_sb_held"; exit 75
+}
+hold_again
 # ⛔⛔ WE NOW HOLD THE FLOCK, WHICH EXCLUDES EVERY *NEW* WRAPPER — AND NOTHING ELSE.
 # A wrapper that has not been pulled yet acquires by `mkdir "$LOCK"` and has never heard
 # of the flock. The two mechanisms DO NOT EXCLUDE EACH OTHER, so during the migration
@@ -465,6 +521,9 @@ fi
 # flock, and other new wrappers wait on the flock behind it.
 # The start-time stamp, in saltqueue.sh's exact form (so the two layers agree on what "the same process" means).
 sb_starttime() { ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
+# ps answers in the ASKER's time zone and language, so the stamp is also written, and compared first, in one of each
+# (saltqueue.sh's q__starttime_utc says why; this file must work without that one beside it).
+sb_starttime_utc() { local t; t="$(LC_ALL=C TZ=UTC0 sb_starttime "$1")"; [ -n "$t" ] && echo "utc $t"; }
 WAITED=0
 until mkdir "$LOCK" 2>/dev/null; do
   # A directory left by a CRASHED holder must still be reapable, or one dead old wrapper
@@ -491,23 +550,43 @@ until mkdir "$LOCK" 2>/dev/null; do
   #   this user owns, so a dead holder whose pid was reused kept the marker until MAXWAIT and every build aborted.
   #   Driven: a live pid with a wrong stamp waited 11 s to a 10 s MAXWAIT and aborted; now it is reaped at once.
   #   A holder stamps `start` beside `pid`. A marker with NO stamp is an older wrapper's and keeps the kill -0
-  #   judgement (interop, as the flock/marker pair itself is). A stamp that cannot be compared (ps refused, as
-  #   inside the bench sandbox) judges DEAD, saltqueue's direction: the claim then meets the same sandbox and
-  #   exits 75, and outside a sandbox ps answers.
-  holder_live() { # holder_live <marker-dir>
-    local pid st_then st_now
+  #   judgement (interop, as the flock/marker pair itself is).
+  # ⛔⛔ 2026-12-22 — A HOLDER THAT CAN NOT BE ASKED AFTER IS NOT A DEAD ONE. `kill -0` fails for a dead pid AND when
+  #   this process may not signal the holder (a sandbox), and ps may be refused there too. Both read as DEAD here, so
+  #   a build in a sandbox that allows $LOCK* removed a LIVE holder's marker and ran beside it (lock-test K1). DEAD
+  #   now needs evidence: "No such process", a start time that was READ and differs, or a pid that is another user's
+  #   process now. Anything else is UNMEASURED: the marker is not touched, and the build does NOT wait (it holds the
+  #   flock, and nothing inside the sandbox could end that wait: row LK): exit 75, which releases it.
+  holder_state() { # holder_state <marker-dir>: HS=live|dead|unmeasured; HS_WHY says why it could not be measured
+    local pid st_then st_utc st_now uid
+    HS=dead; HS_WHY=""
     pid="$(cat "$1/pid" 2>/dev/null)"
-    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
-    st_then="$(sed -n '1p' "$1/start" 2>/dev/null)"
-    [ -n "$st_then" ] || return 0
-    st_now="$(sb_starttime "$pid")"
-    [ "$st_then" = "$st_now" ]
+    case "$pid" in ''|*[!0-9]*|0*|????????*) return 0 ;; esac   # (kill -0 0 asks this process group, and says yes; 8 digits: no box gives such a pid)
+    if HS_WHY="$(LC_ALL=C kill -0 "$pid" 2>&1)"; then
+      case "$(ps -o stat= -p "$pid" 2>/dev/null)" in Z*) return 0 ;; esac   # ended, and its parent has not asked
+      st_then="$(sed -n '1p' "$1/start" 2>/dev/null)"; st_utc="$(sed -n '2p' "$1/start" 2>/dev/null)"
+      [ -n "$st_then" ] || { HS=live; return 0; }
+      st_now="$(sb_starttime_utc "$pid")"
+      if [ -n "$st_now" ]; then
+        if [ -n "$st_utc" ]; then [ "$st_now" = "$st_utc" ] && HS=live
+        # one line is an older wrapper's stamp: the same if it reads the same in UTC or here
+        elif [ "$st_now" = "utc $st_then" ] || [ "$(sb_starttime "$pid")" = "$st_then" ]; then HS=live; fi
+        return 0
+      fi
+      # No start time: it ended between the two questions, or ps is refused here. The kernel is asked again.
+      HS_WHY="$(LC_ALL=C kill -0 "$pid" 2>&1)" && HS_WHY="its start time can not be read"
+    fi
+    case "$HS_WHY" in *"No such process"*) return 0 ;; esac
+    uid="$(ps -o uid= -p "$pid" 2>/dev/null | tr -d ' ')"
+    case "$uid" in ''|*[!0-9]*) ;; *) [ "$uid" = "$(id -u)" ] || return 0 ;; esac
+    HS=unmeasured
   }
   claim_reap() {
     local pid claim err
     pid="$(cat "$LOCK/pid" 2>/dev/null)"
     # A live holder is refused outright: we never move a live lock in the common case.
-    if holder_live "$LOCK"; then return 1; fi
+    holder_state "$LOCK"
+    case "$HS" in live) return 1 ;; unmeasured) REAP_REFUSED_PID="$pid"; return 3 ;; esac
     claim="$LOCK.reaping.$$"
     rm -rf "$claim" 2>/dev/null
     if ! err="$(mv "$LOCK" "$claim" 2>&1)"; then
@@ -516,9 +595,10 @@ until mkdir "$LOCK" 2>/dev/null; do
       return 2
     fi
     pid="$(cat "$claim/pid" 2>/dev/null)"
-    if holder_live "$claim"; then
+    holder_state "$claim"
+    if [ "$HS" != dead ]; then
       mv "$claim" "$LOCK" 2>/dev/null || rm -rf "$claim"
-      return 1
+      return 1   # the loop asks again, and an unmeasured one then exits 75 above
     fi
     rm -rf "$claim"
     echo "saltbuild: reaped a marker whose holder (pid ${pid:-none}) is dead"
@@ -533,13 +613,19 @@ until mkdir "$LOCK" 2>/dev/null; do
     echo "saltbuild EXIT=75 (REAP REFUSED on a dead holder's marker: the build NEVER STARTED - any saltbuild run outside this sandbox reaps it; then RETRY the same command)"
     exit 75
   fi
+  if [ $_reap = 3 ]; then
+    lock_log WAIT-ABORT stage=holder-unmeasured "waited=$(( $(date +%s) - LOCK_T0 ))s" "holder=$REAP_REFUSED_PID"
+    echo "saltbuild: ⛔ the interop marker's holder (pid $REAP_REFUSED_PID) is UNMEASURED, not dead: this process may not ask after it ($HS_WHY). Its marker stands."
+    echo "saltbuild EXIT=75 (HOLDER UNMEASURED: the build NEVER STARTED - run the same command outside this sandbox, or RETRY when that build is done)"
+    exit 75
+  fi
   if [ $WAITED -ge $MAXWAIT ]; then
     lock_log WAIT-ABORT stage=marker "waited=$(( $(date +%s) - LOCK_T0 ))s" \
       "holder=$(cat "$LOCK/pid" 2>/dev/null || echo '?')"
     echo "saltbuild EXIT=75 (LOCK-WAIT ABORT on the interop marker, holder pid $(cat "$LOCK/pid" 2>/dev/null || echo '?'): the build NEVER STARTED - RETRY the same command)"
     exit 75
   fi
-  sleep 5; WAITED=$((WAITED+5))
+  sleep 5; WAITED=$((WAITED+5)); hold_again   # (this wait is asked after too)
   [ $((WAITED % 300)) -eq 0 ] && echo "saltbuild: waiting on the fleet lock (${WAITED}s)"
 done
 # ⛔⛔ THE MARKER WRITE IS PART OF THE ACQUIRE, NOT A COURTESY AFTER IT. 2026-10-13 17:27:03, gemini: a fenced build
@@ -569,7 +655,7 @@ if [ -n "$_mk_why" ]; then
   exit 75
 fi
 _sb_st="$(sb_starttime $$)"
-[ -n "$_sb_st" ] && { printf '%s\n' "$_sb_st" > "$LOCK/start"; } 2>/dev/null
+[ -n "$_sb_st" ] && { printf '%s\n%s\n' "$_sb_st" "$(sb_starttime_utc $$)" > "$LOCK/start"; } 2>/dev/null
 # ACQUIRED means BOTH mechanisms are held — the flock AND the interop marker. Logging it
 # after the flock alone would have named a moment at which another (old) wrapper could
 # still be building.
@@ -804,6 +890,9 @@ trap '_sb_signalled=1; lake_group_kill; release; exit 143' TERM
 #   lake_group_kill did not, so an unready counter lived on holding the caller's output (24.8 s), and lake's group waited for the
 #   watchdog's ~1 s. The queue phase above needs no HUP trap: its EXIT trap releases the ticket (measured on bash 3.2).
 trap '_sb_signalled=1; lake_group_kill; release; exit 129' HUP
+# At the door: a dead holder's marker can have been reaped since the hold was last asked after, with no wait between. The EXIT trap gives back the marker and the ticket,
+#   and leaves no P1 lease, as after a signal: a P1 that built nothing has no next call to keep a place for (lock-test L22).
+sb_hold "at the door, with the lock in hand" || { _sb_signalled=1; lock_log HELD-AT-THE-DOOR "waited=$(( $(date +%s) - LOCK_T0 ))s"; exit 75; }
 export LEAN_NUM_THREADS=4
 CAP=24000
 if [ "$1" = "--cap" ]; then CAP="$2"; shift 2; fi
