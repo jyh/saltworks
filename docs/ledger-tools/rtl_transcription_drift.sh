@@ -119,7 +119,8 @@ guard_region() {
   fi
   local a
   for a in "${ANCHORS[@]}"; do
-    if ! printf '%s\n' "$body" | grep -qF -- "$a"; then
+    # a here-string and no pipe: see (iii-c) in the selftest
+    if ! grep -qF -- "$a" <<<"$body"; then
       echo "⛔ REFUSING — anchor absent from the extracted region: '$a'" >&2
       echo "   The region no longer contains a construct this transcription is ABOUT," >&2
       echo "   so the region is the wrong region even if it is large. Fix the extractor." >&2
@@ -273,6 +274,16 @@ sed 's/always @(posedge clk)/always @(negedge NOPE)/' "$RTL" > "$TMP/noanchor.v"
 rc=$(check "$TMP/noanchor.v" >/dev/null; echo $?)
 [ "$rc" = "3" ] && ok "✅" "(iii-b) anchor-less region REFUSED exit=3" \
                 || bad "(iii-b) anchor-less region gave exit=$rc, expected 3"
+
+# (iii-c) A LONG REGION WITH EVERY ANCHOR IN IT MUST NOT BE REFUSED (2026-12-23).
+#   The anchor test was `printf | grep -q` under `pipefail`: grep ends at its first match, and a
+#   printf that still writes dies of the closed pipe (141), which read as "anchor absent". On the
+#   real region that was a race, seen once on a busy machine: 2 of 18,000 tests under load, 0 of
+#   8,000 at rest. 20,000 lines behind the anchors make it certain, so this arm needs no luck.
+{ cat "$RTL"; awk 'BEGIN { for (i = 0; i < 20000; i++) print "wire filler_" i ";" }'; } > "$TMP/long.v"
+rc=$(check "$TMP/long.v" >/dev/null; echo $?)
+[ "$rc" = "1" ] && ok "✅" "(iii-c) a long region is read whole: DRIFT exit=1" \
+                || bad "(iii-c) a long region with every anchor gave exit=$rc, expected 1 (3 = a false refusal)"
 
 # (iv) AN ABSENT PIN MUST REFUSE, NOT READ AS AGREEMENT.
 grep -v 'RTL-PIN' "$LEAN" > "$TMP/nopin.lean"
