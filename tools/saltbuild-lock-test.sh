@@ -12,6 +12,7 @@
 # ⭐ AND EVERY ABORT ARM ALSO ASSERTS THAT `ACQUIRED` IS ABSENT. "It logged an abort" and "it
 #   did not also think it acquired the lock" are different claims, and only the pair is news.
 set -u
+export SALTBUILD_HOLD_FILE=""   # (a hold that stands on this box must not decide an arm; the lock test's section L makes its own)
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 SB="${1:-$HERE/saltbuild.sh}"
 case "$(basename "$SB")" in saltbuild.sh) ;; *) SB="$HERE/saltbuild.sh" ;; esac
@@ -467,6 +468,37 @@ for w in "0 stamped" "0 unstamped" "2147483648 stamped" "2147483648 unstamped"; 
   [ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -ge 1 ] && [ "$dt" -lt 5 ] && ok "K6  a marker that holds a pid that no process has ($w) is no holder: reaped at once" || no "K6  ($w) rc=$rc in ${dt}s ACQUIRED=$(ev ACQUIRED) :: $(printf '%s' "$o" | tail -1 | cut -c1-120)"
 done
 kclear
+
+echo "== L — A HOLD FILE: WHILE IT STANDS NOTHING STARTS, UNLESS IT SAYS SO ITSELF (2026-12-22) =="
+HF="$TD/HOLD"; hold(){ printf 'HOLD on large writes, a test\n%s\n' "$1" > "$HF"; }
+LRUN(){ # LRUN <arg>... : a run under the hold file; sets o rc
+  : > "$LOG"; : > "$BUILT"; o=$( cd "$TD" && HOME="$GH" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=lseat SALTBUILD_HOLD_FILE="$HF" BASH_ENV="${LENV:-}" bash "$SB" "$@" 2>&1 ); rc=$?; }
+held(){ [ "$rc" = 75 ] && [ "$(ev ACQUIRED)" -eq 0 ] && [ ! -s "$BUILT" ] && [ -z "$(ls -d "$LK" "$LK".tkt.* 2>/dev/null)" ] && printf '%s' "$o" | grep -q '^saltbuild EXIT=75 (HOLD: '; }
+ran(){ [ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -eq 1 ] && [ -s "$BUILT" ]; }
+said(){ printf 'rc=%s ACQUIRED=%s built=[%s] :: %s' "$rc" "$(ev ACQUIRED)" "$(head -1 "$BUILT" | cut -c1-60)" "$(printf '%s' "$o" | tail -1 | cut -c1-150)"; }
+kclear; hold "UNTIL: the backup is complete"; LRUN K; held && [ ! -s "$LOG" ] && printf '%s' "$o" | grep -q 'HOLD on large writes, a test' && ok "L1  ⭐ a hold with no ALLOW line: exit 75 before the queue (the lock log is empty), no lake; its first line is printed" || no "L1  $(said)"
+rm -f -- "${HF:?}"; LRUN K; ran && ok "L1b CONTROL: the same run with the file gone builds" || no "L1b $(said)"
+kclear; hold "ALLOW lean"; LRUN K; ran && ok "L2  'ALLOW lean' lets a build through" || no "L2  $(said)"
+kclear; hold "ALLOW lean 999999"; LRUN K; held && printf '%s' "$o" | grep -Eq "'ALLOW lean 999999', and [0-9]+ GiB are free" && ok "L3  'ALLOW lean 999999' holds, and says how much is free" || no "L3  $(said)"
+hold "ALLOW lean 0"; LRUN K; ran && ok "L3b 'ALLOW lean 0' lets it through (the number is compared, not only read)" || no "L3b $(said)"
+kclear; printf 'df(){ return 1; }\n' > "$TD/no-df.sh"; hold "ALLOW lean 0"; LENV="$TD/no-df.sh" LRUN K; held && ok "L4  free space that can not be measured holds" || no "L4  $(said)"
+kclear; hold "ALLOW fetch"; LRUN K; held && ok "L5  'ALLOW fetch' does not let a build through" || no "L5  $(said)"
+LRUN --fetch update; ran && ok "L5b ...and does let a fetch through" || no "L5b $(said)"
+kclear; hold "ALLOW lean"; LRUN --fetch update; held && ok "L5c 'ALLOW lean' does not let a fetch through" || no "L5c $(said)"
+f=""; for w in "ALLOW lean twenty" " ALLOW lean" "ALLOW leaning" "ALLOW lean 5 or so" "no ALLOW lean"; do kclear; hold "$w"; LRUN K; held || f="$f [$w: $(said)]"; done
+[ -z "$f" ] && ok "L6  a line that only looks like ALLOW holds (five shapes)" || no "L6 $f"
+kclear; hold "ALLOW lean"; chmod 000 "$HF"; if [ -r "$HF" ]; then echo "  (L7 not asked: this user reads a mode-000 file)"; else LRUN K; held && ok "L7  a hold that can not be read holds" || no "L7  $(said)"; fi; chmod 600 "$HF"
+kclear; mkdir -p "$GH/.fleet/watch"; hold ""; cp "$HF" "$GH/.fleet/watch/HOLD-LARGE-WRITES"; : > "$LOG"; : > "$BUILT"
+o=$( cd "$TD" && unset SALTBUILD_HOLD_FILE; HOME="$GH" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=lseat bash "$SB" K 2>&1 ); rc=$?
+held && ok "L8  with nothing set, the file under the home folder is the one that is read" || no "L8  $(said)"; rm -f -- "${GH:?}/.fleet/watch/HOLD-LARGE-WRITES"
+# L9: the hold goes up while a build waits for the lock. A holder builds for 4 s; the second build is queued, then the file appears
+kclear; rm -f -- "${HF:?}"; : > "$LOG"; : > "$BUILT"
+( cd "$TD" && HOME="$GH" STUB_SLEEP=4 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SEAT=lholder bash "$SB" K > "$TD/l9h.out" 2>&1 ) & lh=$!; gwait "$BUILT" "seat=lholder"
+( cd "$TD" && HOME="$GH" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SEAT=lwaiter SALTBUILD_HOLD_FILE="$HF" bash "$SB" K > "$TD/l9w.out" 2>&1 ) & lw=$!; gwait "$TD/l9w.out" "QUEUED"; hold ""
+wait "$lw"; rc=$?; wait "$lh"
+[ "$rc" = 75 ] && grep -q '^saltbuild EXIT=75 (HOLD: ' "$TD/l9w.out" && ! grep -q 'seat=lwaiter' "$BUILT" && [ "$(field WAIT-ABORT stage)" = stage=hold ] && [ -z "$(ls -d "$LK" "$LK".tkt.* 2>/dev/null)" ] \
+  && ok "L9  ⭐ a hold that goes up while a build waits stops it at the lock: exit 75, logged, the lock and its ticket gone" || no "L9  rc=$rc, $(field WAIT-ABORT stage), left [$(ls -d "$LK" "$LK".tkt.* 2>/dev/null | tr '\n' ' ')] :: $(tail -1 "$TD/l9w.out" | cut -c1-150)"
+rm -f -- "${HF:?}"; kclear
 
 echo
 printf 'saltbuild-lock-test: %d/%d\n' "$pass" "$fail"

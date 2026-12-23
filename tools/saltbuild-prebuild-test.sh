@@ -29,6 +29,7 @@
 #       red; (c) the parser's refusal removed ⇒ P5 red; (d) the name-shape check removed ⇒ P10 red. A mutation that matches
 #       nothing is ROTTED and fails.
 set -u
+export SALTBUILD_HOLD_FILE=""   # (a hold that stands on this box must not decide an arm; the lock test's section L makes its own)
 SB="${1:-$(cd "$(dirname "$0")" && pwd)/saltbuild.sh}"
 FLOCK="$(command -v flock)" || { echo "SKIP: no flock(1) on PATH — saltbuild itself refuses to run here (exit 3: NOT a pass)"; exit 3; }
 command -v python3 >/dev/null || { echo "SKIP: no python3 — the wrapper refuses an audit without it (exit 3: NOT a pass)"; exit 3; }

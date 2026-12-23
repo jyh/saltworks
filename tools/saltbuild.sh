@@ -12,6 +12,35 @@
 # (file mode), repo HEAD, EXIT. Logging is best-effort and can never
 # change the exit code. The log is the replayable record that a given
 # audit RAN on given bytes — green-exit-≠-verification's paper trail.
+# >>> HOLD (2026-12-22): A FILE THAT IS PUT UP WHILE THE DISK IS SHORT, AND TAKEN AWAY WHEN IT IS NOT
+# While the file stands, nothing here starts: no build, no fetch, no clone of a reference's packages. The file itself can let a kind through, on a line of its own:
+#     ALLOW lean          a build or an audit may run        ALLOW lean 20       ...with 20 GiB or more free where it runs
+#     ALLOW fetch         --fetch may run                    ALLOW fetch 20
+#   Without such a line, presence alone holds; so does a file that can not be read, and free space that can not be measured.
+# Asked twice: here, before anything is written or a ticket is taken; and once the fleet lock is held, since a hold can go up while a build waits an hour for it.
+#   The answer is exit 75, as for every build that NEVER STARTED: the same command is run again later. It does not wait: a waiter would hold its place in the queue.
+# SALTBUILD_HOLD_FILE names another file; set and EMPTY means there is none (the suites, which must not depend on the box's disk).
+# LIMIT: a sandbox that hides the file reads "no hold".
+HOLD_FILE="${SALTBUILD_HOLD_FILE-${HOME:-}/.fleet/watch/HOLD-LARGE-WRITES}"
+SB_KIND=lean; [ "${1:-}" != --fetch ] || SB_KIND=fetch
+sb_hold() { # sb_hold <where in the run> : 0 = nothing holds this run; 1 = held, and it has said why
+  local kind="$SB_KIND" a min free why
+  [ -n "$HOLD_FILE" ] && [ -e "$HOLD_FILE" ] || return 0
+  a="$(grep -E "^ALLOW $kind( [0-9]{1,6})?\$" "$HOLD_FILE" 2>/dev/null | head -1)"
+  why="it has no line 'ALLOW $kind'"
+  if [ -n "$a" ]; then
+    min="${a#ALLOW $kind}"; min="${min# }"; [ -n "$min" ] || return 0
+    free="$(df -Pk . 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }')"
+    case "$free" in ''|*[!0-9]*) why="'$a', and the free space here could not be measured" ;;
+      *) [ "$free" -ge "$((10#$min))" ] && return 0; why="'$a', and $free GiB are free here" ;; esac
+  fi
+  echo "saltbuild: ⛔ HELD $1 by $HOLD_FILE: $why"
+  echo "saltbuild:    it says: $(head -1 "$HOLD_FILE" 2>/dev/null | cut -c1-200)"
+  echo "saltbuild EXIT=75 (HOLD: the $([ "$kind" = fetch ] && echo fetch || echo build) NEVER STARTED - this is NOT a build failure; RETRY the same command when the file is gone)"
+  return 1
+}
+sb_hold "before the queue" || exit 75
+# <<< HOLD
 # >>> NO-MATHLIB-BUILD CHECK (the helm's queue item, 2026-10-26 12:12; tools/saltbuild-mathlib-test.sh)
 # ⛔ A BUILD THAT WOULD COMPILE MATHLIB UNDER THE FLEET LOCK IS REFUSED UNLESS IT IS ASKED FOR. paper's builds compiled mathlib under this lock twice on
 #   2026-10-26 (06:3x, and ~20 min at 11:43), each in a worktree with no .lake, while its own card said "copy .lake first": a card did not stop it, the
@@ -450,6 +479,11 @@ if ! "$FLOCK" -w "$MAXWAIT" 9; then
   lock_log WAIT-ABORT stage=flock "waited=$(( $(date +%s) - LOCK_T0 ))s" "maxwait=${MAXWAIT}s"
   echo "saltbuild EXIT=75 (LOCK-WAIT ABORT: the build NEVER STARTED - this is NOT a build failure; RETRY the same command)"
   exit 75
+fi
+# The hold is asked again: it can have gone up while this build waited. The flock goes with this process, the ticket with the trap.
+if ! _sb_held="$(sb_hold "with the fleet lock in hand")"; then
+  lock_log WAIT-ABORT stage=hold "waited=$(( $(date +%s) - LOCK_T0 ))s"
+  printf '%s\n' "$_sb_held"; exit 75
 fi
 # ⛔⛔ WE NOW HOLD THE FLOCK, WHICH EXCLUDES EVERY *NEW* WRAPPER — AND NOTHING ELSE.
 # A wrapper that has not been pulled yet acquires by `mkdir "$LOCK"` and has never heard

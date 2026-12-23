@@ -389,7 +389,7 @@ def alone(gate, leak):
         wrong = []
         for what, want, before in [("a clean message", 0, "\n".join(MARKS)), ("a leak", 1, "")] + [(f"a leak behind {m!a}", 1, m) for m in MARKS]:
             r.add("a.txt", what, f"docs: x\n\n{before}\n{leak(r.w) if want else CLEAN}")
-            p = subprocess.run([sys.executable, "scripts/" + gate, "--range", "HEAD~1..HEAD"], cwd=r.W, env=ENV, capture_output=True, text=True, encoding="utf-8")
+            p = subprocess.run([sys.executable, "scripts/" + gate, "--range", "HEAD~1..HEAD"], cwd=r.W, env=ENV, capture_output=True)
             if p.returncode != want:
                 wrong.append(f"{what}: exit {p.returncode}, not {want}")
         return Alone(wrong)
@@ -448,8 +448,8 @@ def clean_merge_of_two_edits_of_one_file(r):
 
 def scan_alone(r, rng):
     p = subprocess.run([sys.executable, ".githooks/gate_scan.py", "push", "--trailers-gate", "scripts/check_commit_trailers.py", "--paths-gate",
-                        "scripts/check_private_paths.py", "--infra-gate", "scripts/check_infra_names.py", rng], cwd=r.W, env=ENV, capture_output=True, text=True, encoding="utf-8")
-    return p.returncode, p.stdout + p.stderr
+                        "scripts/check_private_paths.py", "--infra-gate", "scripts/check_infra_names.py", rng], cwd=r.W, env=ENV, capture_output=True)
+    return p.returncode, (p.stdout + p.stderr).decode("utf-8", "replace")
 
 
 def alone_scan_of_nothing(r):
@@ -467,13 +467,33 @@ def alone_scan_withholds_the_text(r):
 
 def alone_names_of_the_caller(r):
     """git gives a hook GIT_DIR and GIT_INDEX_FILE, and a hook may start this file: a repository that stands under both keeps every byte."""
-    v = pathlib.Path(r.W).with_name("victim")
+    v = os.path.join(os.path.dirname(r.W), "victim")
     shutil.copytree(r.W, v)
-    before = {f: f.read_bytes() for f in v.rglob("*") if f.is_file()}
+
+    def held():
+        return {f: f.read_bytes() for f in pathlib.Path(v).rglob("*") if f.is_file()}
+
+    before = held()
     p = subprocess.run([sys.executable, os.path.abspath(__file__), "--tree", r.W, "clean_push", "tip_path"], capture_output=True,
-                       env=dict(ENV, GIT_DIR=str(v / ".git"), GIT_INDEX_FILE=str(v / ".git" / "index")))
+                       env=dict(ENV, GIT_DIR=os.path.join(v, ".git"), GIT_INDEX_FILE=os.path.join(v, ".git", "index")))
     return Alone(([] if p.returncode == 0 else [f"exit {p.returncode}, not 0, under a caller's GIT_DIR"])
-                 + ([] if before == {f: f.read_bytes() for f in v.rglob("*") if f.is_file()} else ["the caller's repository was written to"]))
+                 + ([] if before == held() else ["the caller's repository was written to"]))
+
+
+def message_chat_url_without_its_scheme(r): return r.add("a.txt", msg="docs: x\n\nsee " + r.w.chat.split("//")[1])
+def message_windows_path_that_ends_at_a_root(r): return r.add("a.txt", msg="docs: x\n\nin ..\\" + r.w.path.split("/")[0])
+
+
+def alone_every_message_is_read(r):
+    """Each gate over two commits, with the leak in the message of the OLDER one: a reader that stops at the first message says clean."""
+    wrong = []
+    for script, leak in (("check_private_paths.py", "at " + r.w.path), ("check_commit_trailers.py", "see " + r.w.url),
+                         ("check_infra_names.py", f"the box {r.w.name} ran it"), ("check_pr_descriptions.py", f"for {r.w.lane} only")):
+        r.add("a.txt", script, "docs: x\n\n" + leak); r.add("a.txt", script + ", again")
+        p = subprocess.run([sys.executable, "scripts/" + script, "--range", "HEAD~2..HEAD"], cwd=r.W, env=ENV, capture_output=True)
+        if p.returncode != 1:
+            wrong.append(f"{script}: exit {p.returncode}, not 1")
+    return Alone(wrong)
 
 
 CASES = {k: v for k, v in list(globals().items())
