@@ -1,0 +1,16 @@
+the sort program: 480 bytes
+  host 1  right 0 of 200  sorted 0  most cycles 408  phase or type off 0  (expected none: ok)
+  host 2  right 200 of 200  sorted 200  most cycles 693  phase or type off 0  (expected all: ok)
+  host 3  right 200 of 200  sorted 200  most cycles 396  phase or type off 0  (expected all: ok)
+control, the first 12 comparators, inside 256 bytes: 240 bytes
+  host 1  right 200 of 200  sorted 0  most cycles 216  phase or type off 0  (expected all: ok)
+  host 2  right 200 of 200  sorted 0  most cycles 378  phase or type off 0  (expected all: ok)
+  host 3  right 200 of 200  sorted 0  most cycles 216  phase or type off 0  (expected all: ok)
+a jump of 252 bytes, then the sort program: 732 bytes
+  host 1  right 0 of 200  sorted 0  most cycles 484  phase or type off 0  (expected none: ok)
+  host 2  right 200 of 200  sorted 200  most cycles 700  phase or type off 0  (expected all: ok)
+  host 3  right 200 of 200  sorted 200  most cycles 400  phase or type off 0  (expected all: ok)
+a jump of 256 bytes, then the sort program: 736 bytes
+  host 1  right 0 of 200  sorted 0  most cycles 4000  phase or type off 0  (expected none: ok)
+  host 2  right 200 of 200  sorted 200  most cycles 700  phase or type off 0  (expected all: ok)
+  host 3  right 0 of 200  sorted 0  most cycles 4000  phase or type off 0  (expected none: ok)
