@@ -38,6 +38,7 @@ USUAL = {"propext", "Classical.choice", "Quot.sound"}
 # Scripts and a census that are run by name; `lake build` does not reach them, and no module imports them.
 NOT_BUILT = {
     "SaltWorks/Silicon/Formal/host_link/emit.lean",
+    "SaltWorks/Silicon/Formal/host_link/rules.lean",
     "SaltWorks/Silicon/Formal/refine_link/emit.lean",
     "SaltWorks/Silicon/Formal/refine_w2/vectors.lean",
     "docs/hdl-tools/reach_census.lean",
