@@ -8,6 +8,10 @@ its D4(f)/D4(h)/D6 mechanics. Constants: CLOCK_PERIOD 55 ns
 ports 0-3 = cells, 4 = edge-in, 5 = edge-out. All values int8 on the
 32-bit datapath (ruling #8).**
 
+> **📌 2026-12-23, after submission.** The submitted chip does not compute this network: a weight does not load as this page says, and a result
+> frame carries bits 6 to 13 of the accumulator. The chip sends one result frame, not four. See
+> [`ERRATUM-ndf-mac-weights-2026-12-23.md`](ERRATUM-ndf-mac-weights-2026-12-23.md).
+
 ## THE CLAIM, in one sentence
 
 A neural network on verified silicon where synchrony is COMPILE-TIME

@@ -16,6 +16,8 @@
 #   (3) ARM C MUST ACTUALLY ASSERT `sof` SEVERAL TIMES — a compliant host that never asserts
 #       passes VACUOUSLY, and "0 violations" would then be a statement about a host that did
 #       nothing. THE RULE MUST BE SHOWN TO PERMIT WORK, NOT MERELY TO FORBID IT.
+# WHAT A GREEN HERE PROVES: the checker catches a host that breaks the rule, and a host that keeps it still gets its work done. The rule
+#   is older than the adapter's repair of 2026-09-06, and the submitted chip (01e19f7) does not need it: see the note in the checker.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd); RTL="$HERE/../../RTL"
 SRC="$HERE/../wordonly/tb_plane32bus_lwsw.v"

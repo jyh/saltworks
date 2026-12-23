@@ -4,6 +4,9 @@
 the loaded address may stand between the two `LW`s, and there is now a form for `rd = rs1`. Every
 change is listed [at the end](#changes-of-2026-12-22).
 
+**Added 2026-12-23, later than the rest:** no instruction that writes `rs1` or reads `rd` may stand between
+the two `LW`s either, and no jump may enter between them or at the second.
+
 **Part:** `tt_um_saltworks_ndf_c32` on the Tiny Tapeout shuttle TTSKY26c. The erratum was written
 for the chip's own datasheet (`docs/info.md` in
 [`jyh/tt-neural-dataflow-fabric`](https://github.com/jyh/tt-neural-dataflow-fabric)), and Tiny
@@ -45,12 +48,13 @@ srl  t, t, n      # a logical shift of a non-negative value is the arithmetic sh
 xor  rd, t, s     # undo the complement
 # SRAI rd, x, k: the same, with  srli t, t, k  in the fourth line
 
-# LW rd, off(rs1): issue it twice, with rd != rs1; between the two, no other load
-# and no store to the loaded address
+# LW rd, off(rs1): issue it twice, with rd != rs1; between the two, no other load,
+# no store to the loaded address, and no instruction that writes rs1 or reads rd
 lw   rd, off(rs1) # rd receives the PREVIOUS load's word; this load's word is captured
 lw   rd, off(rs1) # rd receives the word captured by the first
 
-# if rd is rs1, load into x0 first: the base register is then still there for the second
+# if rd is rs1, load into x0 first: the base register is then still there for the second;
+# the same rule between the two, but rd still holds the address and may be read
 lw   x0, off(rs1) # this load's word is captured, as for any other rd
 lw   rd, off(rs1) # rd receives the word captured by the first
 ```
@@ -65,7 +69,12 @@ program on a corrected core gives identical results; and a single first `LW` sto
 the loaded address, `rd` still receives the word from before the store. Both were measured, and so
 was the form with `x0`, on 2026-12-22, on the same RTL and netlist, with nothing read from inside
 the design. By the source, only a load replaces the captured word. The host sees two loads, and
-`rd` gets the word of the first, which matters if a read has a side effect.
+`rd` gets the word of the first, which matters if a read has a side effect. So no instruction between
+the two may write `rs1`: the second `LW` would go to another address, and `rd` would still get the word
+of the first one. And none may read `rd`, which holds the previous load's word until the second `LW`.
+All of this is about the order in which instructions run, not the order in the listing: on every
+path to the second `LW`, the last load that ran must be the first one. So no jump or branch may enter between the two
+or at the second `LW`, and code called between the two must keep the same rule.
 
 Simulation samples operands and is not a proof. A C compiler emits `SRA`/`SRAI` for right shifts of
 signed values and `LW` for every word load, and we know of no compiler option that avoids them, so
@@ -106,6 +115,11 @@ A reader who had written none of this page compared it with the sources. These s
   the datasheet has had an addendum since 2026-12-21 that is not here.
 - **"Both reproduce from hash-verified objects"**: two objects are checked, and the command did not
   say that it needs a clone of the chip's repository.
+
+Added later on 2026-12-23, from a separate check. The page of 2026-10-05 said "issue it twice, with
+rd != rs1 and no other load between the two", and the correction of 2026-12-22 added the store. Neither
+named an instruction that writes `rs1` or reads `rd`, or said that the rule is about the order in which
+instructions run. Each of these gave wrong registers in simulation.
 
 Added above: the form for `rd = rs1`, the host's two loads, and the sub-word loads and stores of
 compiled code. Three things to know that are not in the text of 2026-10-05:

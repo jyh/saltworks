@@ -28,6 +28,10 @@
 // find the attempt already made and priced. Named in this directory's own
 // convention (cf. tb_retire_derivation_INCONCLUSIVE.v).
 // ⛔ DO NOT CITE A GREEN FROM THIS FILE. IT HAS NONE.
+//
+// DATED NOTE (2026-12-23): this refutes a stretch of phase 0, on the adapter of 2026-09-03. On the submitted
+// chip (01e19f7), which has the repair of 2026-09-06, `sof` in phase 2 of a fetch or load loop does serve as
+// a wait state; the chip's datasheet describes it.
 // ============================================================================
 module tb;
 

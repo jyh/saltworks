@@ -1,5 +1,10 @@
 # RP2040 PIO MEMORY SERVER FOR THE BYTE-PHASE BUS
 
+> **📌 2026-12-23, after submission: this firmware does not fit the submitted chip** (`tt_um_saltworks_ndf_c32`, `01e19f7`). Written for a load of two loops. The
+> submitted chip's load has one loop, so this firmware answers its loads with zero. The second loop was ratified for the adapter in this repository, and the chip
+> was submitted without it. How much memory a host can serve to that chip, and how, is in its datasheet:
+> [`docs/info.md`](https://github.com/jyh/tt-neural-dataflow-fabric/blob/main/docs/info.md), "How much memory a host can serve".
+
 Written against **ratified option (2)** — §7's "+4" second LOAD loop (council
 09/04 ruling (7), on silicon's signature 09/03 18:34:07 and compiler's 18:27,
 with compiler's two amendments).

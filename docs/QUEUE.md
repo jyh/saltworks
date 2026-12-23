@@ -1147,7 +1147,14 @@ OPEN ITEMS:
   `sof` arm of the arbitration **does not consult `retire`** while the ratified shape-A
   `loop_end` arm does, and `c_dmem_req` is a pure decode of `instr_r` that cannot fall
   until a new instruction is fetched — so `sof` at a retiring phase-3 edge **re-issues
-  a completed transaction**. Driven on the tracked combinational host, one variable:
+  a completed transaction**.
+  📌 *(2026-12-23, after submission: this holds for what was tried here, a stretch of phase 0 and
+  a pulse at phase 3, on the source of that day. On the submitted design (`01e19f7`), which has the
+  `fetch_owed` repair of 2026-09-06, a pulse of one cycle in phase 2 of a fetch or load loop starts
+  the loop again with the same address, and the program loses nothing but time. So it does serve as
+  a wait state. The chip's datasheet says how, and at what price:
+  [`docs/info.md`](https://github.com/jyh/tt-neural-dataflow-fabric/blob/main/docs/info.md), "How much
+  memory a host can serve".)* Driven on the tracked combinational host, one variable:
   control 21 LOAD / 43 STORE loops; one pulse at a RETIRING edge **20 / 45 (an entire
   extra store transaction, one load displaced)**; one pulse at a NON-retiring edge
   21 / 44 with **L5 RED**. ⇒ **BOTH POSITIONS DAMAGE THE STREAM.** ⛔⛔ **AND THE
