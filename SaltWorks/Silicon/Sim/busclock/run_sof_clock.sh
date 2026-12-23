@@ -27,6 +27,7 @@ compare(){ # compare <table name> <folder with the three rtl files> <lean file>
   vvp -n "$TD/t.vvp" > "$TD/cells" || { echo "⛔ $1: the simulation failed"; return 2; }
   python3 -I - "$1" "$3" "$TD/cells" <<'PY'
 import os, re, sys
+sys.stdout.reconfigure(errors="backslashreplace") # a locale without these signs: the hook's own print would end with 1
 sys.excepthook = lambda k, e, t: (print("⛔ %s: could not look: %s: %s" % (sys.argv[1], k.__name__, e), flush=True), os._exit(2))
 name, lean, cells = sys.argv[1:]
 m = re.search(r"-- SOFTABLE %s .*?\n(.*?)-- END SOFTABLE %s\n" % (name, name), open(lean, encoding="utf-8").read(), re.S)
@@ -107,6 +108,9 @@ open(sys.argv[2], "w", encoding="utf-8").write(s[:j] + "256" + s[j + 3:])
 PY
 compare master "$M" "$TD/l2" > "$TD/out" 2>&1; want_rc "one number of the table changed" 1 $?
 compare master "$M" "$TD/none" > "$TD/out" 2>&1; want_rc "a table file that is not there" 2 $?
+L1=$(locale -a 2>/dev/null | grep -iE '8859-?1$' | sed -n 1p) # python3 -I looks at the locale alone
+if [ -n "$L1" ]; then ( export LC_ALL="$L1"; compare master "$M" "$TD/none" ) > "$TD/out" 2>&1; want_rc "the same, in a locale without these signs" 2 $?
+else echo "  --   not run: the same in a locale without these signs (none here)"; fi
 compare master "$M" "$TD" > "$TD/out" 2>&1; want_rc "a table file that cannot be read" 2 $?
 if [ "$fail" = 0 ]; then echo "✅ every fault was seen, and the unchanged designs pass"; else echo "⛔ the comparison is not to be believed"; fi
 exit "$fail"
