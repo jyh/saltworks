@@ -44,8 +44,9 @@ grep -E 'mismatches=|F-FAIL|REPLAY' "$T/red.out" || true
 
 G=$(grep -c 'F-FAIL' "$T/green.out" || true)
 RF2=$(grep -c 'F-FAIL  F2' "$T/red.out" || true)
-if [ "$G" -eq 0 ] && [ "$RF2" -ge 1 ]; then
+# No FAIL line is not a pass: a program that crashed prints none. The shipped arm must end with the replay's own word.
+if [ "$G" -eq 0 ] && grep -qxF '==> FIRMWARE REPLAY: ALL PASS (6/6)' "$T/green.out" && [ "$RF2" -ge 1 ]; then
   echo "FIRMWARE_REPLAY=PASS (green 6/6; the mutation is CAUGHT by F2)"; exit 0
 else
-  echo "FIRMWARE_REPLAY=FAIL (green F-FAIL=$G, red F2 fails=$RF2)"; exit 1
+  echo "FIRMWARE_REPLAY=FAIL (green F-FAIL=$G, red F2 fails=$RF2, or the shipped arm did not end with ALL PASS)"; exit 1
 fi
