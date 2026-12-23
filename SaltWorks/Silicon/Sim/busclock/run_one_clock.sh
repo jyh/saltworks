@@ -9,7 +9,7 @@
 # worth much alone: a table that only the bench reads says nothing about the theorems, and one that only
 # the kernel reads says nothing about the chip.
 #
-# exit 0 agree · 1 a state differs · 2 could not look (no iverilog, no table, a wrong number of cells)
+# exit 0 agree · 1 a state differs · 2 could not look (no iverilog, no python3, no table, a wrong number of cells)
 # WHAT IT DOES NOT SEE: in_acc, instr_r and rdata_r (the adapter's data registers), reset, and which
 # instruction `req` and `we` decode. It never runs Lean: that the table is the model is the build's to say.
 set -uo pipefail
@@ -24,7 +24,8 @@ compare(){ # compare <table name> <rtl file> <lean file>
   iverilog -g2005 $def -o "$TD/t.vvp" "$HERE/tb_one_clock.v" "$2" 2> "$TD/err" || { echo "⛔ $1: it does not compile"; head -3 "$TD/err"; return 2; }
   vvp -n "$TD/t.vvp" > "$TD/cells" || { echo "⛔ $1: the simulation failed"; return 2; }
   python3 -I - "$1" "$3" "$TD/cells" <<'PY'
-import re, sys
+import os, re, sys
+sys.excepthook = lambda k, e, t: (print("⛔ %s: could not look: %s: %s" % (sys.argv[1], k.__name__, e), flush=True), os._exit(2))
 name, lean, cells = sys.argv[1:]
 m = re.search(r"-- TABLE %s .*?\n(.*?)-- END TABLE %s\n" % (name, name), open(lean, encoding="utf-8").read(), re.S)
 if not m: print("⛔ %s: no table of that name in %s" % (name, lean)); sys.exit(2)
@@ -55,7 +56,7 @@ if [ "${1:-}" != "--selftest" ]; then
   [ "$#" -eq 0 ] || { echo "usage: run_one_clock.sh [--selftest]" >&2; exit 2; }
   compare master "$M" "$LEAN"; a=$?
   compare submitted "$F" "$LEAN"; b=$?
-  if [ "$a" = 2 ] || [ "$b" = 2 ]; then exit 2; fi
+  if [ "$a" -gt 1 ] || [ "$b" -gt 1 ]; then exit 2; fi
   [ "$a$b" = 00 ]; exit
 fi
 
@@ -93,5 +94,7 @@ s = open(sys.argv[1], encoding="utf-8").read(); i = s.index("-- TABLE master"); 
 open(sys.argv[2], "w", encoding="utf-8").write(s[:j] + "92, 93" + s[j + 6:])
 PY
 compare master "$M" "$TD/l2" > "$TD/out" 2>&1; want_rc "one number of the table changed" 1 $?
+compare master "$M" "$TD/none" > "$TD/out" 2>&1; want_rc "a table file that is not there" 2 $?
+compare master "$M" "$TD" > "$TD/out" 2>&1; want_rc "a table file that cannot be read" 2 $?
 if [ "$fail" = 0 ]; then echo "✅ every fault was seen, and the unchanged files pass"; else echo "⛔ the comparison is not to be believed"; fi
 exit "$fail"

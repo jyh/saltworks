@@ -9,9 +9,10 @@
 # file and drives plane32bus (core32 + busadapt8) through them, one clock each. It also asks the core for
 # its decode of all 1,024 pairs of opcode and funct3, for the model has the decode and not the word.
 #
-# exit 0 agree · 1 something differs · 2 could not look (no iverilog, no table, a wrong number of cases)
+# exit 0 agree · 1 something differs · 2 could not look (no iverilog, no python3, no table, a wrong number of cases)
 # WHAT IT DOES NOT SEE: states of the bus that do not occur (run_one_clock.sh drives those), the
-# addresses, the data, reset, and `finished`, which is history and not a register. It never runs Lean.
+# addresses, the data, reset, and `finished`, which is history and not a register; nor a `load_beat` left
+# high under a fetch, for the code shows the beat of the kind that is on the bus. It never runs Lean.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../../.." && pwd)
 LEAN=${LEAN_TABLE:-$ROOT/SaltWorks/HDL/BusSof.lean}
@@ -25,7 +26,8 @@ compare(){ # compare <table name> <folder with the three rtl files> <lean file>
     || { echo "⛔ $1: it does not compile"; head -3 "$TD/err"; return 2; }
   vvp -n "$TD/t.vvp" > "$TD/cells" || { echo "⛔ $1: the simulation failed"; return 2; }
   python3 -I - "$1" "$3" "$TD/cells" <<'PY'
-import re, sys
+import os, re, sys
+sys.excepthook = lambda k, e, t: (print("⛔ %s: could not look: %s: %s" % (sys.argv[1], k.__name__, e), flush=True), os._exit(2))
 name, lean, cells = sys.argv[1:]
 m = re.search(r"-- SOFTABLE %s .*?\n(.*?)-- END SOFTABLE %s\n" % (name, name), open(lean, encoding="utf-8").read(), re.S)
 if not m: print("⛔ %s: no table of that name in %s" % (name, lean)); sys.exit(2)
@@ -64,7 +66,7 @@ if [ "${1:-}" != "--selftest" ]; then
   [ "$#" -eq 0 ] || { echo "usage: run_sof_clock.sh [--selftest]" >&2; exit 2; }
   compare master "$M" "$LEAN"; a=$?
   compare submitted "$F" "$LEAN"; b=$?
-  if [ "$a" = 2 ] || [ "$b" = 2 ]; then exit 2; fi
+  if [ "$a" -gt 1 ] || [ "$b" -gt 1 ]; then exit 2; fi
   [ "$a$b" = 00 ]; exit
 fi
 
@@ -104,5 +106,7 @@ s = open(sys.argv[1], encoding="utf-8").read(); i = s.index("-- SOFTABLE master"
 open(sys.argv[2], "w", encoding="utf-8").write(s[:j] + "256" + s[j + 3:])
 PY
 compare master "$M" "$TD/l2" > "$TD/out" 2>&1; want_rc "one number of the table changed" 1 $?
+compare master "$M" "$TD/none" > "$TD/out" 2>&1; want_rc "a table file that is not there" 2 $?
+compare master "$M" "$TD" > "$TD/out" 2>&1; want_rc "a table file that cannot be read" 2 $?
 if [ "$fail" = 0 ]; then echo "✅ every fault was seen, and the unchanged designs pass"; else echo "⛔ the comparison is not to be believed"; fi
 exit "$fail"
