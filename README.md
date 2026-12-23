@@ -11,15 +11,16 @@ RISC-V core beside it
 The processor was not verified before
 submission, and the neural half does not compute the network that it was built for. The two corrections
 below say what that means. No proof passed through human review, and no RTL was written by a human.
+Both statements rest on the author's word.
 The working discipline — the Salt
 method — rests on a proof kernel no hallucinated proof can pass: proved results
 travel between agents as kernel-checked artifacts, and human attention is meant for
 statements, designs, and rulings. Each check names what it covers, from the Lean 4
 kernel to SAT-checked equivalence at the silicon boundary; no chain of proof runs
 from application to silicon.
-We include the accounting: theorem provenance; a token meter, whose counting rules
-were written down on the campaign's first morning, after the work that it counts had
-begun, and amended by dated addenda; and error records. The error ledger that
+We include the accounting: theorem provenance; a token meter, whose window
+opened in the evening of 2026-08-05 and whose counting rules were written down about nine
+hours later and amended the same morning; and error records. The error ledger that
 [the paper](https://arxiv.org/abs/2608.21356) counts is the mathematics campaign's
 flags log, in the
 [salt repository](https://github.com/jyh/salt/blob/main/docs/blueprints/flags.md).
@@ -96,8 +97,8 @@ the correction of 2026-10-05 need a narrower reading:
 ## Correction, 2026-12-23: the MAC cells
 
 The neural half of the submitted chip does not compute the 2-2-1 network that its timetable was built for. Of the 256
-int8 weights, 0 and −1 load as sent and the others do not, and a result frame carries bits 6 to 13 of the accumulator, not its low
-byte. The cells can still test the sign of a weighted sum. This was found after submission, in simulation, and it is the same on the
+int8 weights, 0 and −1 load as sent and the others do not, and a result frame carries bits 6 to 13 of the accumulator, or 0 if it is negative, not its low
+byte. Under conditions that the erratum gives, the cells can still test the sign of a weighted sum. This was found after submission, in simulation, and it is the same on the
 submitted RTL and on the signed-off netlist. No theorem here is contradicted: the one about the cell starts with the
 weight in its register, and none is about the sequencer that loads it. The causes, what a host can still use, and why no check saw it are in
 [`docs/ERRATUM-ndf-mac-weights-2026-12-23.md`](docs/ERRATUM-ndf-mac-weights-2026-12-23.md).
@@ -128,7 +129,7 @@ Silicon-lane readers can start at the `silicon-*` documents under
   `lake build` replays the kernel's check of every module except the two
   generator scripts under `SaltWorks/Silicon/Formal/`, which write Verilog and
   test vectors when run and so build only by name.
-- [`docs/`](docs/) — the program's registers and records: preregistrations,
+- [`docs/`](docs/) — records that the program has published: preregistrations,
   evidence ledgers, design documents, and seat records, kept as the work
   happened.
 - [`tools/`](tools/) — the build wrapper, its queue, an environment probe and their
@@ -154,18 +155,18 @@ repository that rests on an axiom beyond Lean's usual three.
 ## The Salt method
 
 <!-- claim-check: not-a-claim: states the method's rule, not a claim about an artifact; the artifacts are cited in the table above -->
-The method makes three commitments. The first is a rule, not a report: a claim
+The method makes three commitments. The first is a rule, not a report: a mathematical claim
 counts only once it lands in the kernel, and nothing unverified accumulates into
 the record as checked; the first correction above says that the processor was not verified.
 Whatever the kernel cannot check is checked by structured opposition: designs receive
-adversarial refuter passes before execution, landings are witnessed
-independently, and measurements travel with the commands that produced them. These
+adversarial refuter passes before execution, landings (results merged
+into the record) are checked by a second agent, and measurements travel with the commands that produced them. These
 rules were not kept every time: the submitted processor core had no refuter pass and
-no registered acceptance criteria.
+no registered acceptance criteria, and some landings had no second verifier.
 Human attention is treated as the scarcest resource in the system, meant to be
 spent only on statements, designs, and rulings.
 
-**Every objective returns five artifacts:**
+**Every objective is meant to return five artifacts:**
 
 | Artifact | |
 |---|---|
@@ -181,7 +182,9 @@ specification *S*. A common example of such an *S′* is that the tests are
 formally proved: ⊢ *S* ⇒ *T(P)*, in other words, the system tests are formally
 proved.
 
-**Six required invariants** (tool-agnostic — what the method *is*):
+**Six required invariants** (tool-agnostic: what the method *is*, as ratified on
+2026-08-12; [its definition](https://github.com/jyh/salt/blob/main/docs/SALT-METHOD.md)
+has since gained two more):
 
 - **R1** — there are five artifacts (listed above), at every level from project
   design to component design.
@@ -200,13 +203,13 @@ proved.
   stated trust boundary with another discipline). A program's final deliverable
   carries no undischarged in-domain hypotheses.
 
-**Six advisory articles** (the reference configuration this case study ran and
-measured):
+**Six advisory articles** (the reference configuration of this case study, not kept
+every time, as said above; A1 and A5 are worded here as this program did them):
 
 - **A1** — a single orchestrator agent on the top model class performs the most
   complex design work, passes routine work to executor agents, and owns the
-  referee's own infrastructure; audit tooling is never owned by a seat it
-  audits.
+  referee's own infrastructure, the axiom-audit tactic included, although it also lands
+  some of the work that the tactic audits.
 - **A2** — executor agents are the workhorses — building, verifying, proving,
   refuting — and every task is classified by difficulty and priced before it is
   attempted.
@@ -216,7 +219,8 @@ measured):
   refutation part, iterated until dry, with acceptance criteria pre-registered
   before the artifact exists.
 - **A5** — human interaction is periodic and scheduled; this program held a
-  daily council with recorded rulings.
+  council with recorded rulings, 20 sittings in the 37 days to 2026-08-11 that the paper
+  measures, by the campaign's private registers.
 - **A6** — every landing is verified by a second agent that did not produce it. <!-- claim-check: not-a-claim: an invariant of the method, not a claim about an artifact -->
 
 ## Reading the record
@@ -228,7 +232,7 @@ live in `docs/`, and they are read differently:
   and the `*-PREREG-*` files): commitments written before their measurements ran.
   The first of these, which registers the token meter named above and the silence
   ledger (how long the agents ran between human inputs), is an exception: it was first
-  committed nine hours after the campaign's window had opened, and the salt
+  committed nine hours after the meter's window had opened, and the salt
   repository's record, which the silence ledger also reads, begins on 2026-07-23
   (ADDENDUM 6 of that file). Read these first when evaluating any
   claimed result; scores and retractions, where they exist, are usually in the same
@@ -251,11 +255,11 @@ the program continues.
 
 The work in this repository was produced by a human-directed fleet of AI agents
 (Claude, by Anthropic), with human direction and rulings throughout, and
-the Lean kernel as the final referee for all formal claims. The collaboration
+the Lean kernel as the final referee for every result in Lean. The collaboration
 methodology and its numbers of record are described in the paper,
 [AI with Authority, from Application to Silicon](https://arxiv.org/abs/2608.21356).
 Its version 2 is dated 2026-08-25, before the chip's final submission on 2026-09-07
-and before the corrections above.
+and before the corrections above. Where it and this page differ, this page is the later.
 
 ## License
 
