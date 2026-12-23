@@ -25,7 +25,9 @@ theorem survives unchanged** — the same route shape (B) took.
 ⛔ **THE BRIDGE IS THE PIECE THAT CAN FAIL**, and its failure would be a larger finding than this
 file: it would mean the loop model was never a faithful abstraction, not merely a narrower one.
 📌 **IT DID NOT FAIL** — `bridge_at_loop_start` holds on all 128 loop starts, so the loop model
-is faithful and every theorem in `BusFSM.lean` transfers.
+is faithful and every theorem in `BusFSM.lean` transfers. [2026-12-22: every theorem on `next`, that
+is: the bridge has no `sof` in it, and `next` is master's adapter, whose load takes one loop more than
+the submitted chip's.]
 
 📐 **ONE DEVIATION FROM `d8d3760`, RECORDED SO A READER CHECKING THE DESIGN AGAINST THIS FILE IS
 NOT LEFT TO WONDER.** The design priced the sweep at *"512 rows, × sof = 1024"*. This file sweeps
@@ -142,7 +144,11 @@ theorem bridge_at_loop_start :
 def rederive (d : Dec) : Kind :=
   if d.req then (if d.we then Kind.store else Kind.load) else Kind.fetch
 
-/-- The realign arm as LANDED: re-derive from `decode`, i.e. **with** the bypass. -/
+/-- The realign arm BEFORE shape (B): re-derive from `decode`, i.e. **with** the bypass.
+⚠️ **THIS LINE SAID "as LANDED" UNTIL 2026-12-22, AND IT WAS NOT.** The arm that landed also looks at
+`fetch_owed` and at the retiring edge; this one looks at neither. So what follows says why the
+window is a hazard, not what either adapter does in it. For that see `BusFSM.stepB` and
+`BusFSM.stepSubmitted`, and `BusSof.lean`, which puts them together with the decode. -/
 def sofKind (s : CycState) : Kind := rederive (decode s)
 
 /-- ⛔ THE MUTANT: the same arm with the **bypass DEFEATED** — always the previous decode. This
