@@ -109,6 +109,7 @@ import SaltWorks.HDL.TrapOrgan
 import SaltWorks.HDL.BusFSM
 import SaltWorks.HDL.BusCycle
 import SaltWorks.HDL.BusClockTable
+import SaltWorks.HDL.BusSof
 import SaltWorks.HDL.AdapterStateOrgan
 import SaltWorks.HDL.RegFieldSchema
 import SaltWorks.HDL.RegNextUniform

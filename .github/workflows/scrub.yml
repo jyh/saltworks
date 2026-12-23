@@ -541,6 +541,12 @@ jobs:
         run: |
           bash SaltWorks/Silicon/Sim/busclock/run_one_clock.sh --selftest
           bash SaltWorks/Silicon/Sim/busclock/run_one_clock.sh
+      # The same for BusSof.lean, core and adapter together: what `sof` does to the instructions.
+      - name: core and adapter do what the Lean model of sof says, and the comparison can say otherwise
+        if: success() || failure()
+        run: |
+          bash SaltWorks/Silicon/Sim/busclock/run_sof_clock.sh --selftest
+          bash SaltWorks/Silicon/Sim/busclock/run_sof_clock.sh
       - name: THE RULE — bad host caught · good host clean · good host still does work
         run: sh SaltWorks/Silicon/Sim/reghost/run_sof_protocol_rule.sh
 

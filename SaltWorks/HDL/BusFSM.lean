@@ -263,7 +263,8 @@ def outWord (s : BusState) : OutWord :=
   match s.kind with
   | .fetch => .imemAddr
   | .store => if s.beat then .dmemWdata else .dmemAddr
-  | _      => .dmemAddr
+  | .load  => .dmemAddr
+  | .idle  => .dmemAddr
 
 /-- ⛔⛔ **THE TWO STORE BEATS ARE INDISTINGUISHABLE ON THE TYPE PINS.** `kind` is deliberately
 NOT reassigned between them (`busadapt8.v:149-155`, "the type code stays T_STORE so the host
