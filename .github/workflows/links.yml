@@ -4,6 +4,7 @@ name: Links
 # Two SAT runs, each for every state and every input: the model equals the Verilog of the CPU (`plane32bus`, the core and its bus adapter),
 # and the Verilog of the whole chip equals the netlist. The switch fabric and the MAC cells are in the second run only: the model has neither.
 # Lean's kernel sees neither run, and the theorems on the submitted CPU reach the chip only through them.
+# A third run compares the memory host that stands beside the chip (Formal/host_link/rv32i_port.v) with the print of its Lean design.
 # They were run by hand; here a reader can see them run. The scripts are those of the repository, not changed.
 # The solvers and the cell library are held to a sha256, the chip's repository to the commit that the scripts name, and Lean to
 # lean-toolchain; the two actions stand at their major tags. What cannot be fetched is red. It is not a required check.
@@ -63,6 +64,11 @@ jobs:
           mkdir -p "$HOME/.volare/$PDK"
           tar --zstd -xf "$RUNNER_TEMP/cells.tar.zst" -C "$HOME/.volare/$PDK" --wildcards '*sky130_fd_sc_hd__tt_025C_1v80.lib'
           find "$HOME/.volare" -name '*.lib'
+      # host_link/port_lean.v is what the Lean design of the memory host prints; the Lean workflow holds the file to the design.
+      - name: The memory host's Verilog equals the print of its Lean design, and a text with one fault does not
+        run: |
+          python3 SaltWorks/Silicon/Formal/host_link/link.py SaltWorks/Silicon/Formal/host_link/port_lean.v "$RUNNER_TEMP/host" | tee "$RUNNER_TEMP/host.log"
+          grep -q '^26 questions, 0 not as they should be' "$RUNNER_TEMP/host.log"
       - name: Lean
         uses: leanprover/lean-action@v1
         with:
