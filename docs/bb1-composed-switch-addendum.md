@@ -77,7 +77,7 @@ the tile's theorem from conditional to ENTIRE:
   depth — does the frame format (address MSB first) survive 6 more
   stages of skew? (The 1990 answer: pipelining per stage — verify ours.)
 - **KB3** Duplicates: the composed claim needs DISTINCT destinations;
-  state the exclusion explicitly (Chet's-loop territory stays future).
+  state the exclusion explicitly (a former colleague's loop: that territory stays future).
 - **KB4** CI budget: the revision's gds/precheck must pass with ~2.6×
   logic — no reason to fail, but measured not assumed.
 
