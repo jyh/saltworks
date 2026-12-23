@@ -13,31 +13,46 @@
 # change the exit code. The log is the replayable record that a given
 # audit RAN on given bytes — green-exit-≠-verification's paper trail.
 # >>> HOLD (2026-12-22): A FILE THAT IS PUT UP WHILE THE DISK IS SHORT, AND TAKEN AWAY WHEN IT IS NOT
-# While the file stands, nothing here starts: no build, no fetch, no clone of a reference's packages. The file itself can let a kind through, on a line of its own:
+# While the file stands, nothing here starts: no build, no fetch, no copy of a reference's packages. The file itself can let a kind through, on a line of its own:
 #     ALLOW lean          a build or an audit may run        ALLOW lean 20       ...with 20 GiB or more free where it runs
-#     ALLOW fetch         --fetch may run                    ALLOW fetch 20
-#   Without such a line, presence alone holds; so does a file that can not be read, and free space that can not be measured.
-# Asked twice: here, before anything is written or a ticket is taken; and once the fleet lock is held, since a hold can go up while a build waits an hour for it.
-#   The answer is exit 75, as for every build that NEVER STARTED: the same command is run again later. It does not wait: a waiter would hold its place in the queue.
-# SALTBUILD_HOLD_FILE names another file; set and EMPTY means there is none (the suites, which must not depend on the box's disk).
-# LIMIT: a sandbox that hides the file reads "no hold".
-HOLD_FILE="${SALTBUILD_HOLD_FILE-${HOME:-}/.fleet/watch/HOLD-LARGE-WRITES}"
+#     ALLOW fetch         --fetch may run                    ALLOW clone         the copy of a reference's packages may be made (BIRTH CLONE, below)
+#   Without such a line, presence alone holds; so does a file that can not be read, is no plain file or holds a NUL byte, and free space that can not be measured. Of two lines for one kind the stricter counts.
+# Asked here, before anything is written or a ticket is taken; again after each wait (the fleet lock, then the marker folder), since a hold can go up while a build waits an hour; before the
+#   copy; and once more at the door, right before lake starts. The answer is exit 75, as for every build that NEVER STARTED: the same command is run again later. It does not wait: a waiter
+#   would hold its place in the queue.
+# TWO PLACES ARE READ, and either one holds: under $HOME, and under the home folder that the account has. A seat can run with a HOME of its own, where no such file stands.
+# SALTBUILD_HOLD_FILE names another file, and then only that one is read; set and EMPTY means there is none (the suites, which must not depend on the box's disk).
+# LIMITS: a sandbox that hides the file reads "no hold", and so does a folder on its path that this user may not enter. An audit that has begun to build its imports is not asked again.
 SB_KIND=lean; [ "${1:-}" != --fetch ] || SB_KIND=fetch
-sb_hold() { # sb_hold <where in the run> : 0 = nothing holds this run; 1 = held, and it has said why
-  local kind="$SB_KIND" a min free why
-  [ -n "$HOLD_FILE" ] && [ -e "$HOLD_FILE" ] || return 0
-  a="$(grep -E "^ALLOW $kind( [0-9]{1,6})?\$" "$HOLD_FILE" 2>/dev/null | head -1)"
-  why="it has no line 'ALLOW $kind'"
-  if [ -n "$a" ]; then
-    min="${a#ALLOW $kind}"; min="${min# }"; [ -n "$min" ] || return 0
-    free="$(df -Pk . 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }')"
-    case "$free" in ''|*[!0-9]*) why="'$a', and the free space here could not be measured" ;;
-      *) [ "$free" -ge "$((10#$min))" ] && return 0; why="'$a', and $free GiB are free here" ;; esac
-  fi
-  echo "saltbuild: ⛔ HELD $1 by $HOLD_FILE: $why"
-  echo "saltbuild:    it says: $(head -1 "$HOLD_FILE" 2>/dev/null | cut -c1-200)"
-  echo "saltbuild EXIT=75 (HOLD: the $([ "$kind" = fetch ] && echo fetch || echo build) NEVER STARTED - this is NOT a build failure; RETRY the same command when the file is gone)"
-  return 1
+if [ -n "${SALTBUILD_HOLD_FILE+set}" ]; then HOLD_FILES=("$SALTBUILD_HOLD_FILE")
+else
+  _sb_h="$(eval "printf %s ~$(id -un 2>/dev/null | tr -cd 'A-Za-z0-9._-')" 2>/dev/null)"; HOLD_FILES=()
+  for _sb_d in "${HOME:-}" "$_sb_h"; do case "$_sb_d" in /*) HOLD_FILES=(${HOLD_FILES[@]+"${HOLD_FILES[@]}"} "$_sb_d/.fleet/watch/HOLD-LARGE-WRITES") ;; esac; done
+fi
+sb_free_gib() { # the GiB free here, whole; nothing when df does not say. Its columns are counted from the capacity (`97%`), for a device's name can hold a space
+  df -Pk . 2>/dev/null | awk 'NR == 2 { for (i = 5; i <= NF; i++) if ($i ~ /^[0-9]+%$/ && $(i-1) ~ /^[0-9]+$/ && $(i-2) ~ /^[0-9]+$/ && $(i-3) ~ /^[0-9]+$/) { print int($(i-1) / 1048576); exit } }'
+}
+sb_hold() { # sb_hold <where in the run> [<kind>] : 0 = nothing holds this run; 1 = held, and it has said why
+  local kind="${2:-$SB_KIND}" hf txt a min free why
+  for hf in ${HOLD_FILES[@]+"${HOLD_FILES[@]}"}; do
+    [ -n "$hf" ] || continue; [ -e "$hf" ] || [ -L "$hf" ] || continue
+    # The text once, each NUL as another byte: grep and bash 3.2 end a line or a word at a NUL, each in its own way, and `ALLOW lean`, NUL, anything passed (reader-gemini, on #209).
+    # A file that holds a NUL anywhere is no file of ours, and holds whole (gemini, @153,955,912).
+    txt=""; [ ! -f "$hf" ] || txt="$(LC_ALL=C tr '\000' '\001' < "$hf" 2>/dev/null)"
+    a="$(printf '%s\n' "$txt" | LC_ALL=C grep -aE "^ALLOW $kind( [0-9]{1,6})?\$" | LC_ALL=C sort -k3,3n | tail -1)"
+    why="it has no line 'ALLOW $kind'"; [ -f "$hf" ] || why="it is no plain file"
+    case "$txt" in *$'\001'*) a=""; why="it holds a NUL byte" ;; esac
+    if [ -n "$a" ]; then
+      min="${a#ALLOW $kind}"; min="${min# }"; [ -n "$min" ] || continue
+      free="$(sb_free_gib)"
+      case "$free" in ''|*[!0-9]*) why="'$a', and the free space here could not be measured" ;;
+        *) [ "$free" -ge "$min" ] && continue; why="'$a', and $free GiB are free here" ;; esac      # ([ -ge ] reads 08 as 8, and what is no number holds)
+    fi
+    echo "saltbuild: ⛔ HELD $1 by $hf: $why"
+    echo "saltbuild:    it says: $(printf '%s\n' "$txt" | head -1 | cut -c1-200)"
+    echo "saltbuild EXIT=75 (HOLD: the $([ "$SB_KIND" = fetch ] && echo fetch || echo build) NEVER STARTED - this is NOT a build failure; RETRY the same command when the file is gone)"
+    return 1
+  done
 }
 sb_hold "before the queue" || exit 75
 # <<< HOLD
@@ -149,6 +164,7 @@ print("OK " + os.path.join(ref, rpk))
               if [ -z "$_sb_lk" ] || [ -z "$_sb_fl" ]; then
                 echo "saltbuild: BIRTH-CLONE not taken: the fleet lock cannot be held for the copy (SALTBUILD_LOCK set but empty, or no flock(1))" >&2
               else
+                sb_hold "before the copy of the packages" clone || exit 75
                 ( "$_sb_fl" -n 8 || exit 3
                   [ -d "$_sb_lk" ] && exit 4
                   mkdir -p "$(dirname "$_sb_pk")" && cp -c -R "${_sb_why#OK }" "$_sb_pk" \
@@ -481,10 +497,12 @@ if ! "$FLOCK" -w "$MAXWAIT" 9; then
   exit 75
 fi
 # The hold is asked again: it can have gone up while this build waited. The flock goes with this process, the ticket with the trap.
-if ! _sb_held="$(sb_hold "with the fleet lock in hand")"; then
+hold_again() { # after a wait: held now = the wait is given up, exit 75
+  _sb_held="$(sb_hold "with the fleet lock in hand")" && return 0
   lock_log WAIT-ABORT stage=hold "waited=$(( $(date +%s) - LOCK_T0 ))s"
   printf '%s\n' "$_sb_held"; exit 75
-fi
+}
+hold_again
 # ⛔⛔ WE NOW HOLD THE FLOCK, WHICH EXCLUDES EVERY *NEW* WRAPPER — AND NOTHING ELSE.
 # A wrapper that has not been pulled yet acquires by `mkdir "$LOCK"` and has never heard
 # of the flock. The two mechanisms DO NOT EXCLUDE EACH OTHER, so during the migration
@@ -603,7 +621,7 @@ until mkdir "$LOCK" 2>/dev/null; do
     echo "saltbuild EXIT=75 (LOCK-WAIT ABORT on the interop marker, holder pid $(cat "$LOCK/pid" 2>/dev/null || echo '?'): the build NEVER STARTED - RETRY the same command)"
     exit 75
   fi
-  sleep 5; WAITED=$((WAITED+5))
+  sleep 5; WAITED=$((WAITED+5)); hold_again   # (this wait is asked after too)
   [ $((WAITED % 300)) -eq 0 ] && echo "saltbuild: waiting on the fleet lock (${WAITED}s)"
 done
 # ⛔⛔ THE MARKER WRITE IS PART OF THE ACQUIRE, NOT A COURTESY AFTER IT. 2026-10-13 17:27:03, gemini: a fenced build
@@ -868,6 +886,8 @@ trap '_sb_signalled=1; lake_group_kill; release; exit 143' TERM
 #   lake_group_kill did not, so an unready counter lived on holding the caller's output (24.8 s), and lake's group waited for the
 #   watchdog's ~1 s. The queue phase above needs no HUP trap: its EXIT trap releases the ticket (measured on bash 3.2).
 trap '_sb_signalled=1; lake_group_kill; release; exit 129' HUP
+# At the door: a dead holder's marker can have been reaped since the hold was last asked after, with no wait between. The EXIT trap gives back the marker and the ticket.
+sb_hold "at the door, with the lock in hand" || { lock_log HELD-AT-THE-DOOR "waited=$(( $(date +%s) - LOCK_T0 ))s"; exit 75; }
 export LEAN_NUM_THREADS=4
 CAP=24000
 if [ "$1" = "--cap" ]; then CAP="$2"; shift 2; fi
