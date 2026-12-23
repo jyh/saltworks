@@ -168,5 +168,12 @@ pinned "$TD/b10" m1 a1; MAXW=2 brun "$REF" "$TD/b10" Salt.Foo
 if [ "$RC" = 77 ] && ! started && [ ! -e "$TD/b10/.lake" ] && printf '%s' "$OUT" | command grep -q 'not taken: a build.s lock marker'; then ok "B10 a build's MARKER present ⇒ not taken, rc 77, nothing created"
 else no "B10 marker" "rc=$RC started=$(started && echo yes || echo no) lake=$([ -e "$TD/b10/.lake" ] && echo made || echo none) :: $(printf '%s' "$OUT" | tail -2 | tr '\n' '|')"; fi
 unset LKX
+# B11: a hold on large writes (tools/saltbuild.sh, HOLD) that lets a build through lets no copy through; the copy has a word of its own, `clone` (reader-gemini, on #209)
+for w in "ALLOW lean|held" "ALLOW lean,ALLOW clone 999999|held" "ALLOW lean,ALLOW clone|cloned"; do
+  rm -rf -- "${TD:?}/b11"; pinned "$TD/b11" m1 a1; printf 'HOLD, a test\n%s\n' "$(printf '%s' "${w%|*}" | tr , '\n')" > "$TD/hold11"
+  SALTBUILD_HOLD_FILE="$TD/hold11"; brun "$REF" "$TD/b11" Salt.Foo; SALTBUILD_HOLD_FILE=""
+  if [ "${w#*|}" = held ]; then [ "$RC" = 75 ] && ! started && [ ! -e "$TD/b11/.lake" ] && printf '%s' "$OUT" | command grep -q 'HELD before the copy of the packages' && ok "B11 a hold with [${w%|*}]: rc 75, no copy, lake never started" || no "B11 [${w%|*}]" "rc=$RC lake=$([ -e "$TD/b11/.lake" ] && echo made || echo none) :: $(printf '%s' "$OUT" | tail -2 | tr '\n' '|')"
+  else [ "$RC" = 0 ] && started && [ -f "$TD/b11/.lake/packages/mathlib/.lake/build/lib/lean/Mathlib.olean" ] && ok "B11b CONTROL: with [${w%|*}] the copy is made and the build runs" || no "B11b [${w%|*}]" "rc=$RC :: $(printf '%s' "$OUT" | tail -2 | tr '\n' '|')"; fi
+done
 echo "saltbuild-mathlib-test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

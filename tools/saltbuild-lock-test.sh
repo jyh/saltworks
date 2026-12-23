@@ -487,6 +487,16 @@ printf 'df(){ printf "Filesystem 1024-blocks Used Available Capacity Mounted\\nx
 f=""; for w in "7 ran" "07 ran" "8 held" "08 held"; do kclear; hold "ALLOW lean ${w% *}"; LENV="$TD/df7.sh" LRUN K; "${w#* }" || f="$f [$w: $(said)]"; done
 [ -z "$f" ] && ok "L10 with 7 GiB free and 900 used: 7 and 07 pass, 8 and 08 hold" || no "L10 $f"
 kclear; printf 'HOLD \0 x\nALLOW lean 999999\n' > "$HF"; LRUN K; held && [ ! -s "$LOG" ] && ok "L11 a NUL in the file: held before the queue, and it says why" || no "L11 $(said)"
+f=""; for w in 'ALLOW lean\0' 'ALLOW lean\00+0' 'ALLOW lean\0 (disabled)' 'ALLOW lean 9\0 99999' 'ALLOW lean 0\0' '\0ALLOW lean' 'ALLOW\0 lean' 'ALLOW lean\nx\0' 'ALLOW lean\r'; do
+  kclear; printf "HOLD on large writes, a test\n$w\n" > "$HF"; LRUN K; held && [ ! -s "$LOG" ] || f="$f [$w: $(said)]"; done
+[ -z "$f" ] && ok "L15 ⭐ a NUL on the ALLOW line itself holds, before the queue (seven shapes), on another line too, and so does a CR" || no "L15 $f"
+f=""; for w in "ALLOW lean 0|ALLOW lean 999999" "ALLOW lean 999999|ALLOW lean 0" "ALLOW lean|ALLOW lean 999999" "ALLOW lean 999999|ALLOW lean"; do kclear; hold "${w%|*}"; echo "${w#*|}" >> "$HF"; LRUN K; held || f="$f [$w: $(said)]"; done
+[ -z "$f" ] && ok "L16 of two lines for one kind the stricter counts, in either order" || no "L16 $f"
+printf 'df(){ printf "Filesystem 1024-blocks Used Available Capacity Mounted\\n//me@nas/My Disk 0 943718400 7340032 99%%%% /Volumes/My Disk\\n"; }\n' > "$TD/df7s.sh"
+f=""; for w in "7 ran" "8 held"; do kclear; hold "ALLOW lean ${w% *}"; LENV="$TD/df7s.sh" LRUN K; "${w#* }" || f="$f [$w: $(said)]"; done
+[ -z "$f" ] && ok "L17 a device whose name holds a space: 7 GiB free are read as 7, not as the 900 used" || no "L17 $f"
+kclear; rm -f -- "${HF:?}"; mkfifo "$HF"; LRUN K & lp=$!; i=0; while kill -0 "$lp" 2>/dev/null && [ "$i" -lt 60 ]; do sleep 0.5; i=$((i+1)); done
+if kill -0 "$lp" 2>/dev/null; then mv -- "$HF" "$HF.x"; : > "$HF.x"; wait "$lp"; rm -f -- "${HF:?}.x"; no "L18 a FIFO in the file's place: the wrapper hung on it for 30 s"; else rm -f -- "${HF:?}"; mkfifo "$HF"; LRUN K; held && ok "L18 a FIFO in the file's place holds, and is not read" || no "L18 $(said)"; fi; rm -f -- "${HF:?}"
 kclear; rm -f -- "${HF:?}"; ln -s "$TD/gone" "$HF"; LRUN K; held && ok "L12 a link to nothing holds, as in hold-check.sh" || no "L12 $(said)"; rm -f -- "${HF:?}"
 kclear; mkdir "$HF"; LRUN K; held && ok "L12b ...and so does a folder in the file's place (presence is what holds)" || no "L12b $(said)"; rmdir "$HF"
 kclear; mkdir -p "$GH/.fleet/watch"; echo HOLD > "$GH/.fleet/watch/HOLD-LARGE-WRITES"; HFS="$HF"; HF=""; LRUN K; HF="$HFS"; ran && ok "L13 set and empty: the file under the home folder is not read" || no "L13 $(said)"; rm -f -- "${GH:?}/.fleet/watch/HOLD-LARGE-WRITES"
@@ -499,6 +509,16 @@ kclear; hold "ALLOW lean"; chmod 000 "$HF"; if [ -r "$HF" ]; then echo "  (L7 no
 kclear; mkdir -p "$GH/.fleet/watch"; hold ""; cp "$HF" "$GH/.fleet/watch/HOLD-LARGE-WRITES"; : > "$LOG"; : > "$BUILT"
 o=$( cd "$TD" && unset SALTBUILD_HOLD_FILE; HOME="$GH" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=lseat bash "$SB" K 2>&1 ); rc=$?
 held && ok "L8  with nothing set, the file under the home folder is the one that is read" || no "L8  $(said)"; rm -f -- "${GH:?}/.fleet/watch/HOLD-LARGE-WRITES"
+# L19: a seat's HOME can be a folder of its own, with no hold file in it (reader-gemini, on #209: each Gemini seat's is). The account's home is asked too: here `id` is a stand-in that names
+#   an account whose home, by the shell's own ~, is not HOME. root is one on every box; its home holds no such file, so the control passes and the arm asks the stand-in's path by its words
+kclear; mkdir -p "$TD/acct/.fleet/watch"; echo "HOLD, in the account's home" > "$TD/acct/.fleet/watch/HOLD-LARGE-WRITES"; : > "$LOG"; : > "$BUILT"
+grep -q '_sb_h="$(eval "printf %s ~' "$SB" && sed "s|^  _sb_h=.*; HOLD_FILES=()\$|  _sb_h=\"$TD/acct\"; HOLD_FILES=()|" "$SB" > "$TD/sb-acct.sh" && ! cmp -s "$SB" "$TD/sb-acct.sh" && cp "$(dirname "$SB")"/saltqueue.sh "$TD/" 2>/dev/null
+for w in "$GH" ""; do
+  o=$( cd "$TD" && unset SALTBUILD_HOLD_FILE; HOME="$w" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=lseat bash "$TD/sb-acct.sh" K 2>&1 ); rc=$?
+  held && printf '%s' "$o" | grep -q "HOLD, in the account's home" && ok "L19 ⭐ a hold in the account's home holds a run whose HOME is ${w:-empty}" || no "L19 HOME=[$w] $(said)"
+done
+want="$(python3 -c 'import os,pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')"; got="$(env HOME="$GH" bash -c "$(grep '^  _sb_h=' "$SB" | sed 's/^ *//; s/; HOLD_FILES=()$//'); printf %s \"\$_sb_h\"")"
+[ -n "$want" ] && [ "$got" = "$want" ] && ok "L20 the account's home is read from the account and not from HOME" || no "L20 want [$want] got [$got]"
 # L9: the hold goes up while a build waits for the lock. A holder builds for 4 s; the second build is queued, then the file appears
 kclear; rm -f -- "${HF:?}"; : > "$LOG"; : > "$BUILT"
 ( cd "$TD" && HOME="$GH" STUB_SLEEP=4 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SEAT=lholder bash "$SB" K > "$TD/l9h.out" 2>&1 ) & lh=$!; gwait "$BUILT" "seat=lholder"
@@ -519,6 +539,16 @@ for w in "$HF" ""; do
   rm -rf -- "${LK:?}.ended"; rm -f -- "${HF:?}"
 done
 kclear
+# L21: a dead holder's marker is reaped with no wait after it, and the hold that goes up in that moment is asked after at the door. `mv` (the reaper's own claim) is the moment.
+printf '%s\n' 'mv(){ command mv "$@"; local r=$?; case "$*" in *reaping*) [ -z "$PUT_UP" ] || echo "HOLD, put up at the reap" > "$PUT_UP" ;; esac; return $r; }' > "$TD/at-reap.sh"
+for w in "$HF" ""; do
+  mkdir -p "$LK"; echo 99999999 > "$LK/pid"; PUT_UP="$w" LENV="$TD/at-reap.sh" LRUN K
+  printf '%s' "$o" | grep -q 'reaped a marker whose holder' || { no "L21 FIXTURE: nothing was reaped: $(said)"; kclear; continue; }
+  if [ -n "$w" ]; then [ "$rc" = 75 ] && [ ! -s "$BUILT" ] && [ -z "$(ls -d "$LK" "$LK".tkt.* 2>/dev/null)" ] && printf '%s' "$o" | grep -q 'HELD at the door' && grep -q HELD-AT-THE-DOOR "$LOG" \
+      && ok "L21 ⭐ a hold that goes up while a dead holder's marker is reaped stops the build at the door: exit 75, no lake, the marker and the ticket given back" || no "L21 $(said) left [$(ls -d "$LK" "$LK".tkt.* 2>/dev/null | tr '\n' ' ')]"
+  else ran && ok "L21b CONTROL: the same reap with no hold: the build runs" || no "L21b $(said)"; fi
+  rm -f -- "${HF:?}"; kclear
+done
 
 echo
 printf 'saltbuild-lock-test: %d/%d\n' "$pass" "$fail"
