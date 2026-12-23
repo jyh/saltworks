@@ -47,6 +47,10 @@ section (E) and the notes in square brackets added 2026-12-22, and otherwise une
 
 ## Measured tables (run_step0.sh output, unedited)
 
+[Note, 2026-12-22: this is the output as the script printed it in October. Since b8cc9be the script prints the
+cycles of a failing test too, so today the five rows with a FAIL (`lui`, `lw`, `sra`, `srai`, `sw`) come out with
+a cycle count that they do not have here. A whole run on 2026-12-22 gave the other 84 of these 89 lines unchanged.]
+
 ### sra_probe  (pins-only; every value is a STORE reassembled from uo_out)
 | row | RV32I expects | rtl | gl | ctl_imm | ctl_sra | ctl_shift | ctl_all |
 |---|---|---|---|---|---|---|---|
