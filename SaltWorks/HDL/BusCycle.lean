@@ -148,7 +148,7 @@ def rederive (d : Dec) : Kind :=
 ⚠️ **THIS LINE SAID "as LANDED" UNTIL 2026-12-22, AND IT WAS NOT.** The arm that landed also looks at
 `fetch_owed` and at the retiring edge; this one looks at neither. So what follows says why the
 window is a hazard, not what either adapter does in it. For that see `BusFSM.stepB` and
-`BusFSM.stepSubmitted`. -/
+`BusFSM.stepSubmitted`, and `BusSof.lean`, which puts them together with the decode. -/
 def sofKind (s : CycState) : Kind := rederive (decode s)
 
 /-- ⛔ THE MUTANT: the same arm with the **bypass DEFEATED** — always the previous decode. This
