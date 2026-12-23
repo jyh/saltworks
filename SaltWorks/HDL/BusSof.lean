@@ -18,14 +18,19 @@ word in `instr_r`, and one thing the RTL does not have, `finished`: that word ha
 1. `fetch_owed` is high exactly while the word held is a load or a store that has retired
    (`fetch_owed_is_exactly_a_finished_load_or_store`).
 2. The instructions that retire are the instructions that were read, in order, each once, but for at
-   most one still in flight (`what_retires_is_what_was_read`).
+   most one still in flight (`what_retires_is_what_was_read`). An instruction is two bits here, whether
+   it asks for a transaction and which, so two equal lists alone would not tell one load from the
+   next. What makes it EACH ONCE is `every_clock_balances`: in every clock, from every state that
+   occurs, what retires is the word in flight or the word read in that clock, and nothing else.
 
 **(1) is not "exactly while the decode is stale".** After a plain instruction the word held is
 finished too and the bit stays low (`a_finished_plain_instruction_leaves_the_bit_low`). That is
 harmless: such a word asks for no transaction, so choosing from it gives a fetch.
 
 **What it does not say.** An instruction counts here when it retires; what stands at the pins before
-that is not in the model, nor are addresses, data, or a reset in mid-run. That the model is right
+that is not in the model, nor are addresses, data, or a reset in mid-run. At the pins a loop can start
+again. Nor does it say that a word in flight ever retires: with `sof` high in every clock no loop
+ends. That the model is right
 about the RTL is not proved here: `Sim/busclock/run_sof_clock.sh` drives both designs, core and
 adapter, through the tables at the end.
 -/
@@ -201,8 +206,9 @@ def visited (r : RetireRule) : Cyc → List Nat → List Cyc
   | c, n :: l => c :: visited r (clock staleB r c (inOf n)) l
 
 /-- **`occurs` IS NOT TOO WIDE:** 32 of the 512 states satisfy it, and one run of 31 clocks from
-reset goes through all of them on master's adapter. The submitted one reaches 28; the other four are
-a load's data loop, which it does not have. -/
+reset goes through all of them on master's adapter. On the submitted one a run of 27 clocks goes
+through 28; the other four are a load's data loop, which it does not have. That NO run reaches those
+four is not stated here. -/
 theorem every_state_that_occurs_is_reached :
     (allCyc.filter occurs).length = 32
   ∧ ((allCyc.filter occurs).filter fun c => !(visited retire reset
@@ -308,7 +314,8 @@ theorem law_run {g : Guard} {r : RetireRule} (hk : kept g r = true) (hb : balanc
 
 /-- ⭐⭐ **THE INSTRUCTIONS THAT RETIRE ARE THE INSTRUCTIONS THAT WERE READ, IN ORDER, EACH ONCE,** but
 for at most one that is still in flight: after every run from reset, whatever `sof` does in it, on
-master's adapter and on the submitted one. -/
+master's adapter and on the submitted one. The lists hold decodes, two bits a word; that no word
+retires twice in place of another is `every_clock_balances`, clock by clock. -/
 theorem what_retires_is_what_was_read (l : List In) :
     ((logOf staleB retire l).read
       = (logOf staleB retire l).retired ++ inFlight (logOf staleB retire l).now)
