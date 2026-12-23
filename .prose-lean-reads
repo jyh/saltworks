@@ -373,3 +373,4 @@ o88-sw-2026-12-22-46	README.md	7b6f9733e276	SaltWorks/Certs/Executive.lean::cert
 o88-sw-2026-12-22-47	README.md	7b6f9733e276	SaltWorks/Certs/ControlFlow.lean::cert_while_scheme_runs	b9ef63ac81d2	paper	reader-gemini	2026-12-22
 o88-sw-2026-12-22-48	README.md	7b6f9733e276	SaltWorks/Certs/EndToEnd.lean::cert_encode_decode_round_trip	974cdf708477	paper	reader-gemini	2026-12-22
 o88-sw-2026-12-22-49	SaltWorks/Silicon/TT/test/README.md	1c48f1c3e0ba	SaltWorks/Silicon/Equiv/FabricRoutes.lean::fabric_routes	2cfd94a09a2c	paper	evidence	2026-12-22
+o88-sw-2026-12-22-430	SaltWorks/Silicon/Refine/SofSpec.lean	e375766f90ad	SaltWorks/Silicon/Refine/Main.lean::core32bus_refinesE	2a5bcc9ff27a	evidence	h2c	2026-12-22
