@@ -3,14 +3,13 @@ name: Links
 # The submitted chip in three texts: its Lean model (SaltWorks/Silicon/Refine/Model.lean), its Verilog and its signed-off netlist.
 # Two SAT runs say that they are equal, for every state and every input. Lean's kernel sees neither, and every theorem on "the submitted
 # chip" stands on them. They were run by hand; here a reader can see them run. The scripts are those of the repository, not changed.
-# Whatever is fetched is held to a sha256 or to a commit, and what cannot be fetched is red. It is not a required check.
+# The solvers and the cell library are held to a sha256, the chip's repository to the commit that the scripts name, and Lean to
+# lean-toolchain; the two actions stand at their major tags. What cannot be fetched is red. It is not a required check.
 on:
   push:
     branches: [master]
     paths: &inputs
-      - SaltWorks/Silicon/Refine/Model.lean
-      - SaltWorks/Silicon/Refine/Statement.lean
-      - SaltWorks/Silicon/Refine/Emit.lean
+      - 'SaltWorks/Silicon/Refine/**' # Emit, Model and Statement today; a file of another folder that they import goes on this list
       - 'SaltWorks/Silicon/Formal/**'
       - lakefile.toml
       - lake-manifest.json
@@ -62,12 +61,12 @@ jobs:
           mkdir -p "$HOME/.volare/$PDK"
           tar --zstd -xf "$RUNNER_TEMP/cells.tar.zst" -C "$HOME/.volare/$PDK" --wildcards '*sky130_fd_sc_hd__tt_025C_1v80.lib'
           find "$HOME/.volare" -name '*.lib'
-      - name: Lean, and mathlib's compiled files
+      - name: Lean
         uses: leanprover/lean-action@v1
         with:
           auto-config: false
           build: false
-          use-mathlib-cache: true
+          use-mathlib-cache: false # nothing here imports mathlib
           use-github-cache: false
       - name: The Lean model, built
         run: lake build SaltWorks.Silicon.Refine.Emit
