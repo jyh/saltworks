@@ -105,7 +105,7 @@
    before either the symptom or the instrument existed] · the ③+④ DEEP SESSION remains
    Captain-committed, five-plus refutation rounds richer · salt
    (7.3) is ONE CLICK, yours ("the cost changed, the ownership did
-   not") · PCBs 0/80 + Chet's chips ride with the B5 fact sheet
+   not") · PCBs 0/80 + the Bellcore team's chips ride with the B5 fact sheet
    (Sept-7) · a DOC-REFRESH CAMPAIGN candidate (see §2 flagship).
 
 ## 2. THE NIGHT'S LANDINGS (all commit-anchored)
@@ -219,7 +219,7 @@
 
 ## 5. THE REGISTER (unchanged unless noted)
 
-B5 Sept-7 13:00 PDT (T1) · PCBs 0/80 with Chet's chips (T1, ride
+B5 Sept-7 13:00 PDT (T1) · PCBs 0/80 with the Bellcore team's chips (T1, ride
 with B5 sheet) · endorsement + witness #2 (his lanes, no
 resurfacing) · the ③+④ deep session (Captain-committed, do not
 forget) · (7.3) one click (T1) · N7 design debts + next-rung

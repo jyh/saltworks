@@ -13,6 +13,7 @@
 #   O3  SIGTERM the wrapper: same two properties                                  (a `timeout`-style caller)
 #   O4  CONTROL: an ordinary run still returns lake's own exit code (rc 3 from the stub) and prints saltbuild EXIT=3
 set -u
+export SALTBUILD_HOLD_FILE=""   # (a hold that stands on this box must not decide an arm; the lock test's section L makes its own)
 SB="${1:-$(cd "$(dirname "$0")" && pwd)/saltbuild.sh}"
 FLOCK="$(command -v flock)" || { echo "SKIP: no flock(1) on PATH — saltbuild itself refuses to run here"; exit 0; }
 TD="$(mktemp -d "${TMPDIR:-/tmp}/sb-orphan.XXXXXX")" || { echo "no scratch folder: nothing was run" >&2; exit 1; }; [ -d "$TD" ] || exit 1

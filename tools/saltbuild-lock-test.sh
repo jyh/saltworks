@@ -12,19 +12,39 @@
 # ⭐ AND EVERY ABORT ARM ALSO ASSERTS THAT `ACQUIRED` IS ABSENT. "It logged an abort" and "it
 #   did not also think it acquired the lock" are different claims, and only the pair is news.
 set -u
+export SALTBUILD_HOLD_FILE=""   # (a hold that stands on this box must not decide an arm; the lock test's section L makes its own)
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 SB="${1:-$HERE/saltbuild.sh}"
 case "$(basename "$SB")" in saltbuild.sh) ;; *) SB="$HERE/saltbuild.sh" ;; esac
 [ -r "$SB" ] || { echo "ABORT: no saltbuild.sh at $SB" >&2; exit 2; }
 TD=$(mktemp -d "${TMPDIR:-/tmp}/sblock.XXXXXX") && [ -d "$TD" ] || { echo "no scratch folder: nothing was run" >&2; exit 2; }
 KEEP=""
-cleanup(){ for p in $KEEP; do kill "$p" 2>/dev/null; done; rm -rf -- "${TD:?}"; }
+end(){ # end <signal> <pid>... -> every signal that this suite sends to a NUMBER goes through here: a whole number above 1, and never this shell's own.
+  #   To kill, a -1 is every process of this user, a 0 this process group, a 1 launchd or init. Anything else is passed over, not an error.
+  #   What was ended is forgotten: minutes later its number can be somebody else's process, and the EXIT trap ended it a second time
+  local s="$1" p; shift
+  for p in "$@"; do case "$p" in ''|*[!0-9]*|0*|1|"$$") ;; *) kill "-$s" "$p" 2>/dev/null; over "$p" ;; esac; done
+}
+over(){ KEEP=" $KEEP "; KEEP="${KEEP/ $1 / }"; }   # over <pid>: it has ended (or was just told to), and is struck from the list
+cleanup(){ set -f; end TERM $KEEP; set +f; rm -rf -- "${TD:?}"; }
 trap cleanup EXIT
 pass=0; fail=0
 ok(){ pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 no(){ fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 LOG="$TD/lock.log"
 LK="$TD/flock-under-test"
+
+echo "== S — WHAT THIS SUITE ITSELF ENDS (kill and rm only print here: nothing is ended or removed) =="
+arm_S(){
+  local s; mkdir -p "$TD/digits"; : > "$TD/digits/4242"
+  s=$( kill(){ printf 'K%s ' "${*: -1}"; }; KEEP=" 201 202 203"; end TERM 202 -1 0 1 01 12x '?242' "" $$ 204; echo left: $KEEP )
+  [ "$s" = "K202 K204 left: 201 203" ] && ok "S1  only a whole number above 1, never this shell's own, and what was ended leaves the list" || no "S1  [$s]"
+  s=$( kill(){ printf 'K%s ' "${*: -1}"; }; rm(){ printf 'RM '; }; cd "$TD/digits"; KEEP=" 201 ?242 -1 203"; cleanup )
+  [ "$s" = "K201 K203 RM " ] && ok "S2  cleanup: a pattern in the list is no pid, though a file here is named so" || no "S2  [$s]"
+  s=$( kill(){ printf 'K%s ' "${*: -1}"; }; rm(){ :; }; KEEP=" 201 202"; end TERM 201; over 202; cleanup )
+  [ "$s" = "K201 " ] && ok "S3  what an arm ended, or waited for, is not ended again at the exit" || no "S3  [$s]"
+}
+arm_S
 RUN(){ # RUN [maxwait]  — a build in a dir with NO lakefile: lake fails fast, the LOCK path runs whole
   ( cd "$TD" && SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" \
       SALTBUILD_MAXWAIT="${1:-5400}" SEAT=tseat bash "$SB" >/dev/null 2>&1 )
@@ -69,7 +89,7 @@ case "$(field WAIT-ABORT waited)" in waited=*s) ok "B2  ...carrying the waited= 
 grep -F "	WAIT-ABORT	" "$LOG" | grep -F -q "holder=$HOLDER" && ok "B3  ...and WHO held it" || no "B3  no holder="
 [ "$(ev ACQUIRED)" -eq 0 ] && ok "B4  ⭐ and it did NOT also log ACQUIRED (the discrimination)" || no "B4  it logged ACQUIRED while aborting"
 [ "$(ev RELEASED)" -eq 0 ] && ok "B4b ...nor RELEASED for a lock it never held" || no "B4b it logged RELEASED"
-kill "$HOLDER" 2>/dev/null; rm -rf "$LK"
+end TERM "$HOLDER"; rm -rf "$LK"
 
 echo "== C — THE OTHER ABORT PATH: the flock, held by somebody else =="
 : > "$LOG"
@@ -81,7 +101,7 @@ if [ -n "$FL" ]; then
   [ "$(ev WAIT-ABORT)" -ge 1 ] && ok "C1  a builder blocked on the FLOCK logs WAIT-ABORT" || no "C1  no record of the flock wait"
   grep -F "	WAIT-ABORT	" "$LOG" | grep -F -q "stage=flock" && ok "C1b ...and names stage=flock, distinguishing the two waits" || no "C1b no stage=flock"
   [ "$(ev ACQUIRED)" -eq 0 ] && ok "C2  ...and did not claim ACQUIRED" || no "C2  claimed ACQUIRED"
-  kill "$FLH" 2>/dev/null
+  end TERM "$FLH"
 else
   no "C1  no flock(1) on PATH — this arm cannot run, and a control that cannot run has NOT passed"
 fi
@@ -178,7 +198,7 @@ sleep 1
 T0=$(date +%s)
 o=$( cd "$TD" && SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=reaper bash "$SB" 2>&1 )
 dt=$(( $(date +%s) - T0 ))
-wait "$FA" 2>/dev/null
+wait "$FA" 2>/dev/null; over "$FA"
 grep -F "	ACQUIRED	" "$LOG" | grep -F -q "seat=reaper" && printf '%s' "$o" | grep -F -q "reaped a marker whose holder (pid $DEAD)" && [ "$dt" -lt 15 ] \
   && ok "F2  ⭐ a builder that CAN reap gets in within ${dt}s and reaps the dead marker — the refused one did not hold it for its 30s" \
   || no "F2  the reaper took ${dt}s (the refused builder's MAXWAIT is 30s): $(grep -F 'seat=reaper' "$LOG" | cut -f2,6 | tr '\n' '|') :: $(printf '%s' "$o" | tail -1)"
@@ -196,7 +216,7 @@ mkdir -p "$LK"; echo "$LIVE" > "$LK/pid"
 ( cd "$TD" && SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=2 SEAT=live bash "$SB" >/dev/null 2>&1 )
 grep -F "	WAIT-ABORT	" "$LOG" | grep -F -q "stage=marker" && [ "$(cat "$LK/pid" 2>/dev/null)" = "$LIVE" ] \
   && ok "F4  CONTROL: a LIVE holder's marker survives and the abort is stage=marker, not reap-refused" || no "F4  live holder: $(cut -f2,6 "$LOG" | tr '\n' '|')"
-kill "$LIVE" 2>/dev/null; rm -rf "$LK"
+end TERM "$LIVE"; rm -rf "$LK"
 
 echo "== G — A SIGNALLED WRAPPER MUST NOT BUILD LATER (census D #8, 2026-09-13) =="
 # ⛔ MEASURED ON THE UNFIXED WRAPPER: a builder SIGTERM'd while QUEUED ran its trap (which returned),
@@ -214,8 +234,8 @@ gwait(){ local i; for i in $(seq 1 75); do grep -q -F "$2" "$1" 2>/dev/null && r
 : > "$LOG"; : > "$BUILT"; rm -rf "$LK" "$LK".tkt.*
 GRUN gholder 12; GHOLD=$!; KEEP="$KEEP $GHOLD"; gwait "$BUILT" "seat=gholder"
 GRUN gwaiter 1;  GWAIT=$!;  KEEP="$KEEP $GWAIT"; gwait "$TD/g-gwaiter.out" "QUEUED"
-sleep 1; kill -TERM "$GWAIT"; T0=$(date +%s); wait "$GWAIT"; grc=$?; gdt=$(( $(date +%s) - T0 ))
-wait "$GHOLD" 2>/dev/null
+sleep 1; end TERM "$GWAIT"; T0=$(date +%s); wait "$GWAIT"; grc=$?; gdt=$(( $(date +%s) - T0 ))
+wait "$GHOLD" 2>/dev/null; over "$GHOLD"
 [ "$grc" = 143 ] && [ "$gdt" -lt 15 ] && ok "G1  ⭐ a wrapper SIGTERM'd while queued exits 143 within ${gdt}s" \
   || no "G1  the signalled waiter exited rc=$grc after ${gdt}s (want 143, promptly)"
 grep -F -q "seat=gwaiter" "$BUILT" && no "G2  ⭐ the SIGTERM'd waiter BUILT anyway, after its holder finished" \
@@ -224,7 +244,7 @@ grep -F -q "seat=gwaiter" "$BUILT" && no "G2  ⭐ the SIGTERM'd waiter BUILT any
 : > "$LOG"; : > "$BUILT"; rm -rf "$LK" "$LK".tkt.*
 GRUN gholder 6; GHOLD=$!; KEEP="$KEEP $GHOLD"; gwait "$BUILT" "seat=gholder"
 GRUN gwaiter 1; GWAIT=$!; KEEP="$KEEP $GWAIT"; gwait "$TD/g-gwaiter.out" "QUEUED"
-wait "$GWAIT"; grc=$?; wait "$GHOLD" 2>/dev/null
+wait "$GWAIT"; grc=$?; wait "$GHOLD" 2>/dev/null; over "$GWAIT"; over "$GHOLD"
 grep -F -q "seat=gwaiter" "$BUILT" && [ "$grc" = 0 ] \
   && ok "G3  CONTROL: the same waiter, NOT signalled, builds after its holder (rc 0)" \
   || no "G3  CONTROL FAILED: the unsignalled waiter rc=$grc, built=$(grep -c -F seat=gwaiter "$BUILT")"
@@ -239,7 +259,7 @@ grep -F -q "seat=gwaiter" "$BUILT" && [ "$grc" = 0 ] \
 #   free the lock inside every window both suites use (on that mutant: this suite 62/0, the orphan test 7/0).
 : > "$LOG"; : > "$BUILT"; rm -rf "$LK" "$LK".tkt.*
 GRUN gheld 8; GHELD=$!; KEEP="$KEEP $GHELD"; gwait "$BUILT" "seat=gheld"
-kill -TERM "$GHELD"; wait "$GHELD"; grc=$?
+end TERM "$GHELD"; wait "$GHELD"; grc=$?
 lk_left=$([ -e "$LK" ] && echo YES || echo no); tk_left=$(ls "$LK".tkt.* 2>/dev/null | wc -l | tr -d ' ')
 GRUN gnext 0; GNEXT=$!; wait "$GNEXT"
 gw=$(field ACQUIRED waited | tail -1); case "$gw" in waited=0s|waited=1s) gw_ok=yes ;; *) gw_ok=no ;; esac
@@ -310,11 +330,12 @@ grep -F "	WAIT-ABORT	" "$LOG" | grep -F -q "stage=marker" && [ "$(cat "$LK/pid" 
 grep -F "	WAIT-ABORT	" "$LOG" | grep -F -q "stage=marker" && [ "$(cat "$LK/pid" 2>/dev/null)" = "$IL" ] \
   && ok "I3  CONTROL: an UNSTAMPED marker (an older wrapper's) with a live pid is still never reaped" \
   || no "I3  an unstamped live marker: $(cut -f2,6 "$LOG" | tr '\n' '|')"
-kill "$IL" 2>/dev/null; rm -rf "$LK" "$LK".tkt.*
+end TERM "$IL"; rm -rf "$LK" "$LK".tkt.*
 : > "$LOG"; : > "$BUILT"
 GRUN istamp 4; IS=$!; KEEP="$KEEP $IS"; gwait "$BUILT" "seat=istamp"
-hp=$(cat "$LK/pid" 2>/dev/null); hs=$(cat "$LK/start" 2>/dev/null); want=$(sb_st "$hp")
-wait "$IS" 2>/dev/null
+hp=$(cat "$LK/pid" 2>/dev/null); hs=$(sed -n 1p "$LK/start" 2>/dev/null); want=$(sb_st "$hp"); hu=$(sed -n 2p "$LK/start" 2>/dev/null); wantu="utc $(LC_ALL=C TZ=UTC0 sb_st "$hp")"
+wait "$IS" 2>/dev/null; over "$IS"
+[ -n "$hp" ] && [ "$hu" = "$wantu" ] && ok "I4b ...and once more in UTC, on line 2, which no asker's zone or language moves" || no "I4b line 2 reads [$hu], want [$wantu]"
 [ -n "$hp" ] && [ -n "$want" ] && [ "$hs" = "$want" ] \
   && ok "I4  ⭐ a holder stamps its own start time beside its pid ([$hs])" \
   || no "I4  holder pid=[$hp] start file=[$hs] ps says=[$want]"
@@ -401,6 +422,154 @@ unjam
   && ok "J4  CONTROL: a normal run is ACQUIRED once, RELEASED once, with no marker-write/readback abort" \
   || no "J4  normal run: $(cut -f2,6 "$LOG" | tr '\n' '|')"
 unjam
+
+echo "== K — A HOLDER THAT CAN NOT BE ASKED AFTER IS NOT A DEAD HOLDER (2026-12-22) =="
+# ⛔ `kill -0` fails for a dead pid AND when this process may not signal the holder (a sandbox; gemini drove it on the queue's and the commit tool's locks). The wrapper read both
+#   as dead and removed a LIVE holder's marker. It must not wait either: it holds the flock here, and a wait that nothing in the sandbox can end is row LK's wedge (F above).
+#   ⇒ exit 75 at once, the marker untouched. The refusals are functions, put into the one process under test by BASH_ENV.
+printf '%s\n' 'kill(){ if [ "$1" = -0 ] && [ "$2" = "$ASKED" ]; then echo "bash: kill: ($2) - Operation not permitted" >&2; return 1; fi; builtin kill "$@"; }' > "$TD/no-kill.sh"
+printf '%s\n' 'ps(){ case "$*" in *lstart*"$ASKED"*) return 1 ;; esac; command ps "$@"; }' > "$TD/no-ps.sh"
+printf '%s\n' 'ps(){ case "$*" in *lstart*"$ASKED"*) case "$ASKED" in ""|*[!0-9]*|0*|1) ;; *) builtin kill -9 "$ASKED" ;; esac; sleep 0.3; return 1 ;; esac; command ps "$@"; }' > "$TD/ends-now.sh"
+KRUN(){ # KRUN <bash_env file> <holder pid>: sets o rc dt
+  local t0; t0=$(date +%s); : > "$LOG"
+  o=$( cd "$TD" && HOME="$GH" BASH_ENV="$1" ASKED="$2" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=kseat bash "$SB" K 2>&1 ); rc=$?
+  dt=$(( $(date +%s) - t0 )); }
+kclear(){ rm -rf -- "${LK:?}" "${LK:?}".tkt.* "${LK:?}".reaping.*; }
+kmark(){ kclear; mkdir -p "$LK"; echo "$1" > "$LK/pid"; sb_st "$1" > "$LK/start"; }   # a TRUE stamp
+KH=$( sleep 90 >/dev/null 2>&1 & echo $! ); KEEP="$KEEP $KH"; sleep 0.2
+for w in no-kill no-ps; do
+  kmark "$KH"; KRUN "$TD/$w.sh" "$KH"
+  [ "$rc" = 75 ] && [ "$(cat "$LK/pid" 2>/dev/null)" = "$KH" ] && [ "$(ev ACQUIRED)" -eq 0 ] && [ "$dt" -lt 5 ] && [ "$(field WAIT-ABORT stage)" = stage=holder-unmeasured ] && printf '%s' "$o" | grep -F -q UNMEASURED \
+    && ok "K1  ⭐ ($w) a live holder that can not be asked after keeps its marker; exit 75 in ${dt}s, logged and said" \
+    || no "K1  ($w) rc=$rc in ${dt}s, marker pid [$(cat "$LK/pid" 2>/dev/null)] (want $KH), ACQUIRED=$(ev ACQUIRED), $(field WAIT-ABORT stage) :: $(printf '%s' "$o" | tail -1 | cut -c1-140)"
+done
+kmark "$KH"; echo 1 > "$LK/pid"; KRUN "" 1
+if kill -0 1 2>/dev/null; then echo "  (K2 skipped: this user may signal pid 1)"
+else [ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -ge 1 ] && [ "$dt" -lt 5 ] && ok "K2  CONTROL: a pid that is another user's process now (refused by the kernel too) is reaped at once" || no "K2  rc=$rc in ${dt}s ACQUIRED=$(ev ACQUIRED) :: $(printf '%s' "$o" | tail -1 | cut -c1-140)"; fi
+kmark "$KH"; KRUN "$TD/ends-now.sh" "$KH"
+[ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -ge 1 ] && ok "K3  CONTROL: a holder that ENDS between the two questions is dead: reaped, and the build runs" || no "K3  rc=$rc in ${dt}s ACQUIRED=$(ev ACQUIRED) :: $(printf '%s' "$o" | tail -1 | cut -c1-140)"
+# K4, K5 (gemini, 2026-12-22): ps answers in the ASKER's zone and language, so a holder stamped here read as another process to a build with TZ=UTC, which removed its marker
+kstamped(){ kmark "$1"; echo "utc $(LC_ALL=C TZ=UTC0 sb_st "$1")" >> "$LK/start"; }
+KZ=$( sleep 90 >/dev/null 2>&1 & echo $! ); KEEP="$KEEP $KZ"; sleep 0.2
+for w in "both lines" "an older wrapper's one line, stamped in UTC"; do
+  if [ "$w" = "both lines" ]; then kstamped "$KZ"; z=Asia/Tokyo; else kmark "$KZ"; TZ=UTC0 sb_st "$KZ" > "$LK/start"; z=Asia/Tokyo; fi
+  : > "$LOG"; o=$( cd "$TD" && TZ=$z HOME="$GH" BASH_ENV= STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=1 SEAT=kzone bash "$SB" K 2>&1 ); rc=$?
+  [ "$rc" = 75 ] && [ "$(cat "$LK/pid" 2>/dev/null)" = "$KZ" ] && [ "$(ev ACQUIRED)" -eq 0 ] && [ "$(field WAIT-ABORT stage)" = stage=marker ] \
+    && ok "K4  ⭐ a live holder is live to a build in another time zone ($w)" || no "K4  ($w) rc=$rc marker pid [$(cat "$LK/pid" 2>/dev/null)] (want $KZ) ACQUIRED=$(ev ACQUIRED) $(field WAIT-ABORT stage)"
+done
+( sleep 0.3 & echo $! > "$TD/zpid"; exec sleep 20 ) >/dev/null 2>&1 & KP=$!; KEEP="$KEEP $KP"; sleep 0.1; Z=$(cat "$TD/zpid"); kstamped "$Z"; sleep 1; KRUN "" "$Z"
+case "$(ps -o stat= -p "$Z" 2>/dev/null)" in
+  Z*) [ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -ge 1 ] && [ "$dt" -lt 5 ] && ok "K5  a ZOMBIE is no holder: reaped at once" || no "K5  rc=$rc in ${dt}s ACQUIRED=$(ev ACQUIRED) :: $(printf '%s' "$o" | tail -1 | cut -c1-140)" ;;
+  *) no "K5  FIXTURE: pid $Z is no zombie, so nothing was asked" ;; esac
+# K6 (reader-gemini, 2026-12-22): kill -0 0 asks the caller's own process group and says yes, and ps knows no pid 0: a corrupt marker stood for ever. So did one with a
+#   pid above 2^31, which bash refuses in words of its own.
+for w in "0 stamped" "0 unstamped" "2147483648 stamped" "2147483648 unstamped"; do
+  kclear; mkdir -p "$LK"; echo "${w% *}" > "$LK/pid"; [ "${w#* }" = stamped ] && echo "Thu Jan  1 00:00:00 1970" > "$LK/start"; KRUN "" 0
+  [ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -ge 1 ] && [ "$dt" -lt 5 ] && ok "K6  a marker that holds a pid that no process has ($w) is no holder: reaped at once" || no "K6  ($w) rc=$rc in ${dt}s ACQUIRED=$(ev ACQUIRED) :: $(printf '%s' "$o" | tail -1 | cut -c1-120)"
+done
+kclear
+
+echo "== L — A HOLD FILE: WHILE IT STANDS NOTHING STARTS, UNLESS IT SAYS SO ITSELF (2026-12-22) =="
+HF="$TD/HOLD"; hold(){ printf 'HOLD on large writes, a test\n%s\n' "$1" > "$HF"; }
+LRUN(){ # LRUN <arg>... : a run under the hold file; sets o rc
+  : > "$LOG"; : > "$BUILT"; o=$( cd "$TD" && HOME="$GH" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=lseat SALTBUILD_HOLD_FILE="$HF" BASH_ENV="${LENV:-}" bash "$SB" "$@" 2>&1 ); rc=$?; }
+held(){ [ "$rc" = 75 ] && [ "$(ev ACQUIRED)" -eq 0 ] && [ ! -s "$BUILT" ] && [ -z "$(ls -d "$LK" "$LK".tkt.* 2>/dev/null)" ] && printf '%s' "$o" | grep -q '^saltbuild EXIT=75 (HOLD: '; }
+ran(){ [ "$rc" != 75 ] && [ "$(ev ACQUIRED)" -eq 1 ] && [ -s "$BUILT" ]; }
+said(){ printf 'rc=%s ACQUIRED=%s built=[%s] :: %s' "$rc" "$(ev ACQUIRED)" "$(head -1 "$BUILT" | cut -c1-60)" "$(printf '%s' "$o" | tail -1 | cut -c1-150)"; }
+kclear; hold "UNTIL: the backup is complete"; LRUN K; held && [ ! -s "$LOG" ] && printf '%s' "$o" | grep -q 'HOLD on large writes, a test' && ok "L1  ⭐ a hold with no ALLOW line: exit 75 before the queue (the lock log is empty), no lake; its first line is printed" || no "L1  $(said)"
+rm -f -- "${HF:?}"; LRUN K; ran && ok "L1b CONTROL: the same run with the file gone builds" || no "L1b $(said)"
+kclear; hold "ALLOW lean"; LRUN K; ran && ok "L2  'ALLOW lean' lets a build through" || no "L2  $(said)"
+kclear; hold "ALLOW lean 999999"; LRUN K; held && printf '%s' "$o" | grep -Eq "'ALLOW lean 999999', and [0-9]+ GiB are free" && ok "L3  'ALLOW lean 999999' holds, and says how much is free" || no "L3  $(said)"
+hold "ALLOW lean 0"; LRUN K; ran && ok "L3b 'ALLOW lean 0' lets it through (the number is compared, not only read)" || no "L3b $(said)"
+kclear; printf 'df(){ return 1; }\n' > "$TD/no-df.sh"; hold "ALLOW lean 0"; LENV="$TD/no-df.sh" LRUN K; held && ok "L4  free space that can not be measured holds" || no "L4  $(said)"
+# L10-L12: the number is compared with the right column, in the right unit: a df of 900 GiB used and 7 free
+printf 'df(){ printf "Filesystem 1024-blocks Used Available Capacity Mounted\\nx 0 943718400 7340032 99%%%% /\\n"; }\n' > "$TD/df7.sh"
+f=""; for w in "7 ran" "07 ran" "8 held" "08 held"; do kclear; hold "ALLOW lean ${w% *}"; LENV="$TD/df7.sh" LRUN K; "${w#* }" || f="$f [$w: $(said)]"; done
+[ -z "$f" ] && ok "L10 with 7 GiB free and 900 used: 7 and 07 pass, 8 and 08 hold" || no "L10 $f"
+kclear; printf 'HOLD \0 x\nALLOW lean 999999\n' > "$HF"; LRUN K; held && [ ! -s "$LOG" ] && ok "L11 a NUL in the file: held before the queue, and it says why" || no "L11 $(said)"
+f=""; for w in 'ALLOW lean\0' 'ALLOW lean\00+0' 'ALLOW lean\0 (disabled)' 'ALLOW lean 9\0 99999' 'ALLOW lean 0\0' '\0ALLOW lean' 'ALLOW\0 lean' 'ALLOW lean\nx\0' 'ALLOW lean\r'; do
+  kclear; printf "HOLD on large writes, a test\n$w\n" > "$HF"; LRUN K; held && [ ! -s "$LOG" ] || f="$f [$w: $(said)]"; done
+[ -z "$f" ] && ok "L15 ⭐ a NUL on the ALLOW line itself holds, before the queue (seven shapes), on another line too, and so does a CR" || no "L15 $f"
+f=""; for w in "ALLOW lean 0|ALLOW lean 999999" "ALLOW lean 999999|ALLOW lean 0" "ALLOW lean|ALLOW lean 999999" "ALLOW lean 999999|ALLOW lean"; do kclear; hold "${w%|*}"; echo "${w#*|}" >> "$HF"; LRUN K; held || f="$f [$w: $(said)]"; done
+[ -z "$f" ] && ok "L16 of two lines for one kind the stricter counts, in either order" || no "L16 $f"
+printf 'df(){ printf "Filesystem 1024-blocks Used Available Capacity Mounted\\n//me@nas/My Disk 0 943718400 7340032 99%%%% /Volumes/My Disk\\n"; }\n' > "$TD/df7s.sh"
+f=""; for w in "7 ran" "8 held"; do kclear; hold "ALLOW lean ${w% *}"; LENV="$TD/df7s.sh" LRUN K; "${w#* }" || f="$f [$w: $(said)]"; done
+[ -z "$f" ] && ok "L17 a device whose name holds a space: 7 GiB free are read as 7, not as the 900 used" || no "L17 $f"
+kclear; rm -f -- "${HF:?}"; mkfifo "$HF"; LRUN K & lp=$!; i=0; while kill -0 "$lp" 2>/dev/null && [ "$i" -lt 60 ]; do sleep 0.5; i=$((i+1)); done
+if kill -0 "$lp" 2>/dev/null; then mv -- "$HF" "$HF.x"; : > "$HF.x"; wait "$lp"; rm -f -- "${HF:?}.x"; no "L18 a FIFO in the file's place: the wrapper hung on it for 30 s"; else rm -f -- "${HF:?}"; mkfifo "$HF"; LRUN K; held && ok "L18 a FIFO in the file's place holds, and is not read" || no "L18 $(said)"; fi; rm -f -- "${HF:?}"
+kclear; rm -f -- "${HF:?}"; ln -s "$TD/gone" "$HF"; LRUN K; held && ok "L12 a link to nothing holds, as in hold-check.sh" || no "L12 $(said)"; rm -f -- "${HF:?}"
+kclear; mkdir "$HF"; LRUN K; held && ok "L12b ...and so does a folder in the file's place (presence is what holds)" || no "L12b $(said)"; rmdir "$HF"
+kclear; mkdir -p "$GH/.fleet/watch"; echo HOLD > "$GH/.fleet/watch/HOLD-LARGE-WRITES"; HFS="$HF"; HF=""; LRUN K; HF="$HFS"; ran && ok "L13 set and empty: the file under the home folder is not read" || no "L13 $(said)"; rm -f -- "${GH:?}/.fleet/watch/HOLD-LARGE-WRITES"
+kclear; hold "ALLOW fetch"; LRUN K; held && ok "L5  'ALLOW fetch' does not let a build through" || no "L5  $(said)"
+LRUN --fetch update; ran && ok "L5b ...and does let a fetch through" || no "L5b $(said)"
+kclear; hold "ALLOW lean"; LRUN --fetch update; held && ok "L5c 'ALLOW lean' does not let a fetch through" || no "L5c $(said)"
+f=""; for w in "ALLOW lean twenty" " ALLOW lean" "ALLOW leaning" "ALLOW lean 5 or so" "no ALLOW lean"; do kclear; hold "$w"; LRUN K; held || f="$f [$w: $(said)]"; done
+[ -z "$f" ] && ok "L6  a line that only looks like ALLOW holds (five shapes)" || no "L6 $f"
+kclear; hold "ALLOW lean"; chmod 000 "$HF"; if [ -r "$HF" ]; then echo "  (L7 not asked: this user reads a mode-000 file)"; else LRUN K; held && ok "L7  a hold that can not be read holds" || no "L7  $(said)"; fi; chmod 600 "$HF"
+kclear; mkdir -p "$GH/.fleet/watch"; hold ""; cp "$HF" "$GH/.fleet/watch/HOLD-LARGE-WRITES"; : > "$LOG"; : > "$BUILT"
+o=$( cd "$TD" && unset SALTBUILD_HOLD_FILE; HOME="$GH" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=lseat bash "$SB" K 2>&1 ); rc=$?
+held && ok "L8  with nothing set, the file under the home folder is the one that is read" || no "L8  $(said)"; rm -f -- "${GH:?}/.fleet/watch/HOLD-LARGE-WRITES"
+# L19: a seat's HOME can be a folder of its own, with no hold file in it (reader-gemini, on #209: each Gemini seat's is). The account's home is asked too: the run here is a copy of the wrapper
+#   in which the one line that asks for that home names a test folder; L20 asks the line itself. L19b, L19c: a file under HOME that lets lean through does not answer for the account's
+kclear; mkdir -p "$TD/acct/.fleet/watch"; echo "HOLD, in the account's home" > "$TD/acct/.fleet/watch/HOLD-LARGE-WRITES"; : > "$LOG"; : > "$BUILT"
+grep -q '_sb_h="$(eval "printf %s ~' "$SB" && sed "s|^  _sb_h=.*; HOLD_FILES=()\$|  _sb_h=\"$TD/acct\"; HOLD_FILES=()|" "$SB" > "$TD/sb-acct.sh" && ! cmp -s "$SB" "$TD/sb-acct.sh" && cp "$(dirname "$SB")"/saltqueue.sh "$TD/" 2>/dev/null
+for w in "$GH" ""; do
+  o=$( cd "$TD" && unset SALTBUILD_HOLD_FILE; HOME="$w" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=lseat bash "$TD/sb-acct.sh" K 2>&1 ); rc=$?
+  held && printf '%s' "$o" | grep -q "HOLD, in the account's home" && ok "L19 ⭐ a hold in the account's home holds a run whose HOME is ${w:-empty}" || no "L19 HOME=[$w] $(said)"
+done
+mkdir -p "$GH/.fleet/watch"
+for w in "L19b|ALLOW lean" "L19c|ALLOW lean 0"; do
+  kclear; printf 'HOLD, under HOME\n%s\n' "${w#*|}" > "$GH/.fleet/watch/HOLD-LARGE-WRITES"; : > "$LOG"; : > "$BUILT"
+  o=$( cd "$TD" && unset SALTBUILD_HOLD_FILE; HOME="$GH" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SALTBUILD_MAXWAIT=10 SEAT=lseat bash "$TD/sb-acct.sh" K 2>&1 ); rc=$?
+  held && printf '%s' "$o" | grep -q "HOLD, in the account's home" && ok "${w%%|*} '${w#*|}' under HOME does not let a run past a hold in the account's home" || no "${w%%|*} $(said)"
+done
+rm -f -- "${GH:?}/.fleet/watch/HOLD-LARGE-WRITES"
+want="$(python3 -c 'import os,pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')"; got="$(env HOME="$GH" bash -c "$(grep '^  _sb_h=' "$SB" | sed 's/^ *//; s/; HOLD_FILES=()$//'); printf %s \"\$_sb_h\"")"
+[ -n "$want" ] && [ "$got" = "$want" ] && ok "L20 the account's home is read from the account and not from HOME" || no "L20 want [$want] got [$got]"
+# L23, L24 (kent, on #209): a line that was meant for this kind and can not be read holds, though a good one stands beside it. It was passed over: 'ALLOW lean 999999GB' beside 'ALLOW lean' built
+f=""; for w in "ALLOW lean 999999GB" "ALLOW lean 20 " "ALLOW lean 9999999" "ALLOW  lean 20" " ALLOW lean 20" "allow lean 20" "ALLOW lean: 20" "ALLOW lean -1" "ALLOW	lean 20" "- ALLOW lean 20"; do
+  kclear; hold "ALLOW lean"; printf '%s\n' "$w" >> "$HF"; LRUN K; held && [ ! -s "$LOG" ] && printf '%s' "$o" | grep -q 'can not be read' || f="$f [$w: $(said)]"; done
+[ -z "$f" ] && ok "L23 ⭐ a line for this kind that can not be read holds beside a good one, before the queue, and is named (ten shapes)" || no "L23 $f"
+kclear; hold "ALLOW lean"; printf '%s\n' "ALLOW leaning 20 or so" "ALLOW lean-chain 20GB" "ALLOW fetch x" "we ALLOW lean when the disk is well" "ALLOWED: lean 20" >> "$HF"; LRUN K
+ran && ok "L24 ...and another kind's bad line, or prose, does not" || no "L24 $(said)"
+# L9: the hold goes up while a build waits for the lock. A holder builds for 4 s; the second build is queued, then the file appears
+kclear; rm -f -- "${HF:?}"; : > "$LOG"; : > "$BUILT"
+( cd "$TD" && HOME="$GH" STUB_SLEEP=4 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SEAT=lholder bash "$SB" K > "$TD/l9h.out" 2>&1 ) & lh=$!; gwait "$BUILT" "seat=lholder"
+( cd "$TD" && HOME="$GH" STUB_SLEEP=0 SALTBUILD_LOCK="$LK" SALTBUILD_LOCKLOG="$LOG" SEAT=lwaiter SALTBUILD_HOLD_FILE="$HF" bash "$SB" K > "$TD/l9w.out" 2>&1 ) & lw=$!; gwait "$TD/l9w.out" "QUEUED"; hold ""
+wait "$lw"; rc=$?; wait "$lh"
+[ "$rc" = 75 ] && grep -q '^saltbuild EXIT=75 (HOLD: ' "$TD/l9w.out" && ! grep -q 'seat=lwaiter' "$BUILT" && [ "$(field WAIT-ABORT stage)" = stage=hold ] && [ -z "$(ls -d "$LK" "$LK".tkt.* 2>/dev/null)" ] \
+  && ok "L9  ⭐ a hold that goes up while a build waits stops it at the lock: exit 75, logged, the lock and its ticket gone" || no "L9  rc=$rc, $(field WAIT-ABORT stage), left [$(ls -d "$LK" "$LK".tkt.* 2>/dev/null | tr '\n' ' ')] :: $(tail -1 "$TD/l9w.out" | cut -c1-150)"
+rm -f -- "${HF:?}"; kclear
+# L14: the wait for the marker folder is a wait too (a wrapper of the old form holds it; gemini, 2026-12-22). The wrapper's own `sleep 5` is the moment: there the hold goes up and the
+#   marker's holder ends, so the wrapper that does not ask again goes on to build. No clock is raced. The control is the same wait with no hold.
+printf '%s\n' 'sleep(){ if [ "$1" = 5 ]; then [ -z "$PUT_UP" ] || echo "HOLD, put up in the marker wait" > "$PUT_UP"; mv -- "${MARKER:?}" "${MARKER:?}.ended"; else command sleep "$@"; fi; }' > "$TD/in-wait.sh"
+LH=$( sleep 90 >/dev/null 2>&1 & echo $! ); KEEP="$KEEP $LH"; sleep 0.2   # (its own holder: section K's has ended by now on a loaded box)
+for w in "$HF" ""; do
+  kmark "$LH"; rm -rf -- "${LK:?}.ended"; PUT_UP="$w" MARKER="$LK" LENV="$TD/in-wait.sh" LRUN K
+  [ -d "$LK.ended" ] || { no "L14 FIXTURE: the wrapper never came to the marker wait: $(said)"; continue; }
+  if [ -n "$w" ]; then held && [ "$(field WAIT-ABORT stage)" = stage=hold ] && ok "L14 ⭐ a hold that goes up while a build waits for the marker folder stops it: exit 75, logged, no lake" || no "L14 $(said)"
+  else ran && ok "L14b CONTROL: the same wait with no hold: the build runs when the marker is gone" || no "L14b $(said)"; fi
+  rm -rf -- "${LK:?}.ended"; rm -f -- "${HF:?}"
+done
+kclear
+# L21: a dead holder's marker is reaped with no wait after it, and the hold that goes up in that moment is asked after at the door. `mv` (the reaper's own claim) is the moment.
+printf '%s\n' 'mv(){ command mv "$@"; local r=$?; case "$*" in *reaping*) [ -z "$PUT_UP" ] || echo "HOLD, put up at the reap" > "$PUT_UP" ;; esac; return $r; }' > "$TD/at-reap.sh"
+for w in "$HF" ""; do
+  mkdir -p "$LK"; echo 99999999 > "$LK/pid"; PUT_UP="$w" LENV="$TD/at-reap.sh" LRUN K
+  printf '%s' "$o" | grep -q 'reaped a marker whose holder' || { no "L21 FIXTURE: nothing was reaped: $(said)"; kclear; continue; }
+  if [ -n "$w" ]; then [ "$rc" = 75 ] && [ ! -s "$BUILT" ] && [ -z "$(ls -d "$LK" "$LK".tkt.* 2>/dev/null)" ] && printf '%s' "$o" | grep -q 'HELD at the door' && grep -q HELD-AT-THE-DOOR "$LOG" \
+      && ok "L21 ⭐ a hold that goes up while a dead holder's marker is reaped stops the build at the door: exit 75, no lake, the marker and the ticket given back" || no "L21 $(said) left [$(ls -d "$LK" "$LK".tkt.* 2>/dev/null | tr '\n' ' ')]"
+  else ran && ok "L21b CONTROL: the same reap with no hold: the build runs" || no "L21b $(said)"; fi
+  rm -f -- "${HF:?}"; kclear
+done
+# L22 (gemini, on #209): a P1 that is held at the door built nothing, so it leaves no P1 lease: a lease kept every P2 out of the queue for its 120 s. The control: the same P1 with no hold leaves one
+for w in "$HF" ""; do
+  mkdir -p "$LK"; echo 99999999 > "$LK/pid"; PRIO=P1 SALTBUILD_P1_LEASE=60 PUT_UP="$w" LENV="$TD/at-reap.sh" LRUN K; sl="$(field LEASE sleeper)"; sl="${sl#sleeper=}"
+  if [ -n "$w" ]; then [ "$rc" = 75 ] && [ ! -s "$BUILT" ] && grep -q HELD-AT-THE-DOOR "$LOG" && [ "$(ev LEASE)" -eq 0 ] && [ -z "$(ls -d "$LK" "$LK".tkt.* 2>/dev/null)" ] \
+      && ok "L22 ⭐ a P1 that is held at the door leaves no lease behind it" || no "L22 $(said) LEASE=$(ev LEASE) left [$(ls -d "$LK" "$LK".tkt.* 2>/dev/null | tr '\n' ' ')]"
+  else ran && [ "$(ev LEASE)" -eq 1 ] && ok "L22b CONTROL: the same P1 with no hold builds, and leaves its lease" || no "L22b $(said) LEASE=$(ev LEASE)"; fi
+  end TERM "$sl"; rm -f -- "${HF:?}"; kclear
+done
 
 echo
 printf 'saltbuild-lock-test: %d/%d\n' "$pass" "$fail"

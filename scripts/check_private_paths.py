@@ -259,7 +259,7 @@ _CFG_SEGS = ["acc" + "ount", "ac" + "ct", _SEAT]
 #   the pattern: its words are refused whatever stands before them. KNOWN LIMITS: a segment holding a digit, a capital, `_` or `.` passes,
 #   and the cut pattern `_CUT_CFG`, in the copies that have one, still lists the account forms only. THE FOLLOW-UP (kent's #1006 read, MED-1): not after the word `anthropic`, so a
 #   public Bedrock model id (`us.anthropic.claude-<family>-...`) passes. THE WORD WHOLE: a letter, digit, `_` or `-` before it makes it another word
-#   (arms p-cfg-phil and p-cfg-hyphen; until 2026-12-21 any word that ended so passed). Other
+#   (arms p-cfg-phil, -hyphen, -digit and -underscore; until 2026-12-21 any word that ended so passed). Other
 #   ordinary names of the same shape (a third-party tool's home dir, a CSS class) are refused too: reword or except one when met,
 #   never list them in advance.
 _CFGDIR = (r"(?:(?<!(?<![A-Za-z0-9_-])anthropic)\.claude-(?!bench-)[a-z]+|\.claude-(?:" + "|".join(_CFG_SEGS) + r"))-[A-Za-z0-9_-]+")
@@ -445,10 +445,22 @@ _CUT_NAME = (rf"(?<![A-Za-z0-9_])projects(?:{_SEP}claude{_SEP}(?:{_PSEG}{_SEP})*
              rf"(?:{'|'.join(re.escape(p) for p in _CUT_PREFIXES)})" + _CUT_TAIL)
 _CUT_CFG = r"\.claude-(?:ac|acc|acco|accou|accoun|account|acct)-?" + _CUT_TAIL
 
+class _OnlyWhere:
+    """A pattern that is asked only where a shorter one is found, which stands in every match of it. The long one begins a path again at
+    each character of a run without a space, so its time grew with the square of the run: 24 s for 64,000 characters, and a clean
+    push waited for it (scripts/push_shapes_test.py, clean_long_line). The verdict is the long one's own."""
+
+    def __init__(self, inside: str, pattern: str):
+        self._inside, self._full = re.compile(inside), re.compile(pattern)
+
+    def search(self, text: str):
+        return self._full.search(text) if self._inside.search(text) else None
+
+
 FORBIDDEN = [
     (re.compile(_INTO),
      "a path into a private-record repo"),
-    (re.compile(_END_ROOT),
+    (_OnlyWhere(rf"[/\\:](?:{_ROOT_ALT}){_END_NAME}", _END_ROOT),
      "a path ending AT a private-record root"),
     (re.compile(_CFGDIR),
      "a per-" + _SEAT + " runtime config directory"),
@@ -475,6 +487,36 @@ FORBIDDEN = [
      "a line that ends inside a private tree's name (a cut path)"),
     (re.compile(_CUT_CFG, re.M),
      "a line that ends inside a runtime config directory's name (a cut path)"),
+]
+
+# ---- ASKED OF NEW TEXT ONLY: a pointer that NAMES a private work list and a row of it.
+# The rule is of 2026-11-29: a bare row number may stand in a public repository; a pointer that names the private file is
+# reworded before the push, and what was public by then stays. No gate had the form, and 149 new lines carried it in 23 days.
+# So this list is not part of FORBIDDEN: the tree, message and history arms would refuse the old lines, which the rule keeps.
+# `--range` and .githooks/gate_scan.py (one commit at a time) ask it, each through `only_new`; so does a new tag's message.
+# ACROSS A LINE END (a message, a pull request's text): one end, with quote or comment marks behind it, and never an empty line; and a
+# short number with a dot or a bracket behind it is an item of a numbered list, not a row. A file is read one line at a time.
+# NOT SEEN: the name without a number, which is a bare filename; the name at the end of one line and the row on the next, in
+# a file; the row before the name (`row 9 of <list>`); a word between the two other than `see`; a letter and a number with no noun
+# (`<list>, Q5`, `<list>.md L60`); a link in another form than `[<list>](x)`; an HTML comment, an arrow, an ellipsis or an opening quote mark between them; a hyphen in the row
+# (`row-9`); other private files. The title and body of an OPEN pull request are asked by
+# check_pr_descriptions.py, which imports this list; comments and issues are asked by nothing.
+# REFUSED ALTHOUGH IT IS OLD OR HARMLESS, and cured by one word: a line that only a branch's own old tip held, when that branch is
+# rebased, or that the default branch got and dropped after the fork; a `git revert` that quotes an old subject; a bare filename with a
+# date or a count behind it; a line of a file, or a whole text, that ends in the noun (every one of the 8 real ones was a cut pointer); a
+# line of ANOTHER file named right behind the list's name. TIME: the name joined to itself by hyphens is read once for each start (26 KB: 0.24 s).
+_LIST = "STA" + "TUS-"
+# Each piece begins with a character that the piece before it can not hold: a long run of blanks or stars is read once, not once for each start.
+_SP = r" \t\u00a0\u2002-\u200a\u202f"                       # the blanks inside a line, the no-break space among them
+_GAP = rf"[{_SP},;:(\[#|/\u2013\u2014-]"            # what opens the space between the name and the noun
+_MARK = r"[*`" + _GAP[1:]                             # what may follow in it
+_WRAP = rf"\r?\n[{_SP}/#>]*(?!\d{{1,2}}[.)][{_SP}])"         # one line end and the next line's marks; `1. First change` there is a list of its own
+NEW_ONLY = [
+    (re.compile(rf"(?<![A-Za-z0-9_])(?<![A-Za-z0-9]-){_LIST}[a-z][A-Za-z0-9_-]*(?![A-Za-z0-9_-])(?:\.md)?[`'\")\]*_]*(?:(?<=\])\([^()\s]{{1,200}}\)[*_`]*)?(?:['\u2019]s\b)?"
+                rf"(?:(?:{_GAP}{_MARK}*)?(?:\r?\n(?:{_MARK}|>)*)?(?:[Ss]ee[{_SP}]{_MARK}*)?(?:(?i:rows?|items?|lines?|sections?)|§+|r(?=\d)|(?<=#)L(?=\d))"
+                rf"[{_SP}#:*`=(]*(?:{_WRAP})?(?:[A-Z]{{0,3}}\d|\Z)"
+                rf"|(?:[{_SP}:#(][{_SP}:#(*`]*|,[{_SP}]*#|[{_SP}]*{_WRAP})\d)"),
+     "a pointer that names a private work list and its row (write `row N` alone)"),
 ]
 
 # Named so a future reader does not "tidy" these into the forbidden list.
@@ -682,19 +724,14 @@ def finding_lines(rows) -> list[str]:
 
 def commit_messages(rev_range: str) -> list[tuple[str, str]]:
     """(sha, message) for every commit in `rev_range`, newest first."""
-    sep = "@@PATHCOMMIT@@"
     out = subprocess.run(
-        ["git", "log", f"--format=%H%x1f%B{sep}", rev_range],
+        ["git", "log", "--format=%H%x00%B%x00", rev_range],
         capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
     ).stdout
-    rows = []
-    for chunk in out.split(sep):
-        chunk = chunk.strip("\n")
-        if not chunk:
-            continue
-        sha, _, body = chunk.partition("\x1f")
-        rows.append((sha.strip(), body))
-    return rows
+    # NUL between the fields, the one byte that git prints in no message: a mark of our own stands in a message as soon as
+    # somebody writes it there, and what followed it was not read (scripts/push_shapes_test.py, alone_*).
+    toks = out.split("\0")
+    return [(sha.strip(), body.strip("\n")) for sha, body in zip(toks[0::2], toks[1::2])]
 
 
 def range_is_two_dot(rev_range: str) -> bool:
@@ -738,17 +775,42 @@ def added_lines(rev_range: str) -> list[tuple[str, str]]:
     return rows
 
 
-def scan(rows: list[tuple[str, str]]) -> list[tuple[str, str, str]]:
-    """(id, what, line) for every violation found."""
+def scan(rows: list[tuple[str, str]], shapes=None) -> list[tuple[str, str, str]]:
+    """(id, what, line) for every violation found: of FORBIDDEN, or of the shapes given."""
     bad = []
     for ident, body in rows:
-        for pattern, what in FORBIDDEN:
+        for pattern, what in (FORBIDDEN if shapes is None else shapes):
             m = pattern.search(body)
             if m:
                 line = next((l for l in body.splitlines() if m.group(0) in l),
                             m.group(0))
                 bad.append((ident, what, line.strip()))
     return bad
+
+
+def mainline(rev_range: str) -> tuple:
+    """What this range did not make public: ([the trees that were public before it], {its commits that the default branch has already}).
+    The trees: every commit outside the range that one of its commits grew from, its start among them, and the default branch's ref. Where
+    there is no such ref, or the range's own tip is on it, the range IS what the default branch received: no ref, and nothing landed."""
+    def git_out(*a):
+        return subprocess.run(["git", *a], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout.split()
+    refs = git_out("for-each-ref", "--format=%(refname)", "refs/remotes/origin/main", "refs/remotes/origin/master")
+    new = git_out("rev-list", rev_range, "--not", *refs) if refs else []
+    trees = [c[1:] for c in git_out("rev-list", "--boundary", rev_range) if c.startswith("-")]
+    return (trees + refs, set(git_out("rev-list", rev_range)) - set(new)) if new else (trees, set())
+
+
+def only_new(hits: list, trees: list) -> list:
+    """The hits whose line stands in no tracked file of these commits. A line that is moved, or indented anew, was public before."""
+    want = sorted({line for _, _, line in hits})
+    if not want or not trees:
+        return hits
+    p = subprocess.run(["git", "grep", "-a", "-h", "--no-line-number", "--no-column", "--no-color", "-F", "-f", "-", *trees, "--", ":/"],
+                       input="\n".join(want) + "\n", capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if p.returncode > 1:                # 1 is "no match"; anything else is "could not look"
+        raise subprocess.CalledProcessError(p.returncode, p.args, stderr=p.stderr)
+    held = {l.strip() for l in p.stdout.splitlines()}
+    return [h for h in hits if h[2] not in held]
 
 
 def _is_empty_scan_fatal(rows) -> bool:
@@ -935,6 +997,8 @@ def _self_test_inner() -> int:
         ("p-cfg-phil", "config lives in ~/phil" + "anthropic.claude-" + "quar" + "tz" + "-EXAMPLE/settings.json"),
         ("p-cfg-phil-listed", "config lives in ~/phil" + "anthropic.claude-" + "ac" + "count" + "-EXAMPLE/settings.json"),
         ("p-cfg-hyphen", "config lives in ~/my-anthropic.claude-" + "quar" + "tz" + "-EXAMPLE/settings.json"),
+        ("p-cfg-digit", "config lives in ~/9anthropic.claude-" + "quar" + "tz" + "-EXAMPLE/settings.json"),
+        ("p-cfg-underscore", "config lives in ~/my_anthropic.claude-" + "quar" + "tz" + "-EXAMPLE/settings.json"),
         ("p-cfg-word-listed", "config lives in ~/anthropic.claude-" + "ac" + "count" + "-EXAMPLE/settings.json"),
         ("p-cfg-word-short", "config lives in ~/anthropic.claude-" + "a" + "cct" + "-EXAMPLE/settings.json"),
         ("p-cfg-one", "config lives in ~/.claude-" + "q" + "-EXAMPLE/settings.json"),
@@ -1871,6 +1935,121 @@ def _self_test_inner() -> int:
         os.path.relpath = _relpath13
 
     mem_receipt = _history_memory_arm(failures)
+    # 17. NEW TEXT ONLY: the pointer to a row of a private work list. First the shape, then `--range` for real over a scratch repository.
+    #     The pushes (a line taken out again, a merge, a move) are scripts/push_shapes_test.py's cases, pointer_* and clean_pointer_*.
+    q17 = _LIST + "gate"
+    for text, want in ((f"({q17} row 9)", 1), (f"{q17}.md row 9", 1), (f"`{q17}`, rows 9 and 10", 1), (f"{q17} item 9", 1), (f"{q17} 978 (s4)", 1),
+                       (f"{q17}.md:12", 1), (f"see {q17} row", 1), (f"see {q17}\nrow 9", 1), (f"{q17} §9", 1), (f"{q17} section 9", 1), (f"{q17}, lines 9-12", 1),
+                       (f"{q17} Row 9", 1), (f"{q17}: LINES 9-12", 1), (f"**{q17}** **row 9**", 1), (f"`{q17}` `row 9`", 1), (f"{q17} **9**", 1),
+                       (f"{q17}'s row 9", 1), (f"`{q17}`\u2019s row 9", 1), (f"{q17} \u2014 row 9", 1), (f"{q17} - item 9", 1), (f"{q17}/row 9", 1),
+                       (f"| {q17} | row 9 |", 1), (f"{q17} (see row 9)", 1), (f"{q17}, #9", 1), (f"{q17} row=9", 1), (f"{q17} r410", 1),
+                       (f"{q17}.md#L12", 1), (f"{q17}, item Q5", 1), (f"{q17}-ARCHIVE-2026-12-20.md row 9", 1), (f"-{q17} row 9", 1),
+                       (f"see {q17} item\n// 38 (iii)", 1), (f"see {q17}\n1124. A harness", 1), (f"see {q17}\n38). Three arms", 1), (f"see {q17}\n> §9", 1), (f"see {q17} row\r\n9", 1),
+                       (f"{q17} items 9 and 10", 1), (f"{q17} row9", 1), (f"{q17}; row 9", 1), (f"{q17} [row 9]", 1), (f"{q17} \u2013 row 9", 1),
+                       (f"{q17} row #9", 1), (f"{q17} row: 9", 1), (f"{q17} row **9**", 1), (f"{q17} row `9`", 1), (f"{q17} rows (9, 10)", 1),
+                       (f"{q17}#9", 1), (f"{q17}(9)", 1), (f"{q17} (9)", 1), (f"{q17} `9`", 1), (f"({q17}) row 9", 1),
+                       (f"see {q17}\r\nrow 9", 1), (f"see {q17} \n1124", 1), (f"see {q17} row\n> 9", 1), (f"see {q17} row\n#383", 1),
+                       (f"{q17}\u00a0row 9", 1), (f"{q17} row\u00a09", 1), (f"{q17}\u00a09", 1), (f"{q17}. See row 9", 0), (f"{q17} (See row 9)", 1), (f"{q17}: See\u00a0item 9", 1),
+                       (f"{q17} \u00a7\u00a7 9 and 10", 1), (f"[{q17}](x.md) row 9", 1), (f"[`{q17}`](a/b.md#c), item 9", 1), (f"[**{q17}**](x)'s row 9", 1), (f"{q17}(x) row 9", 0),
+                       (f"**[{q17}](x)** row 9", 1), (f"{q17}\trow 9", 1), (f"{q17}\u2009row 9", 1), (f"{q17} row\u202f9", 1), (f"see {q17}\n1.\u00a0First change", 0),
+                       (f"see {q17}\n\nrow 9", 0), (f"see {q17}\r\n\r\nrow 9", 0), (f"see {q17}\n\n978 of them", 0), (f"a {q17} row\n\n978 of them", 0),
+                       (f"never cite a {q17} row\npointer", 0), (f"a bare {q17}.md\n\n1. First change", 0),
+                       (f"a bare {q17}.md\n1. First change", 0), (f"a bare {q17}.md\n12. Next", 0), (f"a bare {q17}.md\n1) First", 0),
+                       (f"the {q17} items:\n1. First change", 0), (f"{q17} rows are private\n9", 0),
+                       (f"| {q17}.md | 360 |", 0), (f"{q17}.md. Row 9 is new", 0), (f"{q17}, linear in 9", 0), (f"{q17}-row-9", 0), (f"see {q17}-rows", 0),
+                       (f"{q17}, L5", 0), (f"{q17}, r = 0.9", 0),
+                       ("HTTP-" + _LIST + "code 404", 0),
+                       ("row 9", 0), (f"its own item ({q17}).", 0), (f"{q17}.md is not here", 0), (f"{q17}, 3 rows of it", 0),
+                       (_LIST + "CORRECTED 9", 0), ("HTTP_" + _LIST + "code 404", 0)):
+        if len(scan([("x", text)], NEW_ONLY)) != want or scan([("x", text)]):
+            failures.append(f"new-text shape: {text.replace(_LIST, '<list>-')!r} must give {want} finding(s) of NEW_ONLY and none of FORBIDDEN")
+    tmp17, here17, argv17 = tempfile.mkdtemp(prefix="ppgate-newtext-"), os.getcwd(), sys.argv
+    try:
+        os.chdir(tmp17)
+        g17 = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+
+        def commit17(msg, **files):
+            for name, text in files.items():
+                with open(name + ".md", "w", encoding="utf-8", newline="") as fh:
+                    fh.write(text + "\n")
+            subprocess.run(["git", "add", "-A"], check=True)
+            subprocess.run(g17 + ["commit", "-q", "--allow-empty", "-m", msg], check=True)
+
+        def range17(rng):
+            buf, sys.argv = io.StringIO(), ["check_private_paths.py", "--range", rng]
+            with contextlib.redirect_stdout(buf):
+                return main(), buf.getvalue()
+        subprocess.run(["git", "init", "-q"], check=True)
+        old17 = f"an old line ({q17} row 7)"
+        commit17("base", a=old17 + "\none\n    " + old17.replace("7", "8"), b="b")
+        for what, want, msg, files in (("a new line", 1, "x", dict(b=f"b\nsee {q17} row 9")),
+                                       ("a message", 1, f"x\n\nfor {q17} row 9", {}),
+                                       ("an old line that is edited", 1, "x", dict(a=old17 + " and more\none")),
+                                       ("an old line, moved and indented", 0, "x", dict(a="one", b="b\n    " + old17)),
+                                       ("an old line that stood indented, moved to the margin", 0, "x", dict(b="b\n" + old17.replace("7", "8"))),
+                                       ("an old line with a new neighbour", 0, "x", dict(a=old17 + "\ntwo")),
+                                       ("the row number alone", 0, "for row 9", dict(b="see row 9"))):
+            commit17(msg, **files)
+            rc17, out17 = range17("HEAD~1..HEAD")
+            if rc17 != want or (want and (NEW_ONLY[0][1] not in out17 or "row 9" in out17)):
+                failures.append(f"--range over {what} must exit {want}, name the shape and withhold the text; it exited {rc17}")
+            subprocess.run(["git", "reset", "-q", "--hard", "HEAD~1"], check=True)
+        try:
+            only_new([("x", "w", old17)], ["0" * 40])
+        except subprocess.CalledProcessError:
+            pass
+        else:
+            failures.append("only_new must RAISE when git can not read a tree it is given: that is no answer about the line")
+        # an old line is found AS IT STANDS: with signs that a pattern language reads, in a file that git calls binary, and whatever the
+        # caller's own configuration does to what `git grep` prints. A new line beside them is still new.
+        signs17 = [f"- [ **{q17} row 7** $1 a\\.b", f"beside a NUL ({q17} row 7)"]
+        commit17("signs", s=signs17[0], n="\0\n" + signs17[1])
+        for key in ("", "grep.lineNumber", "grep.column", "color.ui"):
+            if key:
+                subprocess.run(["git", "config", key, "true" if key != "color.ui" else "always"], check=True)
+            left17 = [h[2] for h in only_new([("x", "w", l) for l in (*signs17, f"new ({q17} row 7)")], ["HEAD"])]
+            if left17 != [f"new ({q17} row 7)"]:
+                failures.append(f"only_new must hold an old line as it stands and leave the new one ({key or 'no setting'}): {len(left17)} left, not 1")
+            if key:
+                subprocess.run(["git", "config", "--unset", key], check=True)
+        subprocess.run(["git", "reset", "-q", "--hard", "HEAD~1"], check=True)
+        # what the default branch has already is not charged to a branch that takes it in; and the default branch's own push is asked
+        commit17("branch work", c="c")
+        subprocess.run(["git", "checkout", "-q", "-b", "side", "HEAD~1"], check=True)
+        commit17(f"on main ({q17} row 9)", b=f"b\nsee {q17} row 9")
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+        rc17 = range17("HEAD~1..HEAD")[0]
+        if rc17 != 1:
+            failures.append(f"--range over what the default branch itself received must be asked (exit 1); it exited {rc17}")
+        subprocess.run(["git", "checkout", "-q", "-"], check=True)
+        subprocess.run(g17 + ["merge", "-q", "--no-edit", "side"], check=True)
+        rc17 = range17("HEAD~1..HEAD")[0]
+        if rc17 != 0:
+            failures.append(f"--range over a merge that brings the default branch in must not charge its lines or messages; it exited {rc17}")
+        # the same where the default branch is called master, as in some of the repositories that carry this text
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/master", "refs/remotes/origin/main"], check=True)
+        subprocess.run(["git", "update-ref", "-d", "refs/remotes/origin/main"], check=True)
+        rc17 = range17("HEAD~1..HEAD")[0]
+        if rc17 != 0:
+            failures.append(f"--range over a merge that brings in a default branch called master must not charge it; it exited {rc17}")
+        subprocess.run(["git", "update-ref", "-d", "refs/remotes/origin/master"], check=True)
+        # the default branch drops a line, a branch from before copies it, the forge merges: it was public where that branch began
+        third17 = f"a third line ({q17} row 5)"
+        commit17("a third line, public", d="one\n" + third17)
+        subprocess.run(["git", "checkout", "-q", "-b", "copy"], check=True)
+        commit17("the copy", e=third17)
+        subprocess.run(["git", "checkout", "-q", "-"], check=True)
+        commit17("dropped", d="one")
+        subprocess.run(g17 + ["merge", "-q", "--no-ff", "--no-edit", "copy"], check=True)
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+        rc17 = range17("HEAD~1..HEAD")[0]
+        if rc17 != 0:
+            failures.append(f"--range over a merge of an older branch that copies a line from where it began must exit 0; it exited {rc17}")
+    finally:
+        sys.argv = argv17
+        os.chdir(here17)
+        shutil.rmtree(tmp17, ignore_errors=True)
+
     for f in failures:
         print(f"SELF-TEST FAIL: {f}")
     if failures:
@@ -2534,6 +2713,10 @@ def main() -> int:
     try:
         msgs = commit_messages(args.range)
         lines = added_lines(args.range) if file_arm else []
+        public, landed = mainline(args.range)
+        fresh = scan([m for m in msgs if m[0] not in landed], NEW_ONLY)
+        if file_arm:
+            fresh += only_new(scan(lines, NEW_ONLY), public)
     except subprocess.CalledProcessError as e:
         print(f"FAIL: could not read '{args.range}': {e}")
         return 1
@@ -2547,6 +2730,7 @@ def main() -> int:
 
     exempt = active_exemptions()
     bad, exempted = partition(scan(msgs) + scan(lines), exempt)
+    bad += fresh
 
     # THE PIN AUDIT — the arm a delta scan cannot have. Run before the verdict,
     # because a drifted pin is a failure even on a push that touches nothing.
@@ -2612,6 +2796,7 @@ def main() -> int:
           f"Not scanned, by ruling: {'; '.join(PRESERVED)}.\n"
           f"  WATCHING {len(FORBIDDEN)} shapes: "
           + "; ".join(w for _, w in FORBIDDEN) + ".\n"
+          f"  AND IN NEW TEXT ONLY {len(NEW_ONLY)}: " + "; ".join(w for _, w in NEW_ONLY) + ".\n"
           f"  ROOTS ARE A HAND-COPIED SNAPSHOT of a fleet map that lives OUTSIDE"
           f" these repos and MOVES. ROOT-SET DIGEST {ROOTS_DIGEST} -- DERIVED from the list, so"
           f" two gated repos printing the same digest are PROVABLY reconciled and the date below"

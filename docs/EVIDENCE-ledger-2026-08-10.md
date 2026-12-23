@@ -1555,7 +1555,7 @@ Generated 2026-08-10 18:40 America/Los_Angeles by `docs/ledger-tools/landed.py`.
 | 08-08 18:21 | `2de43c0` | compiler (leg 2) | 18 | saltworks: 18 missing #audit_axioms directives — including the parametric hinge's TWO SEED FAC… |
 | 08-08 18:21 | `70c04ed` | maestro (hub) | 1 | saltworks: root — Skew imported (piece 4's token paid); FULL build saltbuild EXIT=0, 8666 jobs… |
 | 08-08 18:21 | `361382a` | docs (shared) | 6 | saltworks: QUEUE — the (4) heritage campaign COMPLETE, five of five rooted |
-| 08-08 18:43 | `7b48fe5` | docs (shared) | 4 | saltworks: register — post-fab chips to the Bellcore team (Chet named; rides with the PCB deci… |
+| 08-08 18:43 | `7b48fe5` | docs (shared) | 4 | saltworks: register — post-fab chips to the Bellcore team (a former colleague; rides with the PCB deci… |
 | 08-08 19:03 | `20cdc83` | docs (shared) | 101 | saltworks: the two-weeks story v0 born (living; day 3 of 14; Captain-ordered tonight; scoped c… |
 | 08-08 19:05 | `013a55f` | docs (shared) | 190 | saltworks: the night's design blocks born — the language (verified compiler to Slice-A, impera… |
 | 08-08 19:06 | `9c24b12` | evidence | 734 | ledger-tools: campaign_receipts — the two-weeks story's receipts, built for public quotation |
