@@ -33,6 +33,11 @@ module tt_um_saltworks_ndf_c32 (
   //   instruction, with no PC jump for any stride check to catch. 13.2% of arrival cycles on a
   //   50%-memory mix (mix-dependent; the rate is not zero and needs nothing unusual of a host).
   //   Enforced by Sim/reghost/sof_protocol_check.v; spec in docs/silicon-offboard-data-block-0817.md.
+  //   Dated note, 2026-12-23, after submission: this rule was written for the bus adapter before its repair of 2026-09-06.
+  //   The submitted chip (01e19f7) has the repair. There a pulse of `sof` at any time after reset issues no completed
+  //   transaction again and loses no instruction. The loop that it cuts short starts again, a store from its address loop,
+  //   so it costs cycles; and it sends the neural half back to its frame zero. The chip's datasheet describes a use of `sof`
+  //   that this rule forbids: for the submitted chip, follow the datasheet and not this rule.
   wire       sof         = uio_in[6];
   wire       edge_in_dat = uio_in[2];
   wire       edge_in_vld = uio_in[3];
