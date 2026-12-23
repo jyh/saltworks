@@ -87,6 +87,16 @@ import SaltWorks.Silicon.Refine.Mem
 import SaltWorks.Silicon.Refine.Run
 import SaltWorks.Silicon.Refine.Inst
 import SaltWorks.Silicon.Refine.Main
+import SaltWorks.Silicon.Refine.PinBytes
+import SaltWorks.Silicon.Refine.Flat
+import SaltWorks.Silicon.Refine.LowHost
+import SaltWorks.Silicon.Refine.BytesSpec
+import SaltWorks.Silicon.Refine.LowBytes
+import SaltWorks.Silicon.Refine.HostDesign
+import SaltWorks.Silicon.Refine.HostPort
+import SaltWorks.Silicon.Refine.PortPrint
+import SaltWorks.Silicon.Refine.HostPortRam
+import SaltWorks.Silicon.Refine.HostPortClocks
 import SaltWorks.HDL.PayloadL0
 import SaltWorks.HDL.PayloadL1
 import SaltWorks.HDL.PayloadL2
