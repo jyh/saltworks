@@ -1,5 +1,8 @@
 # THE NDF ACCOUNT — the KERNEL half
 
+> **📌 2026-12-23, after submission.** Where this page says "one int8 frame per result", the submitted chip sends one eight-bit frame that carries bits 6 to 13 of the
+> accumulator, and its int8 weights do not load, except 0 and −1: [`ERRATUM-ndf-mac-weights-2026-12-23.md`](ERRATUM-ndf-mac-weights-2026-12-23.md).
+
 **Compiler's half of the account, on the `bb-switch-account` pattern (Captain-commissioned).
 Silicon's PRICED half is the companion; math refutes both; evidence fences both.**
 
