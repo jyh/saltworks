@@ -1,0 +1,36 @@
+rtl-ship-mode0-low: FAIL
+   loads that leave their value     18/2304   (int8 values that ever load: [-1, 0])
+   sums of cells 0 and 1 right      0/512
+   valid window right               256/256
+   result = bits 13..6, right sum   111/256
+   not in the verdict: result = bits 13..6 of the sum that cell 2 holds 256/256, result = low byte of the right sum 97/256, registers read as unknown 0
+rtl-ship-mode0-high: FAIL
+   loads that leave their value     18/2304   (int8 values that ever load: [-1, 0])
+   sums of cells 0 and 1 right      0/512
+   valid window right               256/256
+   result = bits 13..6, right sum   105/256
+   not in the verdict: result = bits 13..6 of the sum that cell 2 holds 256/256, result = low byte of the right sum 102/256, registers read as unknown 0
+rtl-ctl-mode0-low: FAIL
+   loads that leave their value     18/2304   (int8 values that ever load: [-1, 0])
+   sums of cells 0 and 1 right      0/512
+   valid window right               256/256
+   result = bits 13..6, right sum   111/256
+   not in the verdict: result = bits 13..6 of the sum that cell 2 holds 256/256, result = low byte of the right sum 97/256, registers read as unknown 0
+rtl-ctl-mode1-low: PASS
+   loads that leave their value     2304/2304   (int8 values that ever load: 256)
+   sums of cells 0 and 1 right      512/512
+   valid window right               256/256
+   result = bits 13..6, right sum   256/256
+   not in the verdict: result = bits 13..6 of the sum that cell 2 holds 256/256, result = low byte of the right sum 68/256, registers read as unknown 0
+rtl-ctl-mode2-low: PASS
+   loads that leave their value     2304/2304   (int8 values that ever load: 256)
+   sums of cells 0 and 1 right      512/512
+   valid window right               256/256
+   result = bits 13..6, right sum   256/256
+   not in the verdict: result = bits 13..6 of the sum that cell 2 holds 256/256, result = low byte of the right sum 68/256, registers read as unknown 0
+rtl, value bits low bit first: the register follows the rule in 2304/2304 loads
+rtl, value bits high bit first: the register follows the rule in 2304/2304 loads
+rtl, sign rule, cell 0: 256/256 result bytes as the rule says (ff wanted in 131, 00 in 125)
+rtl, sign rule, cell 1: 256/256 result bytes as the rule says (ff wanted in 139, 00 in 117)
+rtl, sign rule, all three: 256/256 result bytes as the rule says (ff wanted in 133, 00 in 123)
+rtl, sign rule, exclusive or: 4/4 result bytes as the rule says (ff wanted in 2, 00 in 2)
