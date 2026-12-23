@@ -1,0 +1,96 @@
+name: Lean
+
+# Builds the whole Lean tree from its sources with the two commands of the README (`lake exe cache get`, `lake build`), so
+# that a reader can see it pass without building it. Only mathlib comes compiled; nothing of this repository is cached.
+# It is not a required check: a build takes far longer than the Scrub gates, and a change of prose does not start one.
+on:
+  push:
+    branches: [master]
+    paths: &inputs
+      - '**.lean'
+      - lakefile.toml
+      - lake-manifest.json
+      - lean-toolchain
+      - scripts/check_lean_build.py
+      - .github/workflows/lean.yml
+  pull_request:
+    paths: *inputs
+  schedule:
+    - cron: '23 10 * * 1' # weekly, so that a runner image or a toolchain that has moved is seen without a push
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request's newer push replaces its older build. On master a build that has started runs to its end.
+concurrency:
+  group: lean-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash # with -eo pipefail: a failed build is not hidden behind `tee`
+
+jobs:
+  build:
+    name: the Lean tree builds from its sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      LIMIT: /sys/fs/cgroup/lean
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: The checker's own test
+        run: python3 scripts/check_lean_build.py --self-test
+      # One module needs 9 to 15 GB and the runner has 16. The builds run in a control group of their own, with less memory than the runner
+      # has and swap behind it: a module that wants more is killed by itself, and the log says so. Without the limit the first trial
+      # starved the whole runner, which was lost together with its log.
+      - name: Swap, a memory limit for the builds, and what this runner has
+        run: |
+          sudo fallocate -l 12G /swap-lean && sudo chmod 600 /swap-lean && sudo mkswap -q /swap-lean && sudo swapon /swap-lean
+          sudo mkdir "$LIMIT"
+          echo 13G | sudo tee "$LIMIT/memory.max"
+          echo 8G | sudo tee "$LIMIT/memory.swap.max"
+          nproc; free -g; df -h /
+      - name: Lean, and mathlib's compiled files
+        uses: leanprover/lean-action@v1
+        with:
+          auto-config: false
+          build: false
+          use-mathlib-cache: true
+          use-github-cache: false
+      # `lake build` runs one module per thread. The two heaviest and what they import are built first, on one thread; the rest on two.
+      # Each module of this repository is printed with its time as it ends, so that a build that is stopped shows where it stood.
+      - name: The heaviest modules, one at a time
+        timeout-minutes: 120
+        env:
+          LEAN_NUM_THREADS: 1
+        run: |
+          echo $$ | sudo tee "$LIMIT/cgroup.procs" > /dev/null
+          for m in SaltWorks.Silicon.Equiv.FabricRoutes SaltWorks.HDL.EnableNonWriters; do
+            lake build "$m" 2>&1 | tee -a "$RUNNER_TEMP/heaviest.log" | { grep --line-buffered -E 'Built SaltWorks|error|exited|Build completed' || true; }
+          done
+      - name: lake build
+        env:
+          LEAN_NUM_THREADS: 2
+        run: |
+          echo $$ | sudo tee "$LIMIT/cgroup.procs" > /dev/null
+          lake build 2>&1 | tee "$RUNNER_TEMP/build.log" | { grep --line-buffered -E 'Built SaltWorks|error|exited|Build completed' || true; }
+      - name: What the build shows
+        run: python3 scripts/check_lean_build.py "$RUNNER_TEMP/build.log"
+      - name: Memory and disk at the end
+        if: always()
+        run: |
+          echo "most memory of the builds at once, MB: $(($(cat "$LIMIT/memory.peak") / 1048576)); most swap: $(($(cat "$LIMIT/memory.swap.peak") / 1048576))"
+          echo "processes killed at the limit: $(awk '$1 == "oom_kill" {print $2}' "$LIMIT/memory.events")"
+          df -h /
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lean-build-log
+          path: |
+            ${{ runner.temp }}/heaviest.log
+            ${{ runner.temp }}/build.log
+          if-no-files-found: ignore
