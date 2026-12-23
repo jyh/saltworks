@@ -14,18 +14,25 @@ The chip's bus has eight pins each way, and a word goes in four clocks, its lowe
 load or a store.
 -/
 
-namespace SaltWorks.Silicon.Refine.Sof
-open SaltWorks.Silicon.Refine
+namespace SaltWorks.Silicon.Refine.Host
 
 abbrev wire (p : Prop) [Decidable p] : BitVec 1 := if p then 1 else 0
 abbrev pick {n : Nat} (c : BitVec 1) (x y : BitVec n) : BitVec n := if c = 1 then x else y
+
+#audit_axioms wire pick
+
+end SaltWorks.Silicon.Refine.Host
+
+namespace SaltWorks.Silicon.Refine.Sof
+open SaltWorks.Silicon.Refine
+open SaltWorks.Silicon.Refine.Host
 
 def byteAt (w : W) (p : BitVec 2) : BitVec 8 :=
   pick (wire (p = 0#2)) (w.extractLsb' 0 8) <|
   pick (wire (p = 1#2)) (w.extractLsb' 8 8) <|
   pick (wire (p = 2#2)) (w.extractLsb' 16 8) (w.extractLsb' 24 8)
 
-#audit_axioms wire pick byteAt
+#audit_axioms byteAt
 
 end SaltWorks.Silicon.Refine.Sof
 
