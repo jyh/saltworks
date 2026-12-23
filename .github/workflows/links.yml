@@ -1,16 +1,17 @@
 name: Links
 
-# The submitted chip in three texts: its Lean model (SaltWorks/Silicon/Refine/Model.lean), its Verilog and its signed-off netlist.
-# Two SAT runs say that they are equal, for every state and every input. Lean's kernel sees neither, and every theorem on "the submitted
-# chip" stands on them. They were run by hand; here a reader can see them run. The scripts are those of the repository, not changed.
-# Whatever is fetched is held to a sha256 or to a commit, and what cannot be fetched is red. It is not a required check.
+# The submitted chip: a Lean model of its CPU (SaltWorks/Silicon/Refine/Model.lean), its Verilog and its signed-off netlist.
+# Two SAT runs, each for every state and every input: the model equals the Verilog of the CPU (`plane32bus`, the core and its bus adapter),
+# and the Verilog of the whole chip equals the netlist. The switch fabric and the MAC cells are in the second run only: the model has neither.
+# Lean's kernel sees neither run, and the theorems on the submitted CPU reach the chip only through them.
+# They were run by hand; here a reader can see them run. The scripts are those of the repository, not changed.
+# The solvers and the cell library are held to a sha256, the chip's repository to the commit that the scripts name, and Lean to
+# lean-toolchain; the two actions stand at their major tags. What cannot be fetched is red. It is not a required check.
 on:
   push:
     branches: [master]
     paths: &inputs
-      - SaltWorks/Silicon/Refine/Model.lean
-      - SaltWorks/Silicon/Refine/Statement.lean
-      - SaltWorks/Silicon/Refine/Emit.lean
+      - 'SaltWorks/Silicon/Refine/**' # Emit, Model and Statement today; a file of another folder that they import goes on this list
       - 'SaltWorks/Silicon/Formal/**'
       - lakefile.toml
       - lake-manifest.json
@@ -35,7 +36,7 @@ defaults:
 
 jobs:
   chip:
-    name: the chip's Lean model, Verilog and netlist are equal, by SAT
+    name: the Lean model of the CPU equals its Verilog, and the chip's Verilog its netlist, by SAT
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -62,23 +63,23 @@ jobs:
           mkdir -p "$HOME/.volare/$PDK"
           tar --zstd -xf "$RUNNER_TEMP/cells.tar.zst" -C "$HOME/.volare/$PDK" --wildcards '*sky130_fd_sc_hd__tt_025C_1v80.lib'
           find "$HOME/.volare" -name '*.lib'
-      - name: Lean, and mathlib's compiled files
+      - name: Lean
         uses: leanprover/lean-action@v1
         with:
           auto-config: false
           build: false
-          use-mathlib-cache: true
+          use-mathlib-cache: false # nothing here imports mathlib
           use-github-cache: false
       - name: The Lean model, built
         run: lake build SaltWorks.Silicon.Refine.Emit
       # The script writes the model through `../saltbuild.sh`, the build command of the author's machine; here that is Lean itself.
-      - name: The Lean model equals the submitted Verilog, and a model with one fault does not
+      - name: The Lean model of the CPU equals its submitted Verilog, and a model with one fault does not
         run: |
           printf '#!/bin/sh\nexec lake env lean "$@"\n' > ../saltbuild.sh
           chmod +x ../saltbuild.sh
           OUT="$RUNNER_TEMP/link" sh SaltWorks/Silicon/Formal/refine_link/run_link.sh | tee "$RUNNER_TEMP/link.log"
           grep -qx 'LINK PROVEN; mutant control REFUSED' "$RUNNER_TEMP/link.log"
-      - name: The submitted Verilog equals the signed-off netlist, and a netlist with one fault does not
+      - name: The chip's submitted Verilog equals the signed-off netlist, and a netlist with one fault does not
         run: |
           OUT="$RUNNER_TEMP/w5" sh SaltWorks/Silicon/Formal/refine_w5/run_w5.sh | tee "$RUNNER_TEMP/w5.log" | cut -c1-400
           grep -qx 'W5 PROVEN; mutant control REFUSED' "$RUNNER_TEMP/w5.log"
