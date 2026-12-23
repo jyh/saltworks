@@ -5,6 +5,9 @@
 # place); ABC decides the miter over all state, inputs and the gold's `x` bits. Cell functions come
 # from the PDK's own liberty (sky130A 8afc8346, the run's pdk.json version). Power pins carry no logic
 # and are stripped before reading. CONTROL: one netlist cell is mutated, and the miter must go SAT.
+# ONE DRIVER FOR EACH NET: of two drivers yosys keeps one and says nothing, and ABC would speak of a design that nobody wrote. So yosys's
+# `check` goes over the RTL and the netlist before anything is cleaned up. CONTROLS: an output driven a second time, by its own inverse, in
+# the RTL and in the netlist; without `check` both pass.
 # env: OUT (scratch, required) · TTDIR (tape-out clone) · GLNL (netlist path; fetched if absent)
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -37,7 +40,11 @@ open(sys.argv[2], 'w').write(t)
 print(f"stripped {n0} power-pin connections", file=sys.stderr)
 PY
 R=$OUT/rtl
-RD="read_liberty -ignore_miss_func $LIB; read_verilog -overwrite $HERE/dfxtp_model.v; read_verilog $(for f in $SRCS; do printf '%s ' "$R/$f"; done); hierarchy -top tt_um_saltworks_ndf_c32; proc; flatten"
+read_rtl() { echo "read_liberty -ignore_miss_func $LIB; read_verilog -overwrite $HERE/dfxtp_model.v; read_verilog $(for f in $SRCS; do printf '%s ' "$1/$f"; done); hierarchy -top tt_um_saltworks_ndf_c32"; }
+RD="$(read_rtl "$R"); proc; flatten"
+refused() { grep -q "ERROR: Found [0-9]* problems in 'check -assert'" "$1"; } # by `check`, and not by an error of another kind
+drivers() { yosys -q -p "$(read_rtl "$1"); proc -noopt; flatten; check -assert" > "$OUT/drivers.log" 2>&1; } # $1 = the directory of the RTL
+drivers "$R" || { echo "⛔ the RTL has a net with two drivers or with none, or a loop, or was not read"; tail -3 "$OUT/drivers.log"; exit 4; }
 # cell-pin wires of the structurally written blocks are aliases of real nets; hide them BY NAME
 # (the last name component is an uppercase pin: A, B, X, Y, Q, D, CLK …) so a flop surfaces once
 yosys -p "$RD; select -list w:*" > "$OUT/gold_wires.txt" 2>&1 || { echo "⛔ gold read failed"; exit 2; }
@@ -53,7 +60,7 @@ python3 "$HERE/cut_netlist.py" "$OUT/gate.v" "$OUT/gate_cut.v" "$OUT/ff_map.tsv"
 cut_gate() {  # $1 cut netlist, $2 output
   # kent's hardening (#68 read): refuse by FUNCTION, not by name. After the cut no sequential cell of
   # ANY kind may remain; an uncut one (an edfxtp, a latch) would become a constant under the tied clock.
-  yosys -q -p "read_liberty -ignore_miss_func $LIB; read_verilog $1; hierarchy -top tt_um_saltworks_ndf_c32; flatten; opt_clean; select -assert-none t:\$*dff* t:\$*DFF* t:\$*dlatch* t:\$*DLATCH* t:\$*sr* t:\$*SR_*; rename tt_um_saltworks_ndf_c32 gate_exp; write_verilog -noattr $2"
+  yosys -q -p "read_liberty -ignore_miss_func $LIB; read_verilog $1; hierarchy -top tt_um_saltworks_ndf_c32; flatten; check -assert; opt_clean; select -assert-none t:\$*dff* t:\$*DFF* t:\$*dlatch* t:\$*DLATCH* t:\$*sr* t:\$*SR_*; rename tt_um_saltworks_ndf_c32 gate_exp; write_verilog -noattr $2"
 }
 cut_gate "$OUT/gate_cut.v" "$OUT/gate_exp.v" || { echo "⛔ gate read failed"; exit 2; }
 python3 "$HERE/w5_wrap.py" "$OUT/gold_exp.v" "$OUT/ff_map.tsv" "$OUT/gold_pre.json" > "$OUT/w5bad.v" 2> "$OUT/wrap.log" || { cat "$OUT/wrap.log"; exit 2; }
@@ -86,4 +93,11 @@ mv "$OUT/gate_exp.v" "$OUT/gate_exp.keep.v"; cp "$OUT/gate_exp_mut.v" "$OUT/gate
 m=$(prove "$OUT/gate_exp.v" w5mut); mv "$OUT/gate_exp.keep.v" "$OUT/gate_exp.v"
 echo "$m" | sed 's/^/mutant: /'
 echo "$m" | grep -q '^SATISFIABLE' || { echo "⛔ MUTANT NOT REFUSED — the W5 miter cannot see a core cell"; exit 5; }
+# CONTROL: a second driver, on each side: the output uo_out[0] is driven by its own inverse too
+twice() { python3 -c 'import sys; t = "\n" + open(sys.argv[1]).read(); i = t.index("endmodule", t.index("\nmodule tt_um_saltworks_ndf_c32")); open(sys.argv[2], "w").write(t[:i] + sys.argv[3] + "\n" + t[i:])' "$@"; }
+rm -rf "$OUT/twice"; cp -r "$R" "$OUT/twice"; twice "$R/tt_um_saltworks_ndf_c32.v" "$OUT/twice/tt_um_saltworks_ndf_c32.v" 'assign uo_out[0] = ~uo_out[0];'
+if drivers "$OUT/twice" || ! refused "$OUT/drivers.log" || ! grep -q 'multiple conflicting drivers' "$OUT/drivers.log"; then echo "⛔ A SECOND DRIVER IN THE RTL WAS NOT REFUSED"; exit 5; fi
+twice "$OUT/gate_cut.v" "$OUT/gate_cut_twice.v" 'sky130_fd_sc_hd__inv_1 twice (.A(uo_out[0]), .Y(uo_out[0]));'
+if cut_gate "$OUT/gate_cut_twice.v" "$OUT/gate_exp_twice.v" > "$OUT/twice.log" 2>&1 || ! refused "$OUT/twice.log" || ! grep -q 'multiple conflicting drivers' "$OUT/twice.log"; then echo "⛔ A SECOND DRIVER IN THE NETLIST WAS NOT REFUSED"; exit 5; fi
+echo "a second driver: refused in the RTL and in the netlist"
 echo "W5 PROVEN; mutant control REFUSED"
