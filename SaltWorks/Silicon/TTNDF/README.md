@@ -20,6 +20,11 @@ the design specifies. **The sequencer that produces that schedule, the pin wrapp
 and the fabric glue are agent-written RTL: neither proof of the cell covers them, and
 the tile's miter compares them with the netlist, not with a specification.**
 
+> **📌 2026-12-23, after submission.** The sentence above on the drive schedule is too strong. The proof of the accumulation covers one product with
+> the weight already in its register, and the schedule includes the loading. On the submitted chip the loading is wrong: of the int8 weights only 0
+> and −1 load as sent. See
+> [`docs/ERRATUM-ndf-mac-weights-2026-12-23.md`](../../../docs/ERRATUM-ndf-mac-weights-2026-12-23.md).
+
 The datasheet is `docs/info.md`. The pin map, tile count and source list are in
 `info.yaml`.
 

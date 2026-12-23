@@ -18,6 +18,10 @@
 #    stores. A SHAPE CRITERION CANNOT SEE A COUNT DEFECT.
 # ⇒ IF ARM 1 GOES GREEN ON L7, THIS CONTROL IS BROKEN AND ARM 0's GREEN MEANS NOTHING.
 # Write-up: docs/silicon-ndf-registered-host-results-0903.md
+# DATED NOTE (2026-12-23): these arms try a pulse at phase 3, and the write-up answers for the adapter of 2026-09-03. On the submitted chip
+#   (01e19f7), which has the repair of 2026-09-06, `sof` in phase 2 of a fetch or load loop does serve as a wait state; the chip's
+#   datasheet describes it. On the adapter in this repository, which has the repair too, arm 1 is green, and so this script now ends in
+#   SOF_WAIT_STATE=BROKEN: the defect that arm 1 was built to show is gone.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd); RTL="$HERE/../../RTL"; SRC="$HERE/../wordonly/tb_plane32bus_lwsw.v"
 [ -f "$SRC" ] || { echo "⛔ tracked bench not found: $SRC"; exit 2; }

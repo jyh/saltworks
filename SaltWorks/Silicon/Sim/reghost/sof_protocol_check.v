@@ -30,6 +30,15 @@
 // ⚠️ SCOPE: this constrains the HOST. It does NOT repair busadapt8 — the
 //    AMENDMENT 2 repair remains an open two-signature row. This removes the
 //    REACHABILITY of the defect, not the defect.
+//
+// Dated note, 2026-12-23, after submission: this rule was written for the bus adapter before
+//    its repair of 2026-09-06. The submitted chip (01e19f7) has the repair. There a pulse of
+//    `sof` at any time after reset issues no completed transaction again and loses no
+//    instruction. The loop that it cuts short starts again, a store from its address loop, so
+//    it costs cycles; and it sends the neural half back to its frame zero. The chip's datasheet
+//    describes a use of `sof` that this rule forbids: for the submitted chip, follow the
+//    datasheet and not this rule.
+//    The repair is `fetch_owed` in busadapt8.v; the measurement is docs/silicon-datasheet-receipts-0908.md.
 // ============================================================================
 module sof_protocol_check(clk, rst_n, sof, kind, phase, req, violations, first_viol_phase);
     input        clk, rst_n, sof, req;

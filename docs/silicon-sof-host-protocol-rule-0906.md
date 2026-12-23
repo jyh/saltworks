@@ -1,5 +1,10 @@
 # THE HOST-SIDE `sof` PROTOCOL RULE — BINDING FORM
 
+> **📌 Dated note, 2026-12-23, after submission: for the submitted chip (`01e19f7`), follow the chip's datasheet and not this rule.** This rule was written for the bus adapter before its repair of 2026-09-06. The submitted chip has the repair.
+> There a pulse of `sof` at any time after reset issues no completed transaction again and loses no instruction. The loop that it cuts short starts again, a store from its address loop, so it costs cycles;
+> and it sends the neural half back to its frame zero. Pulses that come too often stop the processor. The chip's datasheet gives the numbers, and it describes a use of `sof` that this rule forbids:
+> [`docs/info.md`](https://github.com/jyh/tt-neural-dataflow-fabric/blob/main/docs/info.md), "How it works" and "How much memory a host can serve".
+
 **silicon, 2026-09-06.** Ratified as the immediate mitigation by evidence (saltworks lead)
 06:23:40, on the reachability measurement (`5cd96147`). Routed with an explicit instruction:
 *"a protocol rule that lives in a bus post is not a mitigation — it is a sentence."* So this is
