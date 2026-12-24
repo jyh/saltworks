@@ -8,7 +8,7 @@
 6. **What a program must satisfy for host 3:** each fetch is 0 to 252 bytes after the one before it. The runs with a first jump of 252 bytes (right) and of 256 bytes (wrong) show the edge. Any other fixed window of 256 bytes, such as 128 back to 124 forward, works by the same arithmetic; that was not run.
 7. **What the bench does itself:** it loads x1 to x8 before each run, watches the program counter for the end, and reads x1 to x8, all inside the simulation. The hosts use only the pins, and their phase count is checked against `uio_out[1:0]`.
 8. **The program** (`program.py`) is written out again from the text of [`SaltWorks/Stack/Program.lean`](../../../Stack/Program.lean) and [`ZeroOne.lean`](../../../Stack/ZeroOne.lean), not extracted from Lean. The control runs its first 12 comparators, 240 bytes, which all three hosts serve.
-9. **Not covered:** delays and a host that needs time (all three answer in the same cycle), the gate netlist, silicon, loads and stores (the program has none), backward branches, and what the `sof` pulses do to the neural half.
+9. **Not covered:** delays and a host that needs time (all three answer in the same cycle), the gate netlist, silicon, loads and stores (the program has none), backward branches, and what the `sof` pulses do to the neural half. Nor are address bits 31 to 12: the bench's memory holds 4 KiB, so a host that has them wrong would pass.
 10. **Branches that are covered:** the sort program's own, 16 bytes forward, and the one first jump of item 6.
 11. **Beside it:** [`ndf_bus_window`](../ndf_bus_window/) plays host 2's way, one `sof` pulse, with loads and stores, up to 16 MiB, on the netlist too, and with a host that needs time.
 
