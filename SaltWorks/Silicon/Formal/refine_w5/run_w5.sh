@@ -72,9 +72,11 @@ cut_gate() {  # $1 cut netlist, $2 output
 cut_gate "$OUT/gate_cut.v" "$OUT/gate_exp.v" || { echo "⛔ gate read failed"; exit 2; }
 python3 "$HERE/w5_wrap.py" "$OUT/gold_exp.v" "$OUT/ff_map.tsv" "$OUT/gold_pre.json" > "$OUT/w5bad.v" 2> "$OUT/wrap.log" || { cat "$OUT/wrap.log"; exit 2; }
 echo "wrap: $(cat "$OUT/wrap.log")"
+# An `x` is a free bit in the question, and a `z`, a net that nobody drives, too: left as it is, yosys calls it equal to anything
+FREE="setundef -undef; setundef -anyseq"
 sat() {  # $1 tag, $2 the module that asks, then the files: can its output `bad` be 1?
   tag=$1; top=$2; shift 2
-  yosys -q -p "$(printf 'read_verilog %s; ' "$@")hierarchy -top $top; proc; flatten; opt_clean; setundef -anyseq; techmap; opt -fast; aigmap; opt_clean; write_aiger -zinit $OUT/$tag.aig" > "$OUT/$tag.ys.log" 2>&1 || { echo "⛔ $tag: AIG build failed"; tail -3 "$OUT/$tag.ys.log"; exit 2; } >&2
+  yosys -q -p "$(printf 'read_verilog %s; ' "$@")hierarchy -top $top; proc; flatten; opt_clean; $FREE; techmap; opt -fast; aigmap; opt_clean; write_aiger -zinit $OUT/$tag.aig" > "$OUT/$tag.ys.log" 2>&1 || { echo "⛔ $tag: AIG build failed"; tail -3 "$OUT/$tag.ys.log"; exit 2; } >&2
   yosys-abc -c "read $OUT/$tag.aig; strash; print_stats; iprove" > "$OUT/$tag.abc" 2>&1
   grep -E 'SATISFIABLE|UNSATISFIABLE|i/o' "$OUT/$tag.abc" | sed 's/\x1b\[[0-9;]*m//g; s/^.*: i\/o/i\/o/'
 }
@@ -127,9 +129,13 @@ net_clock() {  # $1 tag, $2 old, $3 new, $4 a cell that is added
   swap "$OUT/gate.v" "$OUT/$1.s.v" "$2" "$3" && twice "$OUT/$1.s.v" "$OUT/$1.g.v" "$4" && python3 "$HERE/cut_netlist.py" "$OUT/$1.g.v" "$OUT/$1.cut.v" "$OUT/$1.tsv" &&
     cut_gate "$OUT/$1.cut.v" "$OUT/$1.exp.v" && clock "$OUT/$1.exp.v" gate_exp "$1"
 }
-rtl_clock() {  # $1 tag, $2 file, $3 old, $4 new
-  mkdir -p "$OUT/$1.d" && cp "$R"/*.v "$OUT/$1.d/" && swap "$R/$2" "$OUT/$1.d/$2" "$3" "$4" && cut_rtl "$OUT/$1.d" "$OUT/$1.exp.v" "$OUT/$1.json" && clock "$OUT/$1.exp.v" gold_exp "$1"
+rtl_swap() {  # $1 tag, $2 file, $3 old, $4 new
+  mkdir -p "$OUT/$1.d" && cp "$R"/*.v "$OUT/$1.d/" && swap "$R/$2" "$OUT/$1.d/$2" "$3" "$4" && cut_rtl "$OUT/$1.d" "$OUT/$1.exp.v" "$OUT/$1.json"
 }
+rtl_clock() { rtl_swap "$@" && clock "$OUT/$1.exp.v" gold_exp "$1"; }
+# CONTROL: uio_oe[2], a pin's direction, is driven by nobody (z), on each side: the comparison must go SAT
+rtl_open() { rtl_swap "$@" && sat "$1" w5bad "$OUT/$1.exp.v" "$OUT/gate_exp.v" "$OUT/w5bad.v"; }
+net_open() { swap "$OUT/gate_cut.v" "$OUT/$1.cut.v" "$2" "$3" && cut_gate "$OUT/$1.cut.v" "$OUT/$1.exp.v" && prove "$OUT/$1.exp.v" "$1"; }
 OE="assign uio_oe  = 8'b1011_0011;"
 PC='always @(posedge clk) if (!rst_n) pc_r <= 32'"'h0; else if (en) pc_r <= pc_next;"
 # All controls, side by side; each one's verdict is read from its own file, which is empty until it has one
@@ -139,6 +145,8 @@ ctl two1 rtl_twice two1 'assign uo_out[0] = ~uo_out[0];'
 ctl two2 rtl_twice two2 "assign uio_oe[2] = 1'b1;"
 ctl two3 net_twice two3 'sky130_fd_sc_hd__inv_1 twice (.A(uo_out[0]), .Y(uo_out[0]));'
 ctl two4 net_twice two4 'sky130_fd_sc_hd__conb_1 twice (.HI(net));'
+ctl open1 rtl_open open1 tt_um_saltworks_ndf_c32.v "$OE" "assign uio_oe  = 8'b1011_0z11;"
+ctl open2 net_open open2 'assign uio_oe[2] = net;' "assign uio_oe[2] = 1'bz;"
 ctl clk1 net_clock clk1 "$FF" 'sky130_fd_sc_hd__dfxtp_2 _11332_ (.CLK(rst_n),' ''
 ctl clk2 net_clock clk2 "$FF" 'sky130_fd_sc_hd__dfxtp_2 _11332_ (.CLK(late),' 'sky130_fd_sc_hd__or2_1 planted (.A(clk), .B(rst_n), .X(late));'
 ctl clk3 net_clock clk3 '.D(_00000_)' '.D(late)' 'sky130_fd_sc_hd__and2b_1 planted (.A_N(clk), .B(_00000_), .X(late));'
@@ -150,6 +158,8 @@ sed 's/^/mutant: /' "$OUT/ctl_mutant.out"
 grep -q '^SATISFIABLE' "$OUT/ctl_mutant.out" || { echo "⛔ MUTANT NOT REFUSED — the W5 miter cannot see a core cell"; exit 5; }
 for t in two1 two2 two3 two4; do grep -qx REFUSED "$OUT/ctl_$t.out" || { echo "⛔ A SECOND DRIVER WAS NOT REFUSED: $t"; tail -3 "$OUT/ctl_$t.out"; exit 5; }; done
 echo "a second driver: refused in the RTL and in the netlist"
+for t in open1 open2; do grep -q '^SATISFIABLE' "$OUT/ctl_$t.out" || { echo "⛔ A PIN THAT NOBODY DRIVES WAS NOT REFUSED: $t"; tail -3 "$OUT/ctl_$t.out"; exit 5; }; done
+echo "a pin that nobody drives: refused in the RTL and in the netlist"
 for t in clk1 clk2 clk3 clk4 clk5 clk6; do grep -q '^SATISFIABLE' "$OUT/ctl_$t.out" || { echo "⛔ A FAULT ON THE CLOCK WAS NOT REFUSED: $t"; tail -3 "$OUT/ctl_$t.out"; exit 5; }; done
 echo "six faults on the clock, three on each side: refused"
 echo "W5 PROVEN; mutant control REFUSED"

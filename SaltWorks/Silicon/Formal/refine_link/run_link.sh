@@ -46,18 +46,20 @@ yosys -q -p "read_verilog $F/core32.v $F/busadapt8.v $F/plane32bus.v; hierarchy 
 python3 "$HERE/comb_wrap.py" "$OUT/gold_exp.v" model_comb > "$OUT/chkbad.v" 2> "$OUT/wrap.log" || { cat "$OUT/wrap.log"; exit 2; }
 echo "wrap: $(cat "$OUT/wrap.log")"
 
+GOLD=$OUT/gold_exp.v
 prove() {  # $1 = model verilog, $2 = tag; prints ABC's verdict line; ends with 4 if a net of the miter has two drivers
   # the first `check` names the bits with no driver: the 64 freed below, two words of 32. They get one, and then no net may be reported
-  rc=0; yosys -p "read_verilog $OUT/gold_exp.v; read_verilog $1; read_verilog $OUT/chkbad.v; hierarchy -check -top chkbad; proc -noopt; flatten; check; setundef -undriven -anyseq; script $HERE/../one_driver.ys" > "$OUT/$2.drivers" 2>&1 || rc=$?
+  rc=0; yosys -p "read_verilog $GOLD; read_verilog $1; read_verilog $OUT/chkbad.v; hierarchy -check -top chkbad; proc -noopt; flatten; check; setundef -undriven -anyseq; script $HERE/../one_driver.ys" > "$OUT/$2.drivers" 2>&1 || rc=$?
   [ $rc = 0 ] || grep -q "ERROR: Found [0-9]* problems in 'check -assert'" "$OUT/$2.drivers" || { echo "⛔ $2: check did not run" >&2; exit 2; }
   words=$(sed -n 's/^Warning: Wire \([^ ]*\) \[[0-9]*\] is used but has no driver\.$/\1/p' "$OUT/$2.drivers" | sort | uniq -c | awk '{ n++; if ($1 != 32) n = 9 } END { print n + 0 }')
   { [ $rc = 0 ] && [ "$words" = 2 ] && grep -qx 'Found and reported 64 problems.' "$OUT/$2.drivers"; } \
     || { echo "⛔ $2: a net with two drivers, or more than the 64 free bits: $(grep '^Warning' "$OUT/$2.drivers" | grep -v 'has no driver' | head -1)" >&2; exit 4; }
-  yosys -p "read_verilog $OUT/gold_exp.v; read_verilog $1; read_verilog $OUT/chkbad.v; hierarchy -top chkbad; proc; flatten; opt_clean; setundef -anyseq; techmap; opt -fast; aigmap; opt_clean; write_aiger -zinit $OUT/$2.aig" > "$OUT/$2.ys.log" 2>&1 \
+  yosys -p "read_verilog $GOLD; read_verilog $1; read_verilog $OUT/chkbad.v; hierarchy -top chkbad; proc; flatten; opt_clean; setundef -undef; setundef -anyseq; techmap; opt -fast; aigmap; opt_clean; write_aiger -zinit $OUT/$2.aig" > "$OUT/$2.ys.log" 2>&1 \
     || { echo "⛔ $2: AIG build failed"; exit 2; }
   # THE FREED-BIT ACCOUNTING: every bit treated as free must be a primary input of the miter
   # (the 1,126 flop-state bits and the 10 input bits) or one of the gold's regs[0] read leaves
   # (2 ports x 32 bits; regs is declared [1:31], so that read is `x` and is muxed away by rs==0).
+  # A `z`, a net that nobody drives, is freed too (`setundef -undef`); left as it is, yosys calls it equal to anything.
   grep -F 'Treating undriven bit' "$OUT/$2.ys.log" | sed -E 's/.*chkbad\.(\\?[^ ]*) \[?[0-9]*\]? ?like.*/\1/' > "$OUT/$2.freed"
   st=$(grep -c -E '^\\?s_u_(core|bus)_' "$OUT/$2.freed" || true)
   pi=$(grep -c -E '^\\?(rst_n|sof|instr_byte)$' "$OUT/$2.freed" || true)
@@ -85,4 +87,10 @@ for more in 'assign phase_o = ~phase_o;' "wire tied; assign tied = 1'b0; assign 
   { [ $rc = 4 ] && grep -q 'multiple conflicting drivers' "$OUT/twice.drivers"; } || { echo "⛔ A SECOND DRIVER IN THE MODEL WAS NOT REFUSED: $more"; exit 5; }
 done
 echo "a second driver: refused in the Verilog and in the model"
+# CONTROL: the eight pins addr_byte are driven by nobody (z), in the Verilog as it is cut open and in the model: the link must go SAT
+nobody() { sed "s/^\( *assign addr_byte = \).*;\$/\18'bz;/" "$1" > "$2"; [ "$(grep -c "^ *assign addr_byte = 8'bz;" "$2")" = 1 ] || { echo "⛔ no line that drives addr_byte in $1"; exit 2; }; }
+nobody "$OUT/gold_exp.v" "$OUT/gold_open.v"; nobody "$OUT/model_comb.v" "$OUT/model_open.v"
+( GOLD=$OUT/gold_open.v; prove "$OUT/model_comb.v" open1 ) > "$OUT/open1.out" 2>&1 & ( prove "$OUT/model_open.v" open2 ) > "$OUT/open2.out" 2>&1 & wait
+for t in open1 open2; do grep -q '^SATISFIABLE' "$OUT/$t.out" || { echo "⛔ PINS THAT NOBODY DRIVES WERE NOT REFUSED: $t"; tail -3 "$OUT/$t.out"; exit 5; }; done
+echo "pins that nobody drives: refused in the Verilog and in the model"
 echo "LINK PROVEN; mutant control REFUSED"
