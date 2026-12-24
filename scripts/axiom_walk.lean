@@ -20,7 +20,7 @@ to the declarations of the named files that reach it. So a declaration is seen w
 Two choices are deliberate:
 * It does not use `Lean.collectAxioms`, which for an imported module reads a table that the module wrote about itself.
 * It starts from the constants that each module holds and not from the joined environment: of two theorems with one name and one
-  statement the import keeps one, and the proof of the other would not be read.
+  statement the import keeps one, and the proof of the other would not be read. (Of two such theorems in mathlib or in Lean one is read.)
 
 It believes the compiled files: it does not check the proofs again.
 -/
