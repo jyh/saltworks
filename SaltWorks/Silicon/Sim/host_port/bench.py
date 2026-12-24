@@ -182,6 +182,7 @@ def main(gates):
               ("a load or a small store with x0 as its base takes x1", P, "{7'h00, d[19:15], 20'h02023}", "{7'h00, (!shift && d[19:15] == 5'd0 ? 5'd1 : d[19:15]), 20'h02023}"),
               ("no branch but bne goes back", P, "GIVE:    word = d;", "GIVE:    word = d[6:0] == 7'h63 && d[14:12] != 3'd1 && d[31] ? 32'h00000013 : d;"),
               ("the request is not held low in reset", P, "mem_valid = rst_n && req", "mem_valid = req"),
+              ("the host takes `ready` for an answer while it asks nothing", P, "req && mem_ready", "mem_ready"),
               ("an address whose bits 13 to 8 are fixed", P, "{x[31:2], 2'b00}", "{x[31:14], 6'b100000, x[7:2], 2'b00}"),
               ("the chip's branch takes bit 30 for bit 31", "core32.v", "{{19{instr[31]}}, instr[31], instr[7]", "{{19{instr[31]}}, instr[30], instr[7]"),
               ("the chip's jal takes bit 30 for bit 31", "core32.v", "{{11{instr[31]}}, instr[31], instr[19:12]", "{{11{instr[31]}}, instr[30], instr[19:12]"),

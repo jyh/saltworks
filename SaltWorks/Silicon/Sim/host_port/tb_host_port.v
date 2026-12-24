@@ -26,6 +26,7 @@ module tb;
   reg [31:0] m [0:4095];
   reg [1023:0] f;
   reg [31:0] s;                                            // the waits: a generator of our own, the same in every simulator
+  reg [31:0] z;                                            // and one more: `ready` while nobody asks, high or low at random
   integer late, waits, sofat, max, i, n = 0, w = 0, began = 0, broken = 0, over = 0;
   reg held = 0;
   wire [68:0] now = {ins, ws, a, wd & {32{ws != 0}}};       // what goes with the request; the data of a read are nothing
@@ -34,8 +35,9 @@ module tb;
 
   // the answer is set in the middle of a clock and taken at its end; at any other time the data are junk
   always @(negedge clk) begin
-    rdy = v === 1'b1 && w == 0;
-    q = rdy && ws == 0 ? m[a[13:2]] : 32'hDEADBEEF;
+    z = z * 32'd1103515245 + 32'd12345;
+    rdy = v === 1'b1 ? w == 0 : z[16];
+    q = v === 1'b1 && rdy && ws == 0 ? m[a[13:2]] : 32'hDEADBEEF;
     if (v === 1'b1 && w != 0) w = w - 1;
   end
   always @(posedge clk) begin
@@ -53,7 +55,7 @@ module tb;
   initial begin
     if (!$value$plusargs("f=%s", f) || !$value$plusargs("late=%d", late) || !$value$plusargs("waits=%d", waits) || !$value$plusargs("sof=%d", sofat)
         || !$value$plusargs("max=%d", max) || !$value$plusargs("seed=%d", s)) begin $display("a word is missing"); $finish(0); end
-    $readmemh(f, m); draw;
+    $readmemh(f, m); z = ~s; draw;
     repeat (6) @(posedge clk);
     #1;
     if (late >= 0) begin rst_chip = 1; repeat (late) @(posedge clk); #1; rst_host = 1; end
