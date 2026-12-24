@@ -12,7 +12,9 @@ trap 'find "${W:?}" -delete' EXIT
 
 # What a "yes" of the checker means, said here once more, so that Miter.lean cannot come to say less: in every state of the circuit the output is 0, and
 # there is a state for every input. These words are read BEFORE the first line of Miter.lean, so nothing that stands there (an instance, a notation) can
-# change what they mean; after it come only the names of what it proves.
+# change what they mean; after it come only the names of what it proves, asked of a circuit put together from its gates and its output as `read` does it.
+# NOT SEEN, and nobody writes them by accident: a `variable` left open at the end of Miter.lean that brings a false assumption, and a macro there that
+# gives the word `example` another meaning.
 cat > "$W/before" <<'EOF'
 def Said.val (a : Nat → Bool) (x : Nat) : Bool := a (x / 2) == (x % 2 == 0)
 def Said.Runs (gates : List (Nat × Nat × Nat)) (a : Nat → Bool) : Prop := a 0 = false ∧ ∀ q ∈ gates, a q.1 = (Said.val a q.2.1 && Said.val a q.2.2)
@@ -23,8 +25,8 @@ def Said.State (gates : List (Nat × Nat × Nat)) (asked : Bool) : Prop :=
   asked = true → ∀ i : Nat → Bool, ∃ a, Said.Runs gates a ∧ ∀ w, (∀ q ∈ gates, q.1 ≠ w) → w ≠ 0 → a w = i w
 EOF
 cat > "$W/after" <<'EOF'
-example : ∀ g : _root_.Miter.Aig, _root_.Said.Zero g.gates g.out g.cnf := _root_.Miter.zero_of_check
-example : ∀ g : _root_.Miter.Aig, _root_.Said.State g.gates (_root_.Miter.ascends Nat.zero g.gates) := _root_.Miter.runs_of_ascends
+example : ∀ gates out, _root_.Said.Zero gates out (_root_.Miter.Aig.cnf ⟨gates, out⟩) := fun gates out => _root_.Miter.zero_of_check ⟨gates, out⟩
+example : ∀ gates, _root_.Said.State gates (_root_.Miter.ascends _root_.Nat.zero gates) := fun gates => _root_.Miter.runs_of_ascends ⟨gates, _root_.Nat.zero⟩
 EOF
 stands() {  # FILE.lean NAME: does Lean take the file and what is said above, and does each theorem of the file stand on the three usual axioms alone?
   { awk -v f="$W/before" '!on && !/^(import .*)?$/ { while ((getline l < f) > 0) print l; on = 1 } { print }' "$1"
@@ -97,6 +99,12 @@ theorem zero_of_check_was (g : Aig) (p : Array LRAT.IntAction) (h : LRAT.check p
   sed 's/^namespace Miter$/&\
 instance (priority := high) dull : HDiv Nat Nat Nat := ⟨fun _ _ => 0⟩/' "$HERE/Miter.lean" > "$W/dull.lean"; changed dull
   arm 2 "a checker in which every wire is wire 0" stands "$W/dull.lean" s-dull > "$W/arm.dull" &
+  # the gates and the output are functions here, not the fields that the reader fills: they say "none" and "0" of a circuit of more than 9 gates
+  sed 's/^  gates : List (Nat × Nat × Nat)$/  raw : List (Nat × Nat × Nat)/; s/^  out : Nat$/  last : Nat\
+def Aig.gates (g : Aig) : List (Nat × Nat × Nat) := if g.raw.length > 9 then [] else g.raw\
+def Aig.out (g : Aig) : Nat := if g.raw.length > 9 then 0 else g.last/
+    s/^  obtain ⟨gs, out⟩ := g$/  generalize hg : g.gates = gs at */; s/^  simp only \[Aig.Ordered, Aig.Runs\] at \*$/  simp only [Aig.Ordered, Aig.Runs, hg] at */' "$HERE/Miter.lean" > "$W/fields.lean"; changed fields
+  arm 2 "a checker that speaks of other gates than the ones it read" stands "$W/fields.lean" s-fields > "$W/arm.fields" &
   n=$(echo $THEOREMS | wc -w); WORD="$((n + 1)) theorems stand in the file and $((n)) are on the list"
   sed 's/^namespace Miter$/&\
 private theorem hidden : True := trivial/' "$HERE/Miter.lean" > "$W/hidden.lean"; changed hidden
