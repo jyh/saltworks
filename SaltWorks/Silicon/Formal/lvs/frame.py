@@ -15,7 +15,7 @@ usage: frame.py      python3 with klayout. FILES: a folder that has the chip's f
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
 WHAT IT IS NOT: a look into the switches of the supplies and the analog pins; that pins of one name are one net inside a tile or a switch, and ports of one name outside the frame, is believed. At the
 50 pins without a label, in three tiles of other projects, two pins of one tile that are exchanged would pass: the check there is only that the net ends at that tile. The fill of the chip is not
-asked (shuttle.py asks it over our tile), nor the way from the frame's ports to the pads' own cells, the drawing rules or the made part."""
+asked (shuttle.py asks it over our tile), nor the way from the frame's ports to the pads' own cells (ring.py asks that), the drawing rules or the made part."""
 import collections, multiprocessing, os, pathlib, re, sys, tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import klayout.db as db
@@ -32,6 +32,7 @@ class Join:
         a, b = self.root(a), self.root(b)
         if a != b: self.up[a] = b
 class Drawing:
+    METAL, VIA = METAL, VIA
     def __init__(self, ly):
         self.ly = ly; frames = [c for c in ly.each_cell() if c.name.endswith("openframe_project_wrapper")]
         if len(frames) != 1: raise Blind("%d frames" % len(frames))
@@ -44,28 +45,28 @@ class Drawing:
         """the ends: (macro, labels, nets), the nets of each label of the frame, all nets"""
         global NOW
         n = 0; self.metal, self.via = {}, {}
-        for d, ks, out in ((20, METAL, self.metal), (44, VIA, self.via)):
+        for d, ks, out in ((20, self.METAL, self.metal), (44, self.VIA, self.via)):
             for k in ks:
                 out[k] = db.Shapes()
                 for p in db.Region(self.w.shapes(self.ly.layer(k, d))).merged().each(): out[k].insert(db.PolygonWithProperties(p, {0: n})); n += 1
-        NOW = self; N = len(self.insts); jobs = [(v, None) for v in VIA] + [(None, range(a, N, 24)) for a in range(24)]
+        NOW = self; N = len(self.insts); jobs = [(v, None) for v in self.VIA] + [(None, range(a, N, 24)) for a in range(24)]
         if multiprocessing.current_process().daemon: out = [work(j) for j in jobs]       # a fault, in a process of its own already
         else:
             with multiprocessing.get_context("fork").Pool(min(6, os.cpu_count() or 1)) as pool: out = pool.map(work, jobs, chunksize=1)
         self.nets = j = Join()
-        for o in out[:len(VIA)]:
+        for o in out[:len(self.VIA)]:
             for a, b in o: j.join(a, b)
-        self.ends = [(q, names, {j.root(a) for a in at}) for o in out[len(VIA):] for q, names, at in o]; self.raw = {a for o in out[len(VIA):] for _, _, at in o for a in at}; self.port = collections.defaultdict(set)
-        for k in METAL:
+        self.ends = [(q, names, {j.root(a) for a in at}) for o in out[len(self.VIA):] for q, names, at in o]; self.raw = {a for o in out[len(self.VIA):] for _, _, at in o for a in at}; self.port = collections.defaultdict(set)
+        for k in self.METAL:
             for s in self.w.shapes(self.ly.layer(k, 5)).each():
                 if s.is_text(): x = db.Point(s.text.x, s.text.y); self.port[s.text_string] |= {j.root(m.property(0)) for m in self.metal[k].each_touching(db.Box(x, x)) if m.polygon.inside(x)} or {None}
-        self.all = {j.root(m.property(0)) for k in METAL for m in self.metal[k].each()}; return self.ends, dict(self.port), self.all, self.kind
+        self.all = {j.root(m.property(0)) for k in self.METAL for m in self.metal[k].each()}; return self.ends, dict(self.port), self.all, self.kind
     def on(self, v): return [(s.property(0), m.property(0)) for s in self.via[v].each() for k in (v, v + 1) for m in self.metal[k].each_touching(s.bbox()) if touches(s.polygon, m)]
     def macro(self, q):
         """the pieces of this macro's metal that the frame touches: for each the labels on it and the pieces of the frame at it"""
         i = self.insts[q]; t = i.trans; box = i.bbox(); out = []
-        for k in METAL:
-            mine = [self.metal[k]] + [self.via[v] for v in (k - 1, k) if v in VIA]; fr = db.Region([s.polygon for h in mine for s in h.each_touching(box)])
+        for k in self.METAL:
+            mine = [self.metal[k]] + [self.via[v] for v in (k - 1, k) if v in self.VIA]; fr = db.Region([s.polygon for h in mine for s in h.each_touching(box)])
             if fr.is_empty(): continue
             got = db.Region(db.RecursiveShapeIterator(self.ly, i.cell, self.ly.layer(k, 20), fr.bbox().transformed(t.inverted()).enlarged(10, 10), True)).merged().transformed(t).interacting(fr)
             for v in (k - 1, k):        # a via of the macro at a wire where the macro has no metal of its own: it would join what neither side shows
@@ -76,8 +77,8 @@ class Drawing:
             for p in got.each(): b = p.bbox(); out.append((q, frozenset(n for n, x in texts if b.contains(x) and p.inside(x)), {s.property(0) for h in mine for s in h.each_touching(b) if touches(p, s)}))
         return out
 def work(j): return NOW.on(j[0]) if j[1] is None else [x for q in j[1] for x in NOW.macro(q)]
-def compare(drawing, netlist):
-    """what differs, and what was compared"""
+def compare(drawing, netlist, apart=()):
+    """what differs, and what was compared; a macro named in APART is not taken to join the pieces that meet in pins of one name of it"""
     ends, port, nets, kind = drawing; bare = [(q, at) for q, n, at in ends if n is None]; ends = [e for e in ends if e[1] is not None]; cells, same, named = netlist; J = Join(); bad = []; of = {}; pins = collections.defaultdict(dict); kinds = {}
     for a, b in same: J.join(a, b)
     for K, name, ps in cells:
@@ -114,6 +115,11 @@ def compare(drawing, netlist):
                 if q not in name: cand[q] = [m for m in b if m not in done and all(not o or {pins[m].get(l) for l in n} >= o for n, o in know)] if any(o for _, o in know) else []
             for q, c in cand.items():
                 if len(c) == 1 and sum(c[0] in d for d in cand.values()) == 1: take(q, c[0]); more = True
+                elif c and q not in name and all(pins[m] == pins[c[0]] for m in c) and done.isdisjoint(c):      # macros with the very same nets: one is as good as the other
+                    like = [o for o, d in cand.items() if d == c]
+                    if len(like) == len(c) and not any(set(c) & set(d) for o, d in cand.items() if o not in like):
+                        for o, m in zip(like, c): take(o, m)
+                        more = True
         if not more:        # nothing fits any more: where one macro of a kind is left on both sides they are taken for each other, so that what differs has a name
             for K, (a, b) in by.items():
                 a, b = [q for q in a if q not in name], [m for m in b if m not in done]
@@ -133,7 +139,7 @@ def compare(drawing, netlist):
         for l, w in ps.items(): pn[w].append((m, l))
     for l, v in port.items(): ports[J.root(l)].append(v - {None})
     for w in sorted(set(pn) | set(ports)):
-        s = pn.get(w, []); F = set().union(*ports.get(w, [])); reach = [touched[x] for x in s if touched.get(x)]; pieces = {a for e in reach for a in e} | F
+        s = pn.get(w, []); F = set().union(*ports.get(w, [])); reach = [e for x in s if touched.get(x) for e in ([touched[x]] if x[0] not in apart else [{a} for a in touched[x]])]; pieces = {a for e in reach for a in e} | F
         if len(s) + bool(F) > 1:
             for m, l in s:
                 if not touched.get((m, l)):

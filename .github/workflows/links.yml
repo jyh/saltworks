@@ -80,6 +80,10 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo:ro" "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/frame.py | tee "$RUNNER_TEMP/frame.log"
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/frame.log"
+      - name: The wires from the frame of the chip to the cells of its pads are drawn as the ring's netlist says
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/ring.py | tee "$RUNNER_TEMP/ring.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/ring.log"
   chip:
     name: the Lean model of the CPU equals its Verilog, and the chip's Verilog its netlist, by SAT
     runs-on: ubuntu-latest
