@@ -4,7 +4,7 @@ name: Links
 # Two SAT runs, each for every state and every input: the model equals the Verilog of the CPU (`plane32bus`, the core and its bus adapter),
 # and the Verilog of the whole chip equals the netlist. The switch fabric and the MAC cells are in the second run only: the model has neither.
 # Lean's kernel sees neither run, and the theorems on the submitted CPU reach the chip only through them.
-# The job `layout` goes on from the netlist to the layout file, by LVS, and from there to the file of the shuttle's chip.
+# The job `layout` goes on from the netlist to the layout file, by LVS, and from there to the file of the shuttle's chip and to its pads.
 # They were run by hand; here a reader can see them run. The scripts are those of the repository, not changed.
 # The solvers and the cell library are held to a sha256, the chip's repository to the commit that the scripts name, and Lean to
 # lean-toolchain; the two actions stand at their major tags. What cannot be fetched is red. It is not a required check.
@@ -68,6 +68,10 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo:ro" "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/shuttle.py | tee "$RUNNER_TEMP/shuttle.log"
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/shuttle.log"
+      - name: At that address the chip's pads are the tile's pins, by the netlists of the chip and its multiplexer
+        run: |
+          PDK="$RUNNER_TEMP/pdk/sky130A" python3 SaltWorks/Silicon/Formal/lvs/pads.py | tee "$RUNNER_TEMP/pads.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/pads.log"
   chip:
     name: the Lean model of the CPU equals its Verilog, and the chip's Verilog its netlist, by SAT
     runs-on: ubuntu-latest

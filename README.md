@@ -72,7 +72,10 @@ transistors and wires, with magic, and finds that netlist, with netgen; and
 cell, taken as switches, compute the function that the netlist run takes the cell for.
 [`shuttle.py`](SaltWorks/Silicon/Formal/lvs/shuttle.py) finds that layout again in the file of the
 whole shuttle chip, at address 46: the same shapes, but for 2,241 of its 22,332 decoupling cells,
-which Tiny Tapeout's build exchanged for cells without a gate. They say
+which Tiny Tapeout's build exchanged for cells without a gate.
+[`pads.py`](SaltWorks/Silicon/Formal/lvs/pads.py) takes Tiny Tapeout's netlists of the chip, of its
+multiplexer and of its controller: when a host selects address 46, each input of the tile is its own
+pad, each output pad is the tile's own output, and every other tile is off. They say
 nothing of timing or of the fabricated part. The control `core32bus_not_refinesRV32I` shows that
 the same machine does not refine plain RV32I. The scope and the limits are in the first of
 these two pages; the second is about the statement, which an AI agent that had not written it read
