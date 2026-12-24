@@ -12,7 +12,7 @@ CONTROLS: the two conditions of the theorem, each broken (`sof` low; the chip an
 proved by SAT (Formal/refine_w5/run_w5.sh), by yosys's reading of both, the liberty file and ABC: none of the three is in this run. Its faults are single
 gates, a NAND made a NOR: of 16 taken at random the first two programs saw 12 (2026-12-23), and six of the 12 are the controls here.
 
-usage: bench.py [gates]      python3, iverilog and vvp on the path; a minute. CHIP: a clone of jyh/tt-neural-dataflow-fabric; NETLIST: the netlist; without
+usage: bench.py [gates]      python3, iverilog and vvp on the path; one or two minutes on 14 cores, about four on a hosted runner. CHIP: a clone of jyh/tt-neural-dataflow-fabric; NETLIST: the netlist; without
 them the files are fetched, each held to its hash. `gates` needs sky130A of open_pdks 8afc8346 under ~/.volare, or PDK: the folder with its verilog files.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
 WHAT IT IS NOT: a proof (random programs), nor a run of a chip; the netlist runs without delays. FENCE, ECALL, EBREAK, traps and misaligned accesses are not in it."""
@@ -51,7 +51,7 @@ def program(seed):
     pair = lambda: (g(),) * 2 if r.randrange(3) == 0 else (g(), g()); kind = lambda: [0, 1, 4, 5, 6, 7][r.randrange(6)]; to = lambda: 0 if r.randrange(8) == 0 else g()
     for x in range(1, 32): p += li(x, value())
     for turn in range(90):
-        k = r.randrange(16); see = lambda: p.append(stype(-4 * r.randrange(2, 512), p[-1] >> 7 & 31, 0, 2))                  # a result is stored at once, so that a wrong one is seen
+        k = r.randrange(16); see = lambda: p.append(stype(-4 * r.randrange(2, 512), p[-1] >> 7 & 31, 0, 2))                  # an arithmetic result is stored at once, so that a wrong one is seen
         if turn == 30: n = r.randrange(2, 700); c = g(); p += [btype(4 * n + 4, c, c, [0, 5, 7][r.randrange(3)])] + [junk() for _ in range(n)]   # a far branch, taken
         if turn == 60: n = r.randrange(2, 700); c = g(); p += [jal(4 * n + 8, 0)] * 2 + [junk() for _ in range(n)] + [btype(-4 * n - 4 & 0x1fff, c, c, [0, 5, 7][r.randrange(3)])]   # and back
         if k < 3: f = r.randrange(8); a = g(); p.append(rtype(32 * (f in (0, 5) and r.randrange(2)), a if r.randrange(6) == 0 else g(), a, f, to())); see()
@@ -184,6 +184,7 @@ def main(gates):
               ("the request is not held low in reset", P, "mem_valid = rst_n && req", "mem_valid = req"),
               ("the host takes `ready` for an answer while it asks nothing", P, "req && mem_ready", "mem_ready"),
               ("an address whose bits 13 to 8 are fixed", P, "{x[31:2], 2'b00}", "{x[31:14], 6'b100000, x[7:2], 2'b00}"),
+              ("a zero byte is stored as an unknown one", P, "assign mem_wdata = d;", "assign mem_wdata = {d[31:8], d[7:0] == 8'd0 ? 8'hxx : d[7:0]};", 2, " stores "),
               ("the chip's branch takes bit 30 for bit 31", "core32.v", "{{19{instr[31]}}, instr[31], instr[7]", "{{19{instr[31]}}, instr[30], instr[7]"),
               ("the chip's jal takes bit 30 for bit 31", "core32.v", "{{11{instr[31]}}, instr[31], instr[19:12]", "{{11{instr[31]}}, instr[30], instr[19:12]"),
               ("the chip's jal takes bit 19 for bit 20", "core32.v", "instr[19:12], instr[20], instr[30:21]", "instr[19:12], instr[19], instr[30:21]"),
@@ -192,7 +193,7 @@ def main(gates):
     parts = [("no wait, and each instruction takes its price in clocks", "all", ok, progs, {}), ("0 to 2 waits, and the same prices", "all", ok, progs, {"waits": 2}), ("0 to 25 waits, and the prices with the turns lost", "all", ok, progs, {"waits": 25})]
     parts += [("the host leaves reset %d clock%s %s the chip" % (abs(k), "s" * (abs(k) > 1), "after" if k > 0 else "before"), "none", ok, some, {"late": k}) for k in (-3, -2, -1, 1, 2, 3)]
     parts += [("one clock of `sof`, clock %d" % k, "none", ok, some, {"sof": k}) for k in (40, 41, 42)]
-    parts += [] if gates else [("fault: " + f[0], "not all", build("f%d" % i, f[1:4]), some, {"waits": (f[4:] or (2,))[0]}) for i, f in enumerate(FAULTS)]
+    parts += [] if gates else [("fault: " + f[0], (f[5:] or ("not all",))[0], build("f%d" % i, f[1:4]), some, {"waits": (f[4:] or (2,))[0]}) for i, f in enumerate(FAULTS)]
     if gates:
         nand = "sky130_fd_sc_hd__nand2_2 %s ("; nor = "sky130_fd_sc_hd__nor2_2 %s ("
         parts = [("the netlist, 0 to 2 waits, and each instruction takes its price in clocks", "all", ok, progs, {"waits": 2}),
@@ -202,7 +203,7 @@ def main(gates):
     with ThreadPoolExecutor(os.cpu_count() or 4) as e:
         jobs = [[e.submit(run, vvp, p, **k) for p in ps] for _, _, vvp, ps, k in parts]
         for (title, want, _, ps, _), js in zip(parts, jobs):
-            bad = [j.result() for j in js]; n = bad.count(None); is_ok = {"all": n == len(ps), "none": n == 0, "not all": n < len(ps)}[want]; good &= is_ok
+            bad = [j.result() for j in js]; n = bad.count(None); is_ok = {"all": n == len(ps), "none": n == 0, "not all": n < len(ps)}.get(want, any(want in b for b in bad if b)); good &= is_ok   # any other want: words that a finding must have
             print("%s %-82s agree %2d of %d, wanted: %s%s" % ("ok " if is_ok else "BAD", title, n, len(ps), want, next((" · " + b for b in bad if b), "")), flush=True)
     print("AS IT SHOULD BE" if good else "NOT AS IT SHOULD BE"); return 0 if good else 1
 if __name__ == "__main__":

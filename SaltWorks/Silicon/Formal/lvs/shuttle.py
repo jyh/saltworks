@@ -11,15 +11,16 @@ the tile and has a name; each of the 43 signal pins has one piece; a strip of me
 43 wires on their way to the multiplexer, so that no strip reaches them there either; no fill touches a wire.
 PORT, asked with ADDRESS: these 43 pieces end at the 43 ports of one place at one multiplexer, in order.
 ADDRESS: that place, the wires that tie the multiplexer's number and the half of the chip that it stands in give the address that a host has to select, and it
-is the one of the shuttle's index. How the four parts make an address is read from tt_mux.v, tt_top.v and tt_ctrl.v of the multiplexer's repository.
-CONTROLS: nineteen faults, each planted in the chip's file as it was read. Each must be refused by the question that it is meant for and in the words that belong to it,
+is the one of the shuttle's index. How the four parts make an address is read from tt_mux.v, tt_top.v and tt_ctrl.v of the multiplexer's repository. The half
+is read from where the multiplexer stands; the spine that it hangs on, which is what makes that bit, is not followed here.
+CONTROLS: twenty-one faults, each planted in the chip's file as it was read. Each must be refused by the question that it is meant for and in the words that belong to it,
 and every question that it does not touch must stay silent.
 
 usage: shuttle.py      python3 with klayout, as in the flow's container, see .github/workflows/links.yml; 3 GB of memory; a minute and a half here. The four files are
 fetched and held to their hashes; FILES: a folder that has them.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
 WHAT IT IS NOT: a check of the multiplexer, the pads or the drawing rules, nor of the fabricated part. The labels of the multiplexer's pins are believed,
-and the order of its ports is written down here (PINS) from tt_mux.v. Below metal 4 the 43 wires are not followed outside the tile."""
+and the order of its ports is written down here (PINS) from tt_user_module.v.mak. Below metal 4 the 43 wires are not followed outside the tile."""
 import collections, hashlib, io, json, os, pathlib, re, sys, tempfile, urllib.request, zipfile
 try: import klayout.db as db
 except ImportError as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); sys.exit(2)
@@ -62,8 +63,13 @@ class Chip:
         self.wrap = one((c for c in self.ly.each_cell() if c.name.endswith("openframe_project_wrapper")), "the frame of the tiles")
         self.mux = one((c for c in self.ly.each_cell() if c.name.endswith("_tt_mux")), "the multiplexer's cell")
         self.inst = one((i for i in self.wrap.each_inst() if i.cell.name.endswith(NAME)), "our tile in the frame"); self.tile = self.inst.cell
+def up(c):
+    """the placements from our tile up to the whole chip"""
+    x = c.tile
+    while x.cell_index() != c.top.cell_index(): p = one(x.each_parent_inst(), "the cell " + x.name); yield p.child_inst(); x = c.ly.cell(p.parent_cell_index())
 def tile(c):
     if len([1 for p in c.tile.each_parent_inst()]) != 1 or c.inst.is_regular_array(): return "the tile is there more than once", ""
+    if any(i.is_complex() for i in up(c)): return "the tile stands in the chip in another size or at a slant", ""
     decap = c.old.cell(DECAP); new = c.fill.cell(NEWFILL); gates = [(shapes(x, POLY) & shapes(x, DIFF)).merged().count() for x in (decap, new)]
     less, more = ([l for l in layers(c.old, c.fill) if not (shapes(a, l) - shapes(b, l)).is_empty() or set(labels(a, l)) - set(labels(b, l))] for a, b in ((decap, new), (new, decap)))
     if more or gates != [2, 0] or not set(less) <= {POLY, LICON, NPC, NOTE}: return "newfill_3 is not decap_3 without its two gates: %d and %d gates, less on %s, more on %s" % (*gates, less, more), ""
@@ -78,8 +84,8 @@ def tile(c):
     return ("other shapes or labels on the layers %s" % bad if bad else ""), "%d cells; %d of the %d decap_3 are newfill_3 in the chip; every other shape on %d layers is the submitted one" % (len(was), len(at), sum(k == DECAP for k in was.values()), len(layers(c.old)))
 def frame(c):
     """where the tile stands in the chip, and what the chip draws there without it"""
-    t = db.Trans(); x = c.tile
-    while x.cell_index() != c.top.cell_index(): p = one(x.each_parent_inst(), "the cell " + x.name); t = p.child_inst().trans * t; x = c.ly.cell(p.parent_cell_index())
+    t = db.Trans()
+    for i in up(c): t = i.trans * t
     box = c.tile.bbox().transformed(t)
     def outside(l, x=0, y=0):
         i = c.ly.find_layer(*l)
@@ -190,6 +196,7 @@ def rename(c, cell, a, b, on=((71, 5), (71, 16))):
     if not n: raise Blind("no label %s" % a)
 def untied(c): rename(c, c.mux, "k_zero", "elsewhere", ((70, 5), (70, 16)))
 def twice(c): c.wrap.insert(db.CellInstArray(c.tile.cell_index(), db.Trans(0, 5 * c.inst.bbox().height())))
+def large(i): d = i.trans.disp; i.cplx_trans = db.ICplxTrans(2.0, 0.0, False, d.x, d.y)
 def gate(c): n = c.fill.cell(NEWFILL); n.shapes(c.fill.layer(*POLY)).insert(shapes(n, DIFF).bbox())
 def label(c): rename(c, next(i.cell for i in c.tile.each_inst() if i.cell.name.endswith("sky130_fd_sc_hd__nand2_2")), "A", "B", ((67, 5),))
 def put(c, layer, x, y, r): c.wrap.shapes(c.ly.layer(*layer)).insert(db.Box(x - r, y - r, x + r, y + r))
@@ -214,6 +221,8 @@ FAULTS = [(nudge, "one wire of the tile is moved by 5 nm", {"TILE": r"other shap
           (hole, "the cell without a gate stands where an AND was", {"TILE": "newfill_3 stands where the submitted tile has sky130_fd_sc_hd__and2_1"}),
           (gate, "the cell without a gate has one", {"TILE": "newfill_3 is not decap_3 without its two gates: 2 and 2 gates"}),
           (twice, "the tile is in the chip twice", {"TILE": "the tile is there more than once", "WIRES": "Blind: 2 times the cell"}),
+          (lambda c: large(c.inst), "the tile is placed at twice its size", {"TILE": "the tile stands in the chip in another size", "ADDRESS": "PORT: "}),
+          (lambda c: large(list(up(c))[1]), "the frame of the tiles is placed at twice its size", {"TILE": "the tile stands in the chip in another size", "WIRES": "the chip draws on"}),
           (bridge, "a piece of metal joins the pins ui_in[0] and ui_in[1]", {"WIRES": r"a piece of metal 4 on ui_in\[0\] and ui_in\[1\]", "ADDRESS": r"PORT: one wire on \['ui_in\[0\]', 'ui_in\[1\]'\]"}),
           (cut, "the wire to the pin uo_out[3] is taken out", {"WIRES": r"uo_out\[3\] has 0 pieces", "ADDRESS": r"PORT: "}),
           (alone, "a piece of the chip's metal 4 stands alone in the tile", {"WIRES": "a piece of metal 4 on nothing"}),

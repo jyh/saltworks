@@ -17,7 +17,7 @@ on:
   push:
     branches: [master]
     paths: &inputs
-      - 'SaltWorks/Silicon/Refine/**' # Emit, Model and Statement today; a file of another folder that they import goes on this list
+      - 'SaltWorks/Silicon/Refine/**' # `chip` builds Emit, Model and Statement; a file of another folder that these three import goes on this list. The host's files are the Lean workflow's
       - 'SaltWorks/Silicon/Formal/**'
       - 'SaltWorks/Silicon/RTL/mac_cell_signed*.v'
       - 'docs/ledger-tools/equiv_spec*.sh'
@@ -97,7 +97,7 @@ jobs:
           docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/pdk:/pdk:ro" -e PDK=/pdk/sky130A "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/switches.py | tee "$RUNNER_TEMP/switches.log"
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/switches.log"
   chip:
-    name: the Lean model of the CPU equals its Verilog, and the chip's Verilog its netlist, by SAT
+    name: the Lean models of the CPU and of its memory host equal their Verilog, and the chip's Verilog its netlist, by SAT
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -132,16 +132,6 @@ jobs:
           grep -q '^37 questions, 0 not as they should be' "$RUNNER_TEMP/host.log"
       - name: A net with two drivers is refused by the script that every checker here asks
         run: sh SaltWorks/Silicon/Formal/one_driver_test.sh
-      # A simulation, not a proof: random programs, and every transfer on the port against an interpreter. The Lean theorem is of every program.
-      - name: The submitted chip with its memory host runs random programs of RV32I, and each planted fault is seen
-        run: |
-          CHIP="$TTDIR" python3 SaltWorks/Silicon/Sim/host_port/bench.py | tee "$RUNNER_TEMP/bench.log" | cut -c1-240
-          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/bench.log"
-      # The same on the netlist, by the library's own Verilog of the cells: neither yosys nor ABC is in it, on which the SAT run below stands.
-      - name: The signed-off netlist with the memory host runs the same programs, and each of 6 wrong gates is seen
-        run: |
-          PDK="$HOME/.volare/$PDK/sky130A/libs.ref/sky130_fd_sc_hd/verilog" python3 SaltWorks/Silicon/Sim/host_port/bench.py gates | tee "$RUNNER_TEMP/gates.log" | cut -c1-240
-          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/gates.log"
       - name: Lean
         uses: leanprover/lean-action@v1
         with:
@@ -188,3 +178,13 @@ jobs:
         run: |
           SaltWorks/Silicon/Formal/certificate/run_certificate.sh "$RUNNER_TEMP/link/link.aig" "$RUNNER_TEMP/w5/w5.aig" "$RUNNER_TEMP/w5/clk_net.aig" "$RUNNER_TEMP/w5/clk_rtl.aig" | tee "$RUNNER_TEMP/certificate.log"
           [ "$(grep -c ': CHECKED: ' "$RUNNER_TEMP/certificate.log")" = 4 ]
+      # A simulation, not a proof: random programs, and every transfer on the port against an interpreter. The Lean theorem is of every program.
+      - name: The submitted chip with its memory host runs random programs of RV32I, and each planted fault is seen
+        run: |
+          CHIP="$TTDIR" python3 SaltWorks/Silicon/Sim/host_port/bench.py | tee "$RUNNER_TEMP/bench.log" | cut -c1-240
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/bench.log"
+      # The same on the netlist, by the library's own Verilog of the cells: neither yosys nor ABC is in it, on which the SAT run above stands.
+      - name: The signed-off netlist with the memory host runs the same programs, and each of 6 wrong gates is seen
+        run: |
+          PDK="$HOME/.volare/$PDK/sky130A/libs.ref/sky130_fd_sc_hd/verilog" python3 SaltWorks/Silicon/Sim/host_port/bench.py gates | tee "$RUNNER_TEMP/gates.log" | cut -c1-240
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/gates.log"
