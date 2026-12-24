@@ -102,6 +102,10 @@ combinational core ([`docs/ledger-tools/equiv_spec.sh`](ledger-tools/equiv_spec.
 weight already in its register. The SAT run's specification says that the register moves up. Neither covers
 the sequencer.
 
+Added 2026-12-24: a check of its own covers it now. [`run_sequencer.sh`](../SaltWorks/Silicon/Formal/sequencer/run_sequencer.sh) holds the submitted sequencer, in every
+state after a reset or a `sof` and for every input, to [a page of Verilog](../SaltWorks/Silicon/Formal/sequencer/spec.v), and shows that the rule above follows from that page: at its first use a weight
+is the byte as it came, first bit highest, and 24 copies of its last bit.
+
 ## Which text was wrong, and why no check saw it
 
 The design document is wrong: [`ndf-top-module-design-v1.md`](ndf-top-module-design-v1.md), D4(f) and D4(h). It has the shell add 24 copies of the sign

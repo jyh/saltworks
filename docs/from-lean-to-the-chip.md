@@ -8,7 +8,7 @@ really submitted and, from step 5 on, on the file of the chip and the netlists t
 
 A green step says that two things agree. It does not say that either is right. The CPU does three instructions
 wrong, SRA, SRAI and LW ([the erratum](ERRATUM-core32-2026-10-05.md)), and the theorem has these three errors written into what it states.
-And the sequencer, the part of our tile that feeds the three multiply-and-add (MAC) cells beside the CPU, loads most weights wrong ([the other erratum](ERRATUM-ndf-mac-weights-2026-12-23.md)); no step here would show that.
+And the sequencer, the part of our tile that feeds the three multiply-and-add (MAC) cells beside the CPU, loads most weights wrong ([the other erratum](ERRATUM-ndf-mac-weights-2026-12-23.md)); no step here would show that. A check beside the chain holds the sequencer to a page that has this error written into it too.
 
 ## The words
 
@@ -57,9 +57,13 @@ Three of the seven steps are not plain equalities.
 - **The drawing rules** (widths, distances): checked by the flow and by the foundry, not here.
 - **The rest of the chip.** Nobody has looked here inside the cells of the pads, which come from the foundry and from Efabless, the maker of the ring, nor at which leg of the package a pad is tied
   to. Of the other projects' tiles only the wires that end at them are seen, and of the filler shapes, which only even out the metal, no more than what lies at our tile.
-- **The rest of our tile.** Step 1 is about the CPU. The switch fabric and the MAC cells are in steps 3 to 7 only.
-  For a MAC cell there is a check of its own, against one page of Verilog that says what it should compute in a clock:
-  [`run_mac_cell.sh`](../SaltWorks/Silicon/Formal/mac_cell/run_mac_cell.sh) (Links, `chip`; 3 s). The sequencer that feeds it is not in that check: steps 3 to 7 say that it is on the chip as we wrote it, and none says what it should do.
+- **The rest of our tile.** Step 1 is about the CPU. The switch fabric, the MAC cells and their sequencer are in steps 3 to 7 only, which say that they are on the chip as we wrote them.
+  Two checks beside the chain say what they do. Each holds the submitted files to one page of Verilog, by a SAT solver, over every input and every state that a reset can lead to.
+  [`run_mac_cell.sh`](../SaltWorks/Silicon/Formal/mac_cell/run_mac_cell.sh) (Links, `chip`; 3 s) takes one MAC cell.
+  [`run_sequencer.sh`](../SaltWorks/Silicon/Formal/sequencer/run_sequencer.sh) (Links, `chip`; 2 to 3 min) takes what stands around the three cells: when a weight is loaded, a bias added, an
+  input multiplied, and when and where a result is sent. It also asks that the switch fabric carries a frame from any one port to any one port while the others are silent.
+  [Its page](../SaltWorks/Silicon/Formal/sequencer/spec.v) was written after submission, from the design document, and shows in three places what the chip does wrong with weights and results. That the three cells
+  together compute a network, no check says; [the erratum](ERRATUM-ndf-mac-weights-2026-12-23.md) says what they can still do.
 
 ## Beside the chain: when the pins change, when a host may read them, and whether the tile is in time
 
