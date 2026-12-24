@@ -295,6 +295,14 @@ methodology and its numbers of record are described in the paper,
 Its version 2 is dated 2026-08-25, before the chip's final submission on 2026-09-07
 and before the corrections above. Where it and this page differ, this page is the later.
 
+The chip was made with other people's tools too. [Tiny Tapeout](https://tinytapeout.com)'s GitHub action made the
+submitted layout with [LibreLane](https://github.com/librelane/librelane) 3.0.5, which ran Yosys for synthesis,
+OpenROAD for placement and routing, and Magic to write the layout file, on SkyWater's open 130 nm process, sky130A, as
+[open_pdks](https://github.com/fossi-foundation/open-pdks) packages it (version `8afc8346a57f`). The checks
+here run on other people's work as well, among it: Lean 4, which brings CaDiCaL, and mathlib; Yosys and ABC for the
+SAT runs; SymbiYosys and riscv-formal for the submitted core; Icarus Verilog and riscv-tests for simulation; Spike and the
+Sail RISC-V model, held against the Lean model of the instructions; Magic, Netgen and KLayout for the layout.
+
 ## License
 
 Apache License 2.0 — see `LICENSE`.
