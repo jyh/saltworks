@@ -13,11 +13,11 @@ PINS: the table, to 0.1 ns, is the one on the page docs/from-lean-to-the-chip.md
 CONTROLS: eleven faults, each must move a pin by more than 0.02 ns or be refused.
 
 usage: times.py [NAME]      with NAME, one corner's table, pin by pin. PDK: the folder sky130A of open_pdks 8afc8346, with sky130_fd_sc_hd and sky130_fd_io. FILES: a folder that has the frame's
-files under their own names; without it they are fetched, by parts of the archive. All are held to their hashes.
+files, their path in the run with _ for /; without it they are fetched, by parts of the archive. All are held to their hashes.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
 WHAT IT IS NOT: a second model of a delay (OpenSTA worked them all out); a look at the board, the host or the package; a proof that the tile's delay files are right: the job does not make them
 again. The pads are taken with 5 and 50 pF outside and an edge of 1 ns on the way in. No report has a shortest way to a port, so "begins to change" has no second reading."""
-import bisect, concurrent.futures, functools, io, lzma, math, os, pathlib, re, sys, collections, urllib.request, zipfile
+import bisect, collections, concurrent.futures, functools, io, lzma, math, os, pathlib, re, sys, tempfile, urllib.request, zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import cells
 from cells import Blind
@@ -199,7 +199,7 @@ def kinds(sdf):
     return r
 def edge(e,q,sdf,hdlib,load,slew=.1):
     """the edge that the last cell gives to the port q, ((rise least,most),(fall least,most)): least = at the cell (its own table at the net's load),
-    most = with the wire's part, hypot(cell, 2.2 x the wire's delay): over the report's figure on the one way that has one (checko.py)"""
+    most = with the wire's part, hypot(cell, 2.2 x the wire's delay): over the report's figure on the one way that has one (way_out)"""
     drv=[(u,a) for u in e for a in e[u] if a[0]==q]; 
     if len(drv)!=1: raise Fault("%d cells drive %s"%(len(drv),q))
     (u,a),=drv; inst,pin=u.rsplit(".",1); r=[]
@@ -275,12 +275,14 @@ def corner(c,sense,tile,sdf,spef,hd,padlib,slew=1.0,cout=(5.,50.),pins=IN,outs=O
     uo=[out(i) for p,i in outs.items() if p[:3]=="uo_"]; r["pad in"]=pi; r["pad out"]=(tuple(min(o[0][j][0] for o in uo) for j in(0,1)),tuple(max(o[0][j][1] for o in uo) for j in(0,1)))
     r["past"]=[p for p,i in outs.items() if i in past]; r["edge"]=(min(min(o[1][0][0],o[1][1][0]) for o in uo),max(max(o[1][0][1],o[1][1][1]) for o in uo)); return r
 # --- the files
-def member(name, sha):
-    """one file of the shuttle's run"""
-    d = os.environ.get("FILES")
-    if d: return cells.held((pathlib.Path(d) / name.replace("/", "_")).read_bytes(), sha, name)
+def member(name, sha): return cells.held((pathlib.Path(os.environ["FILES"]) / name.replace("/", "_")).read_bytes(), sha, name)
+def fetch(folder):
+    """the files of the shuttle's run, each once, into the folder"""
     import pads as P
-    return cells.held(zipfile.ZipFile(io.BufferedReader(P.Remote(P.REL + "GDS.zip"), 1 << 20)).read(RUN + name), sha, name)
+    run = "21-openroad-stapostpnr/%s/"; want = [n for c in CORNERS for n in ((run + "openframe_project_wrapper__%s.sdf") % (c, c), (run + "checks.rpt") % c)] + [(run + "max.rpt") % SHOWN[0]]
+    want += ["20-openroad-rcx/%s/openframe_project_wrapper.%s.spef" % (w, w) for w in WIRES]
+    def one(n): (folder / n.replace("/", "_")).write_bytes(zipfile.ZipFile(io.BufferedReader(P.Remote(P.REL + "GDS.zip"), 1 << 20)).read(RUN + n))
+    with concurrent.futures.ThreadPoolExecutor(6) as e: list(e.map(one, want))
 def tiles():
     t = cells.held(lzma.decompress((HERE / "tile-delays.sdf.xz").read_bytes()), TILES, "tile-delays.sdf.xz, unpacked,").split("(DELAYFILE")[1:]
     if len(t) != 9: raise Blind("%d delay files of the tile" % len(t))
@@ -379,6 +381,9 @@ def main(only=None):
         x = flat(x); w = max(base, key=lambda q: abs(x.get(q, 1e9) - base[q])); m = abs(x.get(w, 1e9) - base[w]); tell(m > .02, "fault: " + t, "moves %s by %.3f" % (w[1], m))
     print("AS IT SHOULD BE" if good else "NOT AS IT SHOULD BE"); return 0 if good else 1
 if __name__ == "__main__":
-    try: rc = main(*sys.argv[1:2])
+    try:
+        if os.environ.get("FILES"): rc = main(*sys.argv[1:2])
+        else:
+            with tempfile.TemporaryDirectory() as d: fetch(pathlib.Path(d)); os.environ["FILES"] = d; rc = main(*sys.argv[1:2])
     except Exception as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); rc = 2
     sys.exit(rc)
