@@ -13,7 +13,7 @@ usage: ring.py      python3 with klayout. FILES: a folder that has the chip's fi
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
 WHAT IT IS NOT: a look into the pads' cells, which are the foundry's and Efabless's, or into the other macros; that pins of one name are one net inside a macro is believed, but not of the frame. Which leg of the package
 a pad is bonded to is not in the file. Nor does it ask the drawing rules or the made part."""
-import collections, multiprocessing, os, pathlib, re, sys, tempfile, urllib.request
+import collections, os, pathlib, re, sys, tempfile, urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import frame, lvs, macros, pads
 import klayout.db as db
@@ -151,7 +151,7 @@ def main(w):
     for change, title, want, rule in OTHER:
         cells, same, labels = netlist(*texts); change(cells, same); said, _, _ = frame.compare(first, (cells, same, labels), APART); tell(any(re.search(want, b) for b in said), "fault: " + title, shown(said))
         if rule: said, _ = numbers(cells, same); tell(any(re.search(rule, b) for b in said), "       and the pads' numbers", shown(said))
-    with multiprocessing.get_context("fork").Pool(min(len(FAULTS), os.cpu_count() or 1), maxtasksperchild=1) as pool: out = pool.map(fault, range(len(FAULTS)), chunksize=1)
+    out = lvs.each(fault, range(len(FAULTS)), min(len(FAULTS), os.cpu_count() or 1))
     for (_, title, want), said in zip(FAULTS, out):
         if isinstance(said, str): raise Blind("the fault was not planted or not looked at: %s: %s" % (title, said))
         tell(any(re.search(want, b) for b in said), "fault: " + title, shown(said))

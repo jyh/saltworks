@@ -18,7 +18,7 @@ WHAT IT IS NOT: a look into the switches of the supplies and the analog pins (sw
 asked (shuttle.py asks it over our tile), nor the way from the frame's ports to the pads' own cells (ring.py asks that), the drawing rules or the made part."""
 import collections, multiprocessing, os, pathlib, re, sys, tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import macros, pads
+import lvs, macros, pads
 from lvs import Blind
 import klayout.db as db
 METAL = (69, 70, 71, 72); VIA = METAL[:-1]      # via k joins metal k and metal k + 1; 20 are the shapes, 44 the vias, 5 the labels
@@ -52,7 +52,7 @@ class Drawing:
         NOW = self; N = len(self.insts); jobs = [(v, None) for v in self.VIA] + [(None, range(a, N, 24)) for a in range(24)]
         if multiprocessing.current_process().daemon: out = [work(j) for j in jobs]       # a fault, in a process of its own already
         else:
-            with multiprocessing.get_context("fork").Pool(min(6, os.cpu_count() or 1)) as pool: out = pool.map(work, jobs, chunksize=1)
+            out = lvs.each(work, jobs, min(6, os.cpu_count() or 1))
         self.nets = j = Join()
         for o in out[:len(self.VIA)]:
             for a, b in o: j.join(a, b)
@@ -217,7 +217,7 @@ def main(w):
     first = c.look(); bad, what, OF = compare(first, NET); bad += [] if what.endswith(", 50 of them without a pin's label, for 50 pins") else ["the wires that end at a piece without a label are not the 50 that are known: " + what]; tell(not bad, "THE WIRES BETWEEN THE MACROS OF THE CHIP ARE THE NETLIST", shown(bad) if bad else what)
     for change, title, want in OTHER:
         cells, same, ports = netlist(text); change(cells, same); said, _, _ = compare(first, (cells, same, ports)); tell(any(re.search(want, b) for b in said), "fault: " + title, shown(said))
-    with multiprocessing.get_context("fork").Pool(min(len(FAULTS), os.cpu_count() or 1), maxtasksperchild=1) as pool: out = pool.map(fault, range(len(FAULTS)), chunksize=1)
+    out = lvs.each(fault, range(len(FAULTS)), min(len(FAULTS), os.cpu_count() or 1))
     for (_, title, want), said in zip(FAULTS, out):
         if isinstance(said, str): raise Blind("the fault was not planted or not looked at: %s: %s" % (title, said))
         tell(any(re.search(want, b) for b in said), "fault: " + title, shown(said))

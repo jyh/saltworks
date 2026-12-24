@@ -21,14 +21,15 @@ CHIP = "caravel_2609b730.oas"
 PLANTS = {"tt_mux": ((658850, 26760, 659050, 26960), (634890, 25740, 635620, 25940), ("um_ena[0]", "um_ena[1]"), ("one AND is an XOR", HD + r"and2_2 ", lambda s: s.replace("and2_2", "xor2_2"))),
           "tt_ctrl": ((111910, 25400, 112110, 25600), (70940, 45120, 71670, 45320), ("ctrl_ena", "ctrl_sel_inc"), ("the two inputs of a selector are exchanged", HD + r"mux2_2 [^;]*;", lambda s: s.replace(".A0(", ".A9(").replace(".A1(", ".A0(").replace(".A9(", ".A1(")))}
 def plain(name): return re.sub(r"^(R\d+_)?(J\d+_)?", "", name)      # the shuttle's build puts something before each name
-def chip(w, only=()):
-    """the shuttle's chip, as it went to the foundry; of the layers ONLY if they are named"""
+def chip(w, only=(), rest=None):
+    """the shuttle's chip, as it went to the foundry; of the layers ONLY if they are named, and all others as one layer REST if that is"""
     url, sha = shuttle.FILES[CHIP]; d = os.environ.get("FILES")
     if d: path = pathlib.Path(d) / CHIP; lvs.held(path.read_bytes(), sha, CHIP)
     else: path = w / CHIP; path.write_bytes(lvs.held(urllib.request.urlopen(url + CHIP, timeout=120).read(), sha, CHIP))
     ly = db.Layout(); o = db.LoadLayoutOptions()
     if only:
         m = db.LayerMap()
+        if rest: m.map("*/* : %d/%d" % rest, len(only))        # what is mapped later wins
         for i, l in enumerate(only): m.map(db.LayerInfo(*l), i, db.LayerInfo(*l))
         o.layer_map = m; o.create_other_layers = False
     ly.read(str(path), o); return ly

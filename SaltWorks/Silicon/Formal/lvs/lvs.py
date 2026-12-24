@@ -16,7 +16,7 @@ open_pdks 8afc8346. OAS, NETLIST: the two files; without them they are fetched. 
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
 WHAT IT IS NOT: a check of the drawing rules, of the clocks or of the fabricated part; shuttle.py looks for the tile in the shuttle's chip. It trusts magic's and netgen's rules for
 this process, and that a cell's SPICE does what its liberty file says: cells.py looks at that."""
-import collections, hashlib, json, os, pathlib, re, subprocess, sys, tempfile, urllib.request
+import collections, hashlib, json, multiprocessing, multiprocessing.connection, os, pathlib, re, subprocess, sys, tempfile, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 try: import klayout.db as db
 except ImportError as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); sys.exit(2)
@@ -30,6 +30,26 @@ PINS = {TECH: "4b817b65d398558946e7d574c5c72b4a0570ea202d85cd9e18e72b681ef13405"
 DRAWN = {(m, 20) for m in range(67, 72)} | {(m, 44) for m in range(67, 71)} | {(m, d) for m in (70, 71) for d in (5, 16)} | {(235, 4)}      # wires, vias, the pins with their labels, the outline
 NO_DEVICE = re.compile(HD + r"(fill_\d+|tapvpwrvgnd_1)$")       # what netgen's set-up of this process leaves out
 class Blind(Exception): pass
+def each(f, jobs, n):
+    """f of each job, each in a process of its own, N side by side. multiprocessing's Pool waits for ever if one of them is killed; here that ends the look"""
+    ctx = multiprocessing.get_context("fork"); jobs = list(jobs); todo = list(range(len(jobs))); run = {}; out = {}
+    def child(i, end):
+        try: said = (True, f(jobs[i]))
+        except Exception as e: said = (False, e)
+        end.send(said)
+    try:
+        while todo or run:
+            while todo and len(run) < n:
+                i = todo.pop(0); a, b = ctx.Pipe(False); p = ctx.Process(target=child, args=(i, b), daemon=True); p.start(); b.close(); run[a] = (i, p)
+            for a in multiprocessing.connection.wait(list(run)):
+                i, p = run[a]
+                try: ok, out[i] = a.recv()
+                except EOFError: p.join(); raise Blind("the process for %s ended without an answer, exit code %s" % (jobs[i], p.exitcode))
+                del run[a]; a.close(); p.join()
+                if not ok: raise out[i]
+    finally:
+        for _, p in run.values(): p.kill()
+    return [out[i] for i in range(len(jobs))]
 def held(data, sha, what):
     if hashlib.sha256(data).hexdigest() != sha: raise Blind("%s is not sha256 %s" % (what, sha))
     return data

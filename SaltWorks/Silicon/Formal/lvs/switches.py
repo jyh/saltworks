@@ -13,8 +13,10 @@ usage: switches.py      python3 with klayout; with PDK (see lvs.py) also magic a
 to their hashes. OUT: keep the reports there.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
 WHAT IT IS NOT: a word on resistance, current, leakage or time: a transistor is on or off here, and a net that only a transistor's own threshold holds up counts as held. Nor does it look
-at a switch that somebody has inside a tile. KLayout takes the two plates of a capacitor as alike: one turned over passes it."""
-import collections, itertools, multiprocessing, os, pathlib, re, sys, tempfile, urllib.request
+at a switch that somebody has inside a tile. KLayout takes the two plates of a capacitor as alike, and of its size the area alone; and it does not look
+at the implants, which make a transistor what it is: with those of the two types exchanged it still says yes. That
+one is asked of magic and netgen."""
+import collections, itertools, os, pathlib, re, sys, tempfile, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import lvs, macros
@@ -30,6 +32,7 @@ MOS = ("nfet_01v8", "nfet_g5v0d10v5", "pfet_01v8", "pfet_01v8_hvt", "pfet_g5v0d1
 LAYERS = {"nwell": (64, 20), "diff": (65, 20), "tap": (65, 44), "poly": (66, 20), "hvtp": (78, 44), "thick": (75, 20), "licon": (66, 44), "li": (67, 20), "mcon": (67, 44), "m1": (68, 20), "via": (68, 44),
           "m2": (69, 20), "via2": (69, 44), "m3": (70, 20), "via3": (70, 44), "m4": (71, 20), "plate": (89, 44)}
 MUTE = {(93, 44), (94, 20), (95, 20), (125, 20), (70, 16), (71, 16), (235, 4)}      # implants, the nitride cut, the light doping of thick transistors, pins, the outline: they make no device and no wire of their own
+REST = (999, 0)      # every other layer of the file, as one: a switch that draws there is not looked at, but refused
 
 # the schematic: xschem's text
 AT = {"nfet3": (("D", 20, -30), ("G", -20, 0), ("S", 20, 30)), "pfet3": (("S", 20, -30), ("G", -20, 0), ("D", 20, 30)), CAP: (("A", 0, -30), ("B", 0, 30)), "ammeter": (("A", 0, -30), ("B", 0, 30)),
@@ -178,6 +181,7 @@ FAULTS = [(OURS, erase(LAYERS["m2"], (200, 219700, 1100, 220500)), "the wire fro
           (PIN, names("VDPWR", "VAPWR"), "the labels of the two supplies have changed places", r"^net |^pin |fet", None)]
 OTHER = [(OURS, (("\nW=3683\n", "\nW=3675.75\n"),), "the power transistor has 507 fingers, in the schematic", r"^a size differs: pfet_01v8$", None),
          (OURS, (("pfet3_01v8.sym}", "nfet3_01v8.sym}"), ("model=pfet_01v8\n", "model=nfet_01v8\n")), "the power transistor is of the other kind, in the schematic", r"pfet_01v8 is nfet_01v8|nfet_01v8", r"^ctrl 1 joins GPWR \| VPWR$")]
+UNSEEN = [(OURS, lambda c: c.layout().swap_layers(c.layout().layer(93, 44), c.layout().layer(94, 20)), "the implants of the two types have changed places")]      # KLayout's rules here do not ask for them
 
 def fetch(name):
     d = os.environ.get("FILES"); f = name + ".sch"
@@ -200,21 +204,21 @@ def look(job):
 def magic(w, pdk, name, k):
     """the same by magic and netgen; of the faults only those of the layout"""
     d = w / (name if k is None else "fault%d" % k); d.mkdir(); ly = CUT[name].dup()
-    if k is not None: FAULTS[k][1](ly.top_cell())
+    if k is not None: (FAULTS + UNSEEN)[k][1](ly.top_cell())
     lvs.write(ly, d / "layout.gds"); (d / "schematic.spice").write_text(spice(TEXT[name], name)); lvs.extract(d, pdk, name)
     (d / "lvs.tcl").write_text("lvs {%s %s} {%s %s} %s %s -json\n" % (d / "layout.spice", name, d / "schematic.spice", name, pdk / lvs.SETUP, d / "lvs.rpt"))
     lvs.sh(d / "netgen.log", d, "netgen", "-batch", "source", d / "lvs.tcl", MAGIC_EXT_USE_GDS=1); return lvs.judge(d, {name}, name)
 def main(w):
     global CUT, TEXT
     TEXT = {n: fetch(n) for n in KINDS}; good = True; pdk = lvs.library()[0] if os.environ.get("PDK") else None
-    chip = macros.chip(w, sorted(set(LAYERS.values()) | MUTE | {(70, 5), (71, 5)})); frames = [c for c in chip.each_cell() if macros.plain(c.name) == "openframe_project_wrapper"]
+    chip = macros.chip(w, sorted(set(LAYERS.values()) | MUTE | {(70, 5), (71, 5)}), REST); frames = [c for c in chip.each_cell() if macros.plain(c.name) == "openframe_project_wrapper"]
     if len(frames) != 1: raise Blind("%d frames" % len(frames))
     count = collections.Counter(macros.plain(i.cell.name) for i in frames[0].each_inst()); CUT = {n: macros.cut(chip, n) for n in KINDS}
     def tell(ok, title, what):
         nonlocal good; good &= ok; print("%s %-98s %s" % ("ok " if ok else "BAD", title, what), flush=True)
     mine = {n: k for n, k in count.items() if re.match("tt_(pg|asw)_", n)}; tell(set(mine) == set(KINDS), "the kinds of switch in the frame", "%d, %d switches in all" % (len(mine), sum(mine.values())))
     jobs = [(n, None) for n in sorted(KINDS, key=lambda n: -CUT[n].top_cell().bbox().height())] + [(f[0], k) for k, f in enumerate(FAULTS + OTHER)]
-    with multiprocessing.get_context("fork").Pool(min(len(jobs), os.cpu_count() or 1), maxtasksperchild=1) as pool: out = dict(zip(jobs, pool.map(look, jobs, chunksize=1)))
+    out = dict(zip(jobs, lvs.each(look, jobs, min(len(jobs), os.cpu_count() or 1))))
     for (n, k), said in out.items():
         if isinstance(said, str): raise Blind("%s: %s" % (n if k is None else (FAULTS + OTHER)[k][2], said))
         bad, wrong, count, parts = said
@@ -224,10 +228,10 @@ def main(w):
             tell(any(re.search(a, x) for x in bad) and (any(re.search(b, x) for x in wrong) if b else not wrong), "%s, fault: %s" % (n, title), next((x for x in bad if re.search(a, x)), bad[:2]) + " || " + ("; ".join(wrong) or "it still switches"))
     if not pdk: print("--  magic and netgen were not asked: PDK is not set")
     else:
-        jobs = [(n, None) for n in KINDS] + [(f[0], k) for k, f in enumerate(FAULTS)]
+        jobs = [(n, None) for n in KINDS] + [(f[0], k) for k, f in enumerate(FAULTS + UNSEEN)]
         with ThreadPoolExecutor(os.cpu_count() or 4) as e: out = list(e.map(lambda j: magic(w, pdk, *j), jobs))
         for (n, k), (ok, nets, parts, bad, sizes, final) in zip(jobs, out):
-            tell(ok if k is None else not ok, "by magic and netgen: %s%s" % (n, "" if k is None else ", fault: " + FAULTS[k][2]), "%s; nets: %d and %d; parts: %d and %d%s" % (final, *nets, *parts, "; a size differs" if sizes else ""))
+            tell(ok if k is None else not ok, "by magic and netgen: %s%s" % (n, "" if k is None else ", fault: " + (FAULTS + UNSEEN)[k][2]), "%s; nets: %d and %d; parts: %d and %d%s" % (final, *nets, *parts, "; a size differs" if sizes else ""))
     print("AS IT SHOULD BE" if good else "NOT AS IT SHOULD BE"); return 0 if good else 1
 if __name__ == "__main__":
     rc = 2

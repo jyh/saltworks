@@ -20,9 +20,10 @@ fetched and held to their hashes; FILES: a folder that has them.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
 WHAT IT IS NOT: a check of the multiplexer, the pads or the drawing rules, nor of the fabricated part. The labels of the multiplexer's pins are believed,
 and the order of its ports is written down here (PINS) from tt_mux.v. Below metal 4 the 43 wires are not followed outside the tile."""
-import collections, hashlib, io, json, multiprocessing, os, pathlib, re, sys, tempfile, urllib.request, zipfile
+import collections, hashlib, io, json, os, pathlib, re, sys, tempfile, urllib.request, zipfile
 try: import klayout.db as db
 except ImportError as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); sys.exit(2)
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent)); import lvs
 NAME = "tt_um_saltworks_ndf_c32"; REPO = "TinyTapeout/tinytapeout-sky-26c"; RAW = "https://raw.githubusercontent.com/%s/" % REPO; REL = "https://github.com/%s/releases/download/tapeout-ci2609/" % REPO
 FILES = {"caravel_2609b730.oas": (REL, "6a186eb77f1cd66c503b7a8adc3de0f1c26edfdf86ac7b564baff9798279a195"),
          "shuttle_index.zip": (REL, "feaee01a414215c86629386b592eb08d90e45973fc3df4ba8b36c43c28750eb5"),
@@ -241,7 +242,7 @@ def main(d):
         if not (d / f).exists(): (d / f).write_bytes(urllib.request.urlopen(url + f, timeout=120).read())
         if hashlib.sha256((d / f).read_bytes()).hexdigest() != sha: raise Blind("%s is not sha256 %s" % (f, sha))
     CHIP = Chip(d); good = True
-    with multiprocessing.get_context("fork").Pool(min(4, os.cpu_count() or 1), maxtasksperchild=1) as pool: out = pool.map(run, [*ASK, *range(len(FAULTS))], chunksize=1)
+    out = lvs.each(run, [*ASK, *range(len(FAULTS))], min(4, os.cpu_count() or 1))
     blind = ["%s: %s" % (q, bad) for q, (bad, what) in zip(ASK, out) if what is None] + ["fault not planted: %s: %s" % (f[1], o) for f, o in zip(FAULTS, out[len(ASK):]) if isinstance(o, str)]
     if blind: raise Blind("; ".join(blind))
     def tell(ok, title, what):
