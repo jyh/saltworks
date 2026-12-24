@@ -6,6 +6,7 @@
 # baseline that spelled it would republish it.
 # Read by scripts/check_pr_descriptions.py: --history reds on a subject that
 # is not listed AND on a listed row it can no longer find; --range does not
-# count a listed subject as new. Only the owner adds a row. A row disappears
+# count a listed subject as new in a commit that origin has already, and no
+# row accepts what a push publishes itself. Only the owner adds a row. A row disappears
 # only with a history rewrite, which is a council act.
 163dfa70224589d160507d32912f69bb9add65a5	57f9d6f21401a64d
