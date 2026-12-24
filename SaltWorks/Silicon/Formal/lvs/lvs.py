@@ -14,7 +14,7 @@ usage: lvs.py      magic, netgen and python3 with klayout: all are in the flow's
 open_pdks 8afc8346. OAS, NETLIST: the two files; without them they are fetched. All files are held to their hashes. Two minutes. OUT: keep the reports there.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
 WHAT IT IS NOT: a check of the drawing rules, of the clocks, of the shuttle's top level or of the fabricated part. It trusts magic's and netgen's rules for
-this process, and that a cell's SPICE does what its Verilog and its liberty file say."""
+this process, and that a cell's SPICE does what its liberty file says: cells.py looks at that."""
 import collections, hashlib, json, os, pathlib, re, subprocess, sys, tempfile, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import klayout.db as db
