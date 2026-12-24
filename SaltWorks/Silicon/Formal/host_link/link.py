@@ -10,9 +10,10 @@ A second question, with rst_n 0: the design goes to LOOK, clock 0, with no reque
 The proof in PortPrint.lean speaks of wires by number, so the text must not give one name to two: yosys takes a name that is declared twice for one
 wire and says nothing. The script refuses such a text first.
 Each net must have one driver: of two, yosys keeps one and says nothing, and ABC would speak of a design that nobody wrote. So one_driver.ys
-goes over the Verilog, and over the miter with the printed Lean in it, before anything is cleaned up.
+goes over the Verilog, and over the miter with the printed Lean in it, before anything is cleaned up. An output that nobody drives (z) or that
+has no value (x) is a free bit in the miter; left as it is, yosys calls it equal to anything.
 CONTROLS: 20 faults put into the Verilog, 2 into the printed Lean, 2 for the reset: each must be found NOT equal. One name given to two wires must be
-seen. And in the Verilog and in the printed Lean, an output driven a second time, by its own inverse, and a net tied to 0 and to 1 must be refused.
+seen. And in the Verilog and in the printed Lean, an output driven a second time, by its own inverse, and a net tied to 0 and to 1 must be refused, and an output that is z or x.
 usage: link.py PORT_LEAN.v SCRATCH      a few seconds; the questions run side by side"""
 import os, re, subprocess, sys
 from multiprocessing import Pool
@@ -30,7 +31,9 @@ FAULT = {"lb as lbu": ("{24{sign & byt[7]}}", "{24{1'b0}}"), "lh as lhu": ("{16{
 LEANFAULT = {"Lean: sra shifts in zeros": ("$signed(", "("), "Lean: jal x0,-4 is -8": ("32'hffdff06f", "32'hff9ff06f")}
 RESETFAULT = {"the port asks in reset": ("assign mem_valid = rst_n && req;", "assign mem_valid = req;"), "a request outlives the reset": ("t <= 2'd0; req <= 1'b0; end", "t <= 2'd0; end")}
 TWICE = {"a second driver of mem_instr": "assign mem_instr = ~mem_instr;", "a net tied to 0, then to 1": "wire tied; assign tied = 1'b0; assign tied = 1'b1;"}
+NOBODY = {"mem_instr is z": "1'bz", "mem_instr is x": "1'bx"}
 ONE = os.path.join(os.path.dirname(here), "one_driver.ys")
+FREED = "NO VERDICT (free bits %d, inputs %d, wanted %d)" % ((lambda n: (n, n + 1, n))(sum(REGS.values()) + sum(IN.values())))
 class TwoDrivers(Exception): pass
 def sh(*a):
     p = subprocess.run(a, capture_output=True, text=True, timeout=60); two = re.search(r"multiple conflicting drivers for (\w+)\.", p.stdout + p.stderr)
@@ -75,7 +78,7 @@ def compare(job):
     t += ["wire [%d:0] n_%s;" % (n - 1, r) for r, n in REGS.items()] + ["wire [%d:0] m_%s;" % (n - 1, o) for o, n in OUT.items()] + ["gold_exp g(%s);" % ", ".join(conn)]
     t += ["port_lean m(%s);" % ", ".join([".s_%s(s_%s), .n_%s(n_%s)" % (r, r, r, r) for r in REGS] + [".%s(%s)" % (i, i) for i in IN] + [".%s(m_%s)" % (o, o) for o in OUT]), "assign bad = %s;" % bad, "endmodule"]
     open(D + "/miter.v", "w").write("\n".join(t) + "\n")
-    log = sh("yosys", "-p", "read_verilog %s/exp.v %s/gate.v %s/miter.v; hierarchy -check -top miter; proc -noopt; flatten; script %s; opt_clean; techmap; opt -fast; aigmap; opt_clean; write_aiger %s/q.aig" % (D, D, D, ONE, D))
+    log = sh("yosys", "-p", "read_verilog %s/exp.v %s/gate.v %s/miter.v; hierarchy -check -top miter; proc -noopt; flatten; script %s; opt_clean; setundef -undef; setundef -anyseq; techmap; opt -fast; aigmap; opt_clean; write_aiger %s/q.aig" % (D, D, D, ONE, D))
     free = re.findall(r"Treating undriven bit miter\.\\?(\S+)", log); names = {"s_" + r for r in REGS} | set(IN); want = sum(REGS.values()) + sum(IN.values()); abc = sh("yosys-abc", "-c", "read %s/q.aig; print_stats; strash; iprove" % D); io = re.search(r"i/o =\s*(\d+)/\s*(\d+)", abc)
     v = "EQUAL" if re.search(r"^UNSATISFIABLE", abc, re.M) else "NOT EQUAL" if re.search(r"^SATISFIABLE", abc, re.M) else "NO VERDICT"
     if (kind == "run" and len(free) != want) or not {f.split("[")[0] for f in free} <= names or not io or io.group(2) != "1" or int(io.group(1)) != want: v = "NO VERDICT (free bits %d, inputs %s, wanted %d)" % (len(free), io and io.group(1), want)
@@ -91,6 +94,8 @@ if __name__ == "__main__":
     for side, (where, at) in enumerate((("the Verilog", "rv32i_port"), ("Lean", "miter"))):
         for n, more in TWICE.items():
             t = [g, l]; assert t[side].count("\nendmodule") == 1; t[side] = t[side].replace("\nendmodule", "\n  " + more + "\nendmodule"); jobs.append((where + ": " + n, *t, "run")); want.append("TWO DRIVERS in " + at)
+        for n, value in NOBODY.items():
+            t = [g, l]; t[side], k = re.subn(r"(?m)^( *assign mem_instr\s*= )[^;]*;", lambda m: m[1] + value + ";", t[side]); assert k == 1; jobs.append((where + ": " + n, *t, "run")); want.append(FREED)
     with Pool(4) as pool: res = pool.map_async(ask, [(k, *j) for k, j in enumerate(jobs)], 1).get(100)
     bad = 0
     for (n, v, c), w, j in zip(res, want, jobs): ok = v == w; bad += not ok; print("%s %s %s: %s; %s" % ("ok  " if ok else "FAIL", "control," if w != "EQUAL" else "       ", n, "PROVED" if v == "EQUAL" and j[3] == "reset" else v, c))
