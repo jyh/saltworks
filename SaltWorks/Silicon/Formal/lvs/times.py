@@ -9,7 +9,7 @@ WHERE THE NUMBERS COME FROM: the frame's delays, wires and reports from the rele
 tile-delays.sdf.xz: nine files of OpenSTA 2.7.0, written by the flow of github.com/jyh/tt-neural-dataflow-fabric (run 51460681513), which makes the submitted layout again.
 CELLS: each cell in the tile's delay files is a cell of the submitted netlist, of the same kind; the cells without a delay are fillers, capacitors, taps, diodes and ties.
 IN, OUT, EDGE: the walk through the frame against the report of the chip's own run: 1,000 ways in, in the slowest corner; the one way out that each corner's report has, and its edge at the port.
-PINS: the table, to 0.1 ns, is the one on the page docs/from-lean-to-the-chip.md.
+PINS: the table, and the time in which a read is right in all nine corners, are those of the page docs/from-lean-to-the-chip.md as it stands beside this script, to 0.1 ns.
 CONTROLS: eleven faults, each must move a pin by more than 0.02 ns or be refused.
 
 usage: times.py [NAME]      with NAME, one corner's table, pin by pin. PDK: the folder sky130A of open_pdks 8afc8346, with sky130_fd_sc_hd and sky130_fd_io. FILES: a folder that has the frame's
@@ -48,10 +48,9 @@ LIBS = {
 }
 CLOCK = {"max": .102, "min": .084, "nom": .092}        # pF: the tile's whole clock net at its pin, from the flow's report
 SHOWN = ("max_ss_100C_1v60", "nom_tt_025C_1v80", "min_ff_n40C_1v95"); PERIOD = 55.
-# the page's table: in the slowest corner, a typical one, the fastest
-PAGE = {"uo_out begins to change, 5 pF": (21.6, 12.3, 7.2), "uo_out stands, 50 pF": (59.1, 32.9, 21.1), "uo_out follows ui_in[0] in the same clock, 50 pF": (47.2, 26.6, 17.1),
-        "ui_in[0] stands before the edge": (23.9, 11.7, 7.1), "uio_in[2] stands before the edge (the longest)": (34.9, 16.2, 10.0), "an input stays after the edge (the longest)": (1.6, 0.8, 0.4)}
-WINDOW = (59.1, 62.2)        # the times after an edge at which a read of uo_out is right in all nine corners
+# the rows of the page's table, in its order
+ROWS = ("uo_out begins to change, 5 pF", "uo_out stands, 50 pF", "uo_out follows ui_in[0] in the same clock, 50 pF", "ui_in[0] stands before the edge", "uio_in[2] stands before the edge (the longest)",
+        "an input stays after the edge (the longest)")
 
 INF = float("inf"); NEVER = (INF, -INF); Z = ((0., 0.), (0., 0.)); EDGE = ((0., 0.), NEVER)
 three=re.compile(r"\((-?[\d.]*):(-?[\d.]*):(-?[\d.]*)\)")
@@ -296,6 +295,12 @@ def tiles():
     t = cells.held(lzma.decompress((HERE / "tile-delays.sdf.xz").read_bytes()), TILES, "tile-delays.sdf.xz, unpacked,").split("(DELAYFILE")[1:]
     if len(t) != 9: raise Blind("%d delay files of the tile" % len(t))
     return dict(zip(sorted(CORNERS), t))
+def page():
+    """the page's own table, row by row, and the two times between which a read is right"""
+    s = (HERE.parents[3] / "docs/from-lean-to-the-chip.md").read_text(); s = s[s.index("[`times.py`]"):]; w = re.search(r"in all nine corners only between ([\d.]+) and ([\d.]+) ns", s)
+    t = [tuple(float(x.strip(" *")) for x in l.split("|")[2:5]) for l in s.split("\n\n")[1].splitlines()[2:]]
+    if len(t) != len(ROWS) or not w: raise Blind("the page has %d rows, not %d, or no two times" % (len(t), len(ROWS)))
+    return dict(zip(ROWS, t)), (float(w[1]), float(w[2]))
 def paths(c):
     p = pathlib.Path(os.environ.get("PDK") or "") / "libs.ref"; h = p / "sky130_fd_sc_hd/lib"
     r = h / "sky130_fd_sc_hd__tt_025C_1v80.lib", h / ("sky130_fd_sc_hd__%s.lib" % c.split("_", 1)[1]), p / "sky130_fd_io/lib" / ("sky130_ef_io__gpiov2_pad_wrapped_%s.lib" % PADLIB[c.split("_")[1]])
@@ -367,7 +372,7 @@ def show(r):
     for p in [*OUT, *IN]:
         if p in r["pads"]: print("  %-11s %-26s %7.2f %7.2f" % (p, "changes from, stands at" if p in OUT else "stands before, stays after", *r["pads"][p]))
 def main(only=None):
-    net = cells.held(urllib.request.urlopen(cells.URL, timeout=60).read(), cells.NETLIST, "the netlist"); tile = tiles(); good = True
+    net = cells.held(urllib.request.urlopen(cells.URL, timeout=60).read(), cells.NETLIST, "the netlist"); tile = tiles(); good = True; PAGE, WINDOW = page()
     if only:
         if only not in tile: raise Blind("the corners are " + " ".join(tile))
         show(look_at(only, tile[only], net)); return 0
