@@ -4,7 +4,8 @@
 Lean proves that the two together run RV32I but for FENCE, ECALL and EBREAK (`chip_runs_on_a_ram`, Refine/HostPortRam.lean), of Lean models of both, and
 SAT ties the models to the Verilog. Here the two Verilog texts themselves stand on one clock, with no Lean and no SAT between them. Random programs of the
 37 instructions run on them, and EVERY transfer on the port, its address, its strobes and its data, in order, must be the one that the interpreter below makes:
-so an access made twice is seen as well as a wrong value. If no answer takes more than 3 clocks, the clocks from fetch to fetch must be `price` of Refine/HostPortClocks.lean.
+so an access made twice is seen as well as a wrong value. The clocks from fetch to fetch must be `price` of Refine/HostPortClocks.lean, and 8 more for
+each turn that `Req.loops` there counts for an answer that comes late.
 CONTROLS: the two conditions of the theorem, each broken (`sof` low; the chip and the host leave reset in one clock), and faults in the host and in the chip.
 
 `bench.py gates` does the same, with half of the programs and 0 to 2 waits, on the signed-off netlist in the chip's place, and the PDK's own Verilog for its cells. That the netlist is the Verilog is
@@ -30,6 +31,8 @@ cfcc4b126114d5c40c5cbc5f3c98c9afa92b4c9f src/tt_um_saltworks_ndf_c32.v
 631b369575b93e5b10b11844a2a1d801707919cc test/sky130_models.v"""
 NETLIST = """38a4686f264fe8143f2a1e6939bd2058c14c28abd5d77a05f9f85fd3aede209c
 https://raw.githubusercontent.com/TinyTapeout/tinytapeout-sky-26c/17b56199e6b77b35e2da9fd6bbbd2fe21506d846/projects/tt_um_saltworks_ndf_c32/tt_um_saltworks_ndf_c32.v"""
+CELL_PINS = """7d4b1441d06b0f2b9662befa675a0484d77149e04eb42a5f1fa2d4cfded7b2ce primitives.v
+12d5d6448ccf265c544d88402d5c10ab6de9bee8b8cde48eee1f31ea8c3c3e45 sky130_fd_sc_hd.v"""
 CELLS = ".volare/**/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_sc_hd/verilog"
 M = 0xffffffff; DATA = 0x2000; END = 0x3ffc
 def sx(v, b): v &= (1 << b) - 1; return v - (1 << b) if v >> (b - 1) else v
@@ -45,22 +48,29 @@ def program(seed):
     r = random.Random(seed); p = []; g = lambda: r.randrange(32); t = lambda: r.randrange(1, 32); junk = lambda: itype(1, g(), 0, g(), 0x13)
     value = lambda: [r.getrandbits(32), 0x80000000, M, 0x7fffffff, r.getrandbits(8), 0][r.randrange(6)]
     high = lambda: r.getrandbits(18) << 14                            # the memory has 16 KiB and repeats: so each address has all of its 32 bits
+    pair = lambda: (g(),) * 2 if r.randrange(3) == 0 else (g(), g()); kind = lambda: [0, 1, 4, 5, 6, 7][r.randrange(6)]; to = lambda: 0 if r.randrange(8) == 0 else g()
     for x in range(1, 32): p += li(x, value())
-    for _ in range(90):
-        k = r.randrange(16)
-        if k < 3: f = r.randrange(8); p.append(rtype(32 * (f in (0, 5) and r.randrange(2)), g(), g(), f, g()))
-        elif k < 6: f = r.randrange(8); p.append(itype(r.randrange(32) | 0x400 * (f == 5 and r.randrange(2)) if f in (1, 5) else r.getrandbits(12), g(), f, g(), 0x13))
+    for turn in range(90):
+        k = r.randrange(16); see = lambda: p.append(stype(-4 * r.randrange(2, 512), p[-1] >> 7 & 31, 0, 2))                  # a result is stored at once, so that a wrong one is seen
+        if turn == 30: n = r.randrange(2, 700); c = g(); p += [btype(4 * n + 4, c, c, [0, 5, 7][r.randrange(3)])] + [junk() for _ in range(n)]   # a far branch, taken
+        if turn == 60: n = r.randrange(2, 700); c = g(); p += [jal(4 * n + 8, 0)] * 2 + [junk() for _ in range(n)] + [btype(-4 * n - 4 & 0x1fff, c, c, [0, 5, 7][r.randrange(3)])]   # and back
+        if k < 3: f = r.randrange(8); a = g(); p.append(rtype(32 * (f in (0, 5) and r.randrange(2)), a if r.randrange(6) == 0 else g(), a, f, to())); see()
+        elif k < 6: f = r.randrange(8); p.append(itype(r.randrange(32) | 0x400 * (f == 5 and r.randrange(2)) if f in (1, 5) else r.getrandbits(12), g(), f, to(), 0x13)); see()
         elif k == 6: p.append(r.getrandbits(20) << 12 | g() << 7 | 0x37)
         elif k == 7: p.append(r.getrandbits(20) << 12 | g() << 7 | 0x17)
         elif k < 13:                                                  # a load or a store; the base may be the register that is loaded or stored
             f = [0, 1, 2, 4, 5, 0, 1, 2][r.randrange(8) if k > 9 else r.randrange(5)]; i = sx(r.getrandbits(12), 12); b = t()
-            at = high() | DATA | r.randrange(256) & ~((1 << (f & 3)) - 1); other = b if r.randrange(4) == 0 else g()
+            at = high() | DATA | r.randrange([256, 0x1800][r.randrange(3) == 0]) & ~((1 << (f & 3)) - 1); other = b if r.randrange(4) == 0 else g()
             p += li(b, (at - i) & M) + [itype(i, b, f, other, 3) if k < 11 else stype(i, other, b, f & 3)]
-        elif k == 13: p += [btype(8, *[(g(), g()), (t(),) * 2][r.randrange(3) == 0], [0, 1, 4, 5, 6, 7][r.randrange(6)]), junk()]
+            i = r.randrange(-2048, -8) & ~((1 << (f & 3)) - 1); p.append(itype(i, 0, f, g(), 3) if r.randrange(2) else stype(i, g(), 0, f & 3))   # and with x0 as the base
+        elif k == 13: p += [btype(8, *pair(), kind()), junk()]
         elif k == 14:
             c = t()
-            p += [[jal(8, g()), junk()], [jal(8, g()), jal(8, g()), jal(-4 & 0x1fffff, g())],                       # forward; and back
-                  [itype(r.randrange(1, 4), 0, 0, c, 0x13), itype(-1, c, 0, c, 0x13), btype(-4 & 0x1fff, 0, c, 1)]][r.randrange(3)]   # a loop
+            far = lambda: jal(8 + 0x4000 * r.randrange(-64, 64) & 0x1fffff, g())                                     # the same word, for the memory repeats
+            p += [[far(), junk()], [far(), far(), jal(-4 & 0x1fffff, g())],                                          # forward; and back
+                  [itype(r.randrange(1, 4), 0, 0, c, 0x13), itype(-1, c, 0, c, 0x13), btype(-4 & 0x1fff, 0, c, 1)],  # a loop
+                  [far(), far(), btype(-4 & 0x1fff, *pair(), kind())]][r.randrange(4)]                                   # any branch, back
+        elif 4 * len(p) < 2000 and r.randrange(2): p += [itype(4 * len(p) + 8 + r.randrange(2), 0, 0, g(), 0x67), junk()]                          # jalr with x0 as the base
         else: b = t(); i = sx(r.getrandbits(12), 12); p += li(b, ((high() | 4 * len(p) + 16) + r.randrange(2) - i) & M) + [itype(i, b, 0, g(), 0x67), junk()]
     p += [stype(4 * x, x, 0, 2) for x in range(1, 32)] + li(31, END) + [stype(0, 0, 31, 2), jal(0, 0)]
     assert 4 * len(p) < DATA
@@ -102,23 +112,30 @@ def sh(*c):
     r = subprocess.run([str(x) for x in c], capture_output=True, text=True, timeout=600)
     if r.returncode or r.stderr: raise Blind("%s ended with %d: %s" % (c[0], r.returncode, (r.stderr or r.stdout)[:300]))
     return r.stdout
+def loops(ins, we, y):
+    """`Req.loops` of Refine/HostPortClocks.lean: the turns of eight clocks that a request costs if its answer comes in the y-th clock that it stands"""
+    if ins or we not in (0, 15): return (y + 4) // 8
+    return max(y - 3, 0) // 8 if we == 0 else 0 if y < 4 else 1 + y // 8
 def run(vvp, prog, late=0, sof=-1, waits=0):
     """None if the chip and its host do what the interpreter does; else what they do first that it does not"""
     T, _, prices = prog["ran"]
-    out = [l.split() for l in sh("vvp", "-n", vvp, "+f=%s" % prog["file"], "+late=%d" % late, "+sof=%d" % sof, "+waits=%d" % waits, "+seed=%d" % (prog["seed"] + 1),
+    # vvp prints X or Z for a digit of which only some bits are unknown
+    out = [l.replace("X", "x").replace("Z", "z").split() for l in sh("vvp", "-n", vvp, "+f=%s" % prog["file"], "+late=%d" % late, "+sof=%d" % sof, "+waits=%d" % waits, "+seed=%d" % (prog["seed"] + 1),
                                  "+max=%d" % (sum(prices) + 10 * waits * len(T) + 200)).splitlines()]
     if not out or out[-1][0] != "E" or any(l[0] != "T" for l in out[:-1]): raise Blind("vvp printed something else: %s" % out[-1:])
-    at = []
-    for k, (_, n, ins, a, ws, wd) in enumerate(out[:-1]):
+    at = []; cost = []
+    for k, (_, n, ins, a, ws, wd, end) in enumerate(out[:-1]):
         if any(c in "xz" for c in ins + a + ws) or k >= len(T): return "transfer %d is %s %s %s" % (k, ins, a, ws)
         st = int(ws, 16); keep = sum(255 << 8 * i for i in range(4) if st >> i & 1)
         if any(c in "xz" for i in range(4) if st >> i & 1 for c in wd[6 - 2 * i:8 - 2 * i]): return "transfer %d stores %s" % (k, wd)
         got = (int(ins), int(a, 16), st, int(wd.replace("x", "0").replace("z", "0"), 16) & keep)
         if got != T[k]: return "transfer %d is %s, not %s" % (k, "%d %08x %x %08x" % got, "%d %08x %x %08x" % T[k])
-        if got[0]: at.append(int(n))
+        if got[0]: at.append(int(n)); cost.append(prices[len(cost)] if len(cost) < len(prices) else 0)
+        cost[-1] += 8 * loops(got[0], st, int(end) - int(n) + 1)
     if len(out) - 1 != len(T): return "%d transfers of %d, then none" % (len(out) - 1, len(T))
-    if out[-1][2] != "0": return "a request that did not stand until its answer"
-    if waits <= 2 and [b - a for a, b in zip(at, at[1:])] != prices: return "clocks between two fetches that are not the price"
+    if out[-1][2] != "0": return "a request that did not stand until its answer, or one that is neither 0 nor 1"
+    for k, (a, b, c) in enumerate(zip(at, at[1:], cost)):
+        if b - a != c: return "instruction %d takes %d clocks, not %d" % (k, b - a, c)
 def main(gates):
     src = W / "src"; src.mkdir(); cells = []; words = []
     if gates:
@@ -128,7 +145,10 @@ def main(gates):
         (src / "netlist.v").write_bytes(text)
         pdk = [pathlib.Path(os.environ["PDK"])] if os.environ.get("PDK") else sorted(pathlib.Path.home().glob(CELLS))
         if not pdk: raise Blind("no Verilog of the cells: " + CELLS)
-        cells = [pdk[0] / "primitives.v", pdk[0] / "sky130_fd_sc_hd.v"]; words = ["-DGATES", "-DFUNCTIONAL", "-DUSE_POWER_PINS", "-DUNIT_DELAY=#1"]
+        cells = [pdk[0] / l.split()[1] for l in CELL_PINS.splitlines()]
+        for l, f in zip(CELL_PINS.splitlines(), cells):
+            if hashlib.sha256(f.read_bytes()).hexdigest() != l.split()[0]: raise Blind("%s is not sha256 %s" % (f, l.split()[0]))
+        words = ["-DGATES", "-DFUNCTIONAL", "-DUSE_POWER_PINS", "-DUNIT_DELAY=#1"]
     for line in [] if gates else PINS.splitlines():
         blob, path = line.split()
         if os.environ.get("CHIP"): text = subprocess.run(["git", "-C", os.environ["CHIP"], "show", COMMIT + ":" + path], capture_output=True, check=True).stdout
@@ -158,9 +178,17 @@ def main(gates):
               ("a store with a load's offset", P, "store ? d[11:7] : d[24:20]", "d[24:20]"), ("an address of 14 bits", P, "{x[31:2], 2'b00}", "{18'd0, x[13:2], 2'b00}"),
               ("a load that may ask twice", P, "mode == PK2 && t == 2'd0", "mode == PK2 && t <= 2'd1"), ("a word is stored, and the next fetch does not wait", P, "LOOK:  if (req) mode <= BACK;", "LOOK:  if (1'b0) mode <= BACK;", 25),
               ("a wait of more than one loop has no end", P, "AGAIN: mode <= BACK;", "AGAIN: mode <= AGAIN;", 25),
+              ("a load asks one clock late", P, "mode == PK2 && t == 2'd0", "mode == PK2 && t == 2'd1", 25), ("a load asks two clocks late", P, "mode == PK2 && t == 2'd0", "mode == PK2 && t == 2'd2", 25),
+              ("a load or a small store with x0 as its base takes x1", P, "{7'h00, d[19:15], 20'h02023}", "{7'h00, (!shift && d[19:15] == 5'd0 ? 5'd1 : d[19:15]), 20'h02023}"),
+              ("no branch but bne goes back", P, "GIVE:    word = d;", "GIVE:    word = d[6:0] == 7'h63 && d[14:12] != 3'd1 && d[31] ? 32'h00000013 : d;"),
+              ("the request is not held low in reset", P, "mem_valid = rst_n && req", "mem_valid = req"),
+              ("an address whose bits 13 to 8 are fixed", P, "{x[31:2], 2'b00}", "{x[31:14], 6'b100000, x[7:2], 2'b00}"),
+              ("the chip's branch takes bit 30 for bit 31", "core32.v", "{{19{instr[31]}}, instr[31], instr[7]", "{{19{instr[31]}}, instr[30], instr[7]"),
+              ("the chip's jal takes bit 30 for bit 31", "core32.v", "{{11{instr[31]}}, instr[31], instr[19:12]", "{{11{instr[31]}}, instr[30], instr[19:12]"),
+              ("the chip's jal takes bit 19 for bit 20", "core32.v", "instr[19:12], instr[20], instr[30:21]", "instr[19:12], instr[19], instr[30:21]"),
               ("the chip adds where it should subtract", "core32.v", "rf1 - b_op", "rf1 + b_op"), ("the chip's jalr keeps bit 0", "core32.v", "(rf1 + imm) & ~32'd1", "(rf1 + imm)")]
     ok = build("ok"); some = progs[:12]
-    parts = [("no wait, and each instruction takes its price in clocks", "all", ok, progs, {}), ("0 to 2 waits, and the same prices", "all", ok, progs, {"waits": 2}), ("0 to 25 waits", "all", ok, progs, {"waits": 25})]
+    parts = [("no wait, and each instruction takes its price in clocks", "all", ok, progs, {}), ("0 to 2 waits, and the same prices", "all", ok, progs, {"waits": 2}), ("0 to 25 waits, and the prices with the turns lost", "all", ok, progs, {"waits": 25})]
     parts += [("the host leaves reset %d clock%s %s the chip" % (abs(k), "s" * (abs(k) > 1), "after" if k > 0 else "before"), "none", ok, some, {"late": k}) for k in (-3, -2, -1, 1, 2, 3)]
     parts += [("one clock of `sof`, clock %d" % k, "none", ok, some, {"sof": k}) for k in (40, 41, 42)]
     parts += [] if gates else [("fault: " + f[0], "not all", build("f%d" % i, f[1:4]), some, {"waits": (f[4:] or (2,))[0]}) for i, f in enumerate(FAULTS)]

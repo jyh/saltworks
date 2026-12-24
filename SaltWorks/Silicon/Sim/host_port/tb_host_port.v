@@ -1,6 +1,6 @@
 // The submitted chip (its Verilog, or with GATES its signed-off netlist), its memory host (Formal/host_link/rv32i_port.v) and a memory of 16 KiB. bench.py makes the programs and judges what is printed:
 // one line for each transfer on the port, `T <clock> <mem_instr> <address> <strobes> <data>`, with the clock in which its request began, and
-// `E <clock> <broken>` at the end, where `broken` counts the clocks in which a request did not stand until its answer.
+// `E <clock> <broken>` at the end, where `broken` counts the clocks in which a request did not stand until its answer, or was neither 0 nor 1.
 `default_nettype none
 `timescale 1ns/1ps
 module tb;
@@ -40,10 +40,11 @@ module tb;
   end
   always @(posedge clk) begin
     if (held && {v, now} !== {1'b1, was}) broken = broken + 1;
+    if (v !== 1'b0 && v !== 1'b1) broken = broken + 1;     // from the first clock on, in reset too
     if (!held) began = n;
     held = v === 1'b1 && !rdy; was = now;
     if (v === 1'b1 && rdy) begin
-      $display("T %0d %b %h %h %h", began, ins, a, ws, wd);
+      $display("T %0d %b %h %h %h %0d", began, ins, a, ws, wd, n);
       for (i = 0; i < 4; i = i + 1) if (ws[i]) m[a[13:2]][8*i +: 8] = wd[8*i +: 8];
       if (ws != 0 && a == 32'h3ffc) over = 1;
       draw;
