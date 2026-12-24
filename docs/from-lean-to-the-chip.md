@@ -2,7 +2,7 @@
 
 The theorem `core32bus_refinesE` is about a CPU written in Lean. What the foundry got is a file of shapes. Between the two stand the steps below.
 The first is a theorem, which Lean checks. Each of the others is checked by a program in this repository, on the files that were
-really submitted, and each program is also given copies with a fault put in on purpose, which it must refuse. You need no tools of your own to look: the checks run on GitHub's machines, in the workflows
+really submitted and, from step 5 on, on the file of the chip and the netlists that Tiny Tapeout released with it, and each program is also given copies with a fault put in on purpose, which it must refuse. You need no tools of your own to look: the checks run on GitHub's machines, in the workflows
 [Lean](https://github.com/jyh/saltworks/actions/workflows/lean.yml) and
 [Links](https://github.com/jyh/saltworks/actions/workflows/links.yml), and their logs are public.
 

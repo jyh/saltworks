@@ -15,9 +15,10 @@ Both statements rest on the author's word.
 The working discipline — the Salt
 method — rests on a proof kernel no hallucinated proof can pass: proved results
 travel between agents as kernel-checked artifacts, and human attention is meant for
-statements, designs, and rulings. The checks run from the Lean 4 kernel to the layout
-of the whole shuttle chip ([step by step](docs/from-lean-to-the-chip.md)), but no chain of proof runs from
-the application to the chip's processor. The sorting program is proved on another core, one
+statements, designs, and rulings. The checks run from a theorem in Lean 4 about the
+processor to our tile in the layout of the shuttle chip
+([step by step](docs/from-lean-to-the-chip.md)); only the first step is a theorem, and programs
+check the others. No chain of proof runs from the application to the chip's processor. The sorting program is proved on another core, one
 composed in Lean (`core_sorts_every_input`, in the table below).
 We include the accounting: theorem provenance; a token meter, whose window
 opened in the evening of 2026-08-05 and whose counting rules were written down about nine
