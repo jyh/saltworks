@@ -53,7 +53,7 @@ Three of the seven steps are not plain equalities.
 ## Where the chain ends
 
 - **The made chip.** Nothing here looks at silicon. The shuttle expects its chips on 2027-03-11.
-- **Time inside the chip.** No step asks whether a signal reaches its flip-flop before the next clock. The flow that made the chip checked that, and it is not run here. When the pins may change is asked, in the next section.
+- **Time.** Each step takes it that a signal reaches its flip-flop before the next clock. Whether it does is added up beside the chain, in the next section, by delays that a tool worked out.
 - **The drawing rules** (widths, distances): checked by the flow and by the foundry, not here.
 - **The rest of the chip.** Nobody has looked here inside the cells of the pads, which come from the foundry and from Efabless, the maker of the ring, nor at which leg of the package a pad is tied
   to. Of the other projects' tiles only the wires that end at them are seen, and of the filler shapes, which only even out the metal, no more than what lies at our tile.
@@ -61,7 +61,7 @@ Three of the seven steps are not plain equalities.
   For a MAC cell there is a check of its own, against one page of Verilog that says what it should compute in a clock:
   [`run_mac_cell.sh`](../SaltWorks/Silicon/Formal/mac_cell/run_mac_cell.sh) (Links, `chip`; 3 s). The sequencer that feeds it is not in that check: steps 3 to 7 say that it is on the chip as we wrote it, and none says what it should do.
 
-## Beside the chain: when the pins change, and when a host may read them
+## Beside the chain: when the pins change, when a host may read them, and whether the tile is in time
 
 [`times.py`](../SaltWorks/Silicon/Formal/lvs/times.py) (Links, job `layout`; 1 to 2 min) adds up the delays from the clock's pad through the chip and our tile to each pad, and from
 each input's pad to the flip-flops, in the nine corners that the chip's flow asks: how fast the transistors came out, how hot, what supply, what wires. Three of the nine, in ns, at the pads:
@@ -78,9 +78,15 @@ each input's pad to the flip-flops, in the nine corners that the chip's flow ask
 The tile was built for a clock of 55 ns. In the slowest corner `uo_out` stands 4.1 ns after the next edge, so a host that reads at that edge is not safe there; in the typical corner it has 22 ns left.
 A read is right in all nine corners only between 59.1 and 62.2 ns, that is 4.1 to 7.2 ns after the next edge, and the host's own needs must fit in between. To wait for the falling edge after that one is too late in all nine.
 
+Inside the tile the same delays say whether each signal is at its flip-flop in time. From flip-flop to flip-flop it is, for all 1,469 and in all nine corners: it stands at least 15.6 ns before the next
+edge and stays at least 0.4 ns after this one, beyond what the flip-flop needs itself. The signals that come from the pins are in the table. The flow kept a record of the submission, which is in the
+[shuttle's repository](https://github.com/TinyTapeout/tinytapeout-sky-26c/blob/30c4fad4948e83e235ef47cce73258b3e00bd328/projects/tt_um_saltworks_ndf_c32/stats/metrics.csv). In each corner its least room after
+the edge is ours within 0.01 ns, and with the flow's own limits at the pins so is its least room before the next one, within 0.1 ns. Its figure from register to register, 19.4 ns in the slowest corner, is
+more than ours: it looks at the slowest way into each flip-flop alone, and leaves the flip-flop out if that way starts at a pin.
+
 What this believes: the delays, all of them worked out by one tool, OpenSTA, in the runs that made the tile and the chip; for the tile, a second run of the same flow that gave the same layout file.
 The script adds them up a second time and holds its sums against the reports of the chip's own run where these have the way: 1,000 ways in, and one way out in each corner. No report has the earliest
-change of an output, so the first line has no second reading. The board, the package and the host are not in it, nor the short wires between the frame and the pads.
+change of an output, so the first line has no second reading. Each corner is one for the whole chip: that two parts of one chip come out unlike is not asked. The board, the package and the host are not in it, nor the short wires between the frame and the pads.
 
 ## Beside the chain: a host that makes up for the CPU's errors
 

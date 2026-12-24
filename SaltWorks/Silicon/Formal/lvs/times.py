@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """When a host may change the pins of the shuttle's chip, and when it may read them: the time from pad to pad, by the delay files of our tile and of the chip.
+And whether each signal inside the tile is at its flip-flop in time.
 
 pads.py says which pad is which pin of our tile. This says when, for the nine corners (process, heat, supply, wires) that the flow of the chip asks.
 HOW: a delay file (SDF) gives the shortest and the longest delay of each cell and wire. For each corner four things are put into one graph: the cell of the pad on the way in, the chip's frame
@@ -9,14 +10,16 @@ WHERE THE NUMBERS COME FROM: the frame's delays, wires and reports from the rele
 tile-delays.sdf.xz: nine files of OpenSTA 2.7.0, written by the flow of github.com/jyh/tt-neural-dataflow-fabric (run 51460681513), which makes the submitted layout again.
 CELLS: each cell in the tile's delay files is a cell of the submitted netlist, of the same kind; the cells without a delay are fillers, capacitors, taps, diodes and ties.
 IN, OUT, EDGE: the walk through the frame against the report of the chip's own run: 1,000 ways in, in the slowest corner; the one way out that each corner's report has, and its edge at the port.
+INSIDE: the tile by itself, from flip-flop to flip-flop: the least room before the next edge and after this one, over every flip-flop, beyond what it needs itself. The page's two figures.
+RECORD: the least room after the edge, and, with the flow's own limits at the pins, the least before the next one, against the flow's record of the submission, metrics.csv in the shuttle's repository.
 PINS: the table, and the time in which a read is right in all nine corners, are those of the page docs/from-lean-to-the-chip.md as it stands beside this script, to 0.1 ns.
-CONTROLS: eleven faults, each must move a pin by more than 0.02 ns or be refused.
+CONTROLS: eleven faults, each must move a pin by more than 0.02 ns or be refused; and seven for INSIDE and RECORD, each must turn one of the two red or be refused.
 
 usage: times.py [NAME]      with NAME, one corner's table, pin by pin. PDK: the folder sky130A of open_pdks 8afc8346, with sky130_fd_sc_hd and sky130_fd_io. FILES: a folder that has the frame's
 files, their path in the run with _ for /; without it they are fetched, by parts of the archive. All are held to their hashes.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
 WHAT IT IS NOT: a second model of a delay (OpenSTA worked them all out); a look at the board, the host or the package; a proof that the tile's delay files are right: the job does not make them
-again. The pads are taken with 5 and 50 pF outside and an edge of 1 ns on the way in. No report has a shortest way to a port, so "begins to change" has no second reading."""
+again; a look at two parts of one chip that came out unlike: each corner is one for the whole chip. The pads are taken with 5 and 50 pF outside and an edge of 1 ns on the way in. No report has a shortest way to a port, so "begins to change" has no second reading."""
 import bisect, collections, concurrent.futures, functools, io, lzma, math, os, pathlib, re, sys, tempfile, urllib.request, zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import cells
@@ -48,6 +51,8 @@ LIBS = {
 }
 CLOCK = {"max": .102, "min": .084, "nom": .092}        # pF: the tile's whole clock net at its pin, from the flow's report
 SHOWN = ("max_ss_100C_1v60", "nom_tt_025C_1v80", "min_ff_n40C_1v95"); PERIOD = 55.
+METRICS = cells.URL.rsplit("/", 1)[0] + "/stats/metrics.csv", "f18811ae6cbee6b6c92dd26673d432eb763f00104ea3390ba4a7745cabd99e04"        # the flow's record of the submission
+SIDE, UNSURE = 11., .25        # ns, the flow's own limits: what it leaves to the host at each side of the tile, and for a clock that is not even
 # the rows of the page's table, in its order
 ROWS = ("uo_out begins to change, 5 pF", "uo_out stands, 50 pF", "uo_out follows ui_in[0] in the same clock, 50 pF", "ui_in[0] stands before the edge", "uio_in[2] stands before the edge (the longest)",
         "an input stays after the edge (the longest)")
@@ -299,8 +304,13 @@ def page():
     """the page's own table, row by row, and the two times between which a read is right"""
     s = (HERE.parents[3] / "docs/from-lean-to-the-chip.md").read_text(); s = s[s.index("[`times.py`]"):]; w = re.search(r"in all nine corners only between ([\d.]+) and ([\d.]+) ns", s)
     t = [tuple(float(x.strip(" *")) for x in l.split("|")[2:5]) for l in s.split("\n\n")[1].splitlines()[2:]]
-    if len(t) != len(ROWS) or not w: raise Blind("the page has %d rows, not %d, or no two times" % (len(t), len(ROWS)))
-    return dict(zip(ROWS, t)), (float(w[1]), float(w[2]))
+    v = re.search(r"at least ([\d.]+) ns before the next edge and stays at least ([\d.]+) ns after this one", s.replace("\n", " "))
+    if len(t) != len(ROWS) or not w or not v: raise Blind("the page has %d rows, not %d, or not its two times or its two rooms" % (len(t), len(ROWS)))
+    return dict(zip(ROWS, t)), (float(w[1]), float(w[2])), (float(v[1]), float(v[2]))
+def record():
+    """the flow's record: corner -> its least room after the edge, and before the next one"""
+    d = dict(l.rsplit(",", 1) for l in cells.held(urllib.request.urlopen(METRICS[0], timeout=60).read(), METRICS[1], "the flow's record").splitlines())
+    return {c: (float(d["timing__hold_r2r__ws__corner:" + c]), float(d["timing__setup__ws__corner:" + c])) for c in CORNERS}
 def paths(c):
     p = pathlib.Path(os.environ.get("PDK") or "") / "libs.ref"; h = p / "sky130_fd_sc_hd/lib"
     r = h / "sky130_fd_sc_hd__tt_025C_1v80.lib", h / ("sky130_fd_sc_hd__%s.lib" % c.split("_", 1)[1]), p / "sky130_fd_io/lib" / ("sky130_ef_io__gpiov2_pad_wrapped_%s.lib" % PADLIB[c.split("_")[1]])
@@ -331,6 +341,22 @@ def way_out(e, c, sdf, hd, report):
     first = re.search(r"(-?[\d.]+) ([v^]) ", rows[0])[2]; port = re.search(r"Endpoint: (\S+)", b)[1]; slew, time, way = re.search(r"(-?[\d.]+)\s+-?[\d.]+\s+(-?[\d.]+) ([v^]) gpio_out", rows[-1]).groups()
     start, = [u for u in e if plain(u) == plain(b.split()[1])]; at = walk(e, {start: (Z[0], NEVER) if first == "^" else (NEVER, Z[0])})[port]["^v".index(way)][1]
     lo, hi = edge(e, port, sdf, hd, float(rows[-2].split()[1]))["^v".index(way)]; return at - float(time), lo <= float(slew) <= hi
+def inside(tile, sense, edit=None):
+    """the tile by itself: its flip-flops, the least room before the next edge and after this one from flip-flop to flip-flop, and the least before the next edge under the flow's own limits, ns"""
+    e, chk, _ = load(tile, sense); ff = {i for i, k in kinds(tile).items() if re.match(r"s?e?df|dl[^y]", k)}
+    if edit: edit(e, chk)
+    if {q.rsplit(".", 1)[0] for _, q in chk} != ff or any(len(m) != 4 for m in chk.values()): raise Fault("%d flip-flops, and figures for %d" % (len(ff), len(chk)))
+    near = walk(e, {"clk": EDGE}); far = walk(e, {**{p: ((SIDE, SIDE),) * 2 for p in e if "." not in p}, "clk": EDGE})
+    lost = [q for d, q in chk if d not in near or q not in near or near[q][0][1] == -INF]
+    if lost: raise Fault("%d flip-flops that the clock or no other flip-flop reaches" % len(lost))
+    both = (0, "posedge"), (1, "negedge"); room = lambda at: min(PERIOD + at[q][0][0] - at[d][i][1] - m["SETUP", w][1] for (d, q), m in chk.items() for i, w in both)
+    after = min(near[d][i][0] - near[q][0][1] - m["HOLD", w][1] for (d, q), m in chk.items() for i, w in both)
+    return len(ff), room(near), after, min(room(far), *(PERIOD - SIDE - v[1] for p, x in far.items() if "." not in p and p not in e for v in x))
+def in_time(x): return x[1] > 0 and x[2] > 0
+def as_record(x, rec): return abs(x[2] - UNSURE - rec[0]) < .01 and -.1 < x[3] - UNSURE - rec[1] < .01
+def planted(name, tile):
+    try: return inside(tile[INNER[name][0]], senses(paths(SHOWN[0])[0]), INNER[name][1])
+    except Fault as e: return str(e)
 def look_at(c, tile, net, plant=None):
     """one corner; with a PLANT, only its table"""
     hd0, hd, pad = paths(c); sdf = member("21-openroad-stapostpnr/%s/openframe_project_wrapper__%s.sdf" % (c, c), CORNERS[c][0]); w = c.split("_")[0]; sense = senses(hd0)
@@ -342,7 +368,7 @@ def look_at(c, tile, net, plant=None):
         except Fault as e: return str(e)
         finally: edge = real
         return r
-    r = corner(c, sense, tile, sdf, spef, hd, pad); r["cells"] = same(tile, net); e, _, _ = load(sdf, sense, checks=False)
+    r = corner(c, sense, tile, sdf, spef, hd, pad); r["cells"] = same(tile, net); r["inside"] = inside(tile, sense); e, _, _ = load(sdf, sense, checks=False)
     r["out"] = way_out(e, c, sdf, hd, member("21-openroad-stapostpnr/%s/checks.rpt" % c, CORNERS[c][1]))
     if c == SHOWN[0]: r["in"] = ways_in(e, member("21-openroad-stapostpnr/%s/max.rpt" % c, REPORT))
     return r
@@ -368,23 +394,42 @@ PLANTS = {"another address, 34, which is in use": lambda: dict(block=BLOCK.repla
           "each inverting cell is taken for one that does not invert": lambda: dict(sense=lambda s: {k: "p" if v == "n" else v for k, v in s.items()}), "100 pF at the pads for 50": lambda: dict(cout=(5., 100.)),
           "an edge of 3 ns at the pads for 1": lambda: dict(slew=3.), "one edge of 0.26 ns at every output pad": lambda: dict(edge=lambda *x: ((.26, .26),) * 2),
           "the edge at an output pad without its wire": lambda: dict(edge=lambda *x: tuple((v[0], v[0]) for v in EDGES(*x)))}
+def late(pin, by):
+    """every way through this pin of a cell takes so much longer"""
+    def change(e, chk):
+        if not e.get(pin): raise Blind("the fault hit nothing")
+        e[pin] = [(x[0], tuple(v + by for v in x[1]), tuple(v + by for v in x[2]), x[3]) for x in e[pin]]
+    return change
+def need(which):
+    """the flip-flops need no time before the edge (SETUP), or after it (HOLD)"""
+    def change(e, chk):
+        for m in chk.values(): m.update({k: (0., 0.) for k in m if k[0] == which})
+    return change
+def nowire(e, chk): scale(lambda u, x: x[3] == "p" and not u.endswith(INPIN), 0.)(e)
+INNER = {"one gate before a flip-flop is 16 ns slower": (SHOWN[0], late("ser1\\.g129.A1", 16.)), "one buffer of the clock is 2 ns late": (SHOWN[0], late("clkbuf_leaf_81_clk.A", 2.)),
+         "the flip-flops need nothing before the edge": (SHOWN[0], need("SETUP")), "the flip-flops need nothing after the edge": (SHOWN[0], need("HOLD")), "the wires take no time": (SHOWN[0], nowire),
+         "the delays of another corner": ("nom_ss_100C_1v60", None), "one flip-flop has no figures": (SHOWN[0], lambda e, chk: chk.pop(min(chk)))}
 def show(r):
     for p in [*OUT, *IN]:
         if p in r["pads"]: print("  %-11s %-26s %7.2f %7.2f" % (p, "changes from, stands at" if p in OUT else "stands before, stays after", *r["pads"][p]))
 def main(only=None):
-    net = cells.held(urllib.request.urlopen(cells.URL, timeout=60).read(), cells.NETLIST, "the netlist"); tile = tiles(); good = True; PAGE, WINDOW = page()
+    net = cells.held(urllib.request.urlopen(cells.URL, timeout=60).read(), cells.NETLIST, "the netlist"); tile = tiles(); good = True; PAGE, WINDOW, ROOM = page()
     if only:
         if only not in tile: raise Blind("the corners are " + " ".join(tile))
         show(look_at(only, tile[only], net)); return 0
     def tell(ok, title, what):
         nonlocal good; good &= ok; print("%s %-66s %s" % ("ok " if ok else "BAD", title, what), flush=True)
     with concurrent.futures.ProcessPoolExecutor(min(5, os.cpu_count() or 1)) as pool:
-        first = {c: pool.submit(look_at, c, tile[c], net) for c in [SHOWN[0], *(c for c in tile if c != SHOWN[0])]}; bad = {t: pool.submit(look_at, SHOWN[0], tile[SHOWN[0]], net, t) for t in PLANTS}
-        r = {c: f.result() for c, f in first.items()}; bad = {t: f.result() for t, f in bad.items()}
+        first = {c: pool.submit(look_at, c, tile[c], net) for c in [SHOWN[0], *(c for c in tile if c != SHOWN[0])]}; bad = {t: pool.submit(look_at, SHOWN[0], tile[SHOWN[0]], net, t) for t in PLANTS}; inner = {t: pool.submit(planted, t, tile) for t in INNER}
+        r = {c: f.result() for c, f in first.items()}; bad = {t: f.result() for t, f in bad.items()}; inner = {t: f.result() for t, f in inner.items()}
     tell(len({x["cells"] for x in r.values()}) == 1, "CELLS: THE TILE'S DELAY FILES ARE THE SUBMITTED NETLIST'S", "%d cells in each of %d corners" % (r[SHOWN[0]]["cells"], len(r)))
     d = r[SHOWN[0]]["in"]; tell(len(d) == 1000 and max(map(abs, d)) < .01, "IN: THE WALK IS THE REPORT OF THE CHIP'S RUN", "%d ways, %+.3f to %+.3f ns" % (len(d), min(d), max(d)))
     d = [x["out"][0] for x in r.values()]; tell(max(map(abs, d)) < .01, "OUT: AND ON THE WAY OUT, ONE WAY A CORNER", "%d ways, %+.3f to %+.3f ns" % (len(d), min(d), max(d)))
     n = sum(x["out"][1] for x in r.values()); tell(n == len(r), "EDGE: THE REPORT'S EDGE AT THE PORT IS BETWEEN THE TWO ENDS", "%d of %d corners" % (n, len(r)))
+    x = {c: v["inside"] for c, v in r.items()}; rec = record(); a, b = (min(v[i] for v in x.values()) for i in (1, 2))
+    tell(all(map(in_time, x.values())) and 0 <= a - ROOM[0] < .1 and 0 <= b - ROOM[1] < .1, "INSIDE: EACH FLIP-FLOP HAS ITS VALUE IN TIME, FROM EACH OTHER", "%d of them; least room %.2f ns before the next edge, %.2f after this one; the page: %.1f and %.1f" % (x[SHOWN[0]][0], a, b, *ROOM))
+    d, h = [v[3] - UNSURE - rec[c][1] for c, v in x.items()], [v[2] - UNSURE - rec[c][0] for c, v in x.items()]
+    tell(all(as_record(v, rec[c]) for c, v in x.items()), "RECORD: THE FLOW'S OWN LEAST ROOM, IN EACH CORNER", "after the edge %+.3f to %+.3f ns; before the next %+.3f to %+.3f" % (min(h), max(h), min(d), max(d)))
     rows = {c: row(x) for c, x in r.items()}; print("\nns after the clock's rising edge at its pad" + " " * 29 + "slowest  typical  fastest   (%s)" % ", ".join(SHOWN))
     for i, (title, want) in enumerate(PAGE.items()):
         have = tuple(rows[c][i] for c in SHOWN); tell(all(abs(a - b) <= .0501 for a, b in zip(have, want)), title, "    %7.2f  %7.2f  %7.2f   the page: %s" % (*have, " ".join("%.1f" % x for x in want)))
@@ -395,6 +440,9 @@ def main(only=None):
     for t, x in bad.items():
         if isinstance(x, str): tell(True, "fault: " + t, "refused: " + x[:80]); continue
         x = flat(x); w = max(base, key=lambda q: abs(x.get(q, 1e9) - base[q])); m = abs(x.get(w, 1e9) - base[w]); tell(m > .02, "fault: " + t, "moves %s by %.3f" % (w[1], m))
+    for t, x in inner.items():
+        if isinstance(x, str): tell(True, "fault inside: " + t, "refused: " + x[:80]); continue
+        tell(not in_time(x) or not as_record(x, rec[SHOWN[0]]), "fault inside: " + t, "room %.2f and %.2f ns; from the record %+.3f and %+.3f" % (*x[1:3], x[2] - UNSURE - rec[SHOWN[0]][0], x[3] - UNSURE - rec[SHOWN[0]][1]))
     print("AS IT SHOULD BE" if good else "NOT AS IT SHOULD BE"); return 0 if good else 1
 if __name__ == "__main__":
     try:
