@@ -6,6 +6,7 @@ name: Links
 # Lean's kernel sees neither run, and the theorems on the submitted CPU reach the chip only through them.
 # A third run compares the memory host that stands beside the chip (Formal/host_link/rv32i_port.v) with the print of its Lean design.
 # And one test, not a proof: the rules of Verilog that give that print its meaning in Lean are those of Icarus and yosys.
+# And one simulation: the chip's Verilog with the host's beside it, no Lean between them, runs random programs as an interpreter of RV32I does.
 # They were run by hand; here a reader can see them run. The scripts are those of the repository, not changed.
 # The solvers and the cell library are held to a sha256, the chip's repository to the commit that the scripts name, and Lean to
 # lean-toolchain; the two actions stand at their major tags. What cannot be fetched is red. It is not a required check.
@@ -15,6 +16,7 @@ on:
     paths: &inputs
       - 'SaltWorks/Silicon/Refine/**' # Emit, Model and Statement today; a file of another folder that they import goes on this list
       - 'SaltWorks/Silicon/Formal/**'
+      - 'SaltWorks/Silicon/Sim/host_port/**'
       - lakefile.toml
       - lake-manifest.json
       - lean-toolchain
@@ -71,6 +73,11 @@ jobs:
         run: |
           python3 SaltWorks/Silicon/Formal/host_link/link.py SaltWorks/Silicon/Formal/host_link/port_lean.v "$RUNNER_TEMP/host" | tee "$RUNNER_TEMP/host.log"
           grep -q '^34 questions, 0 not as they should be' "$RUNNER_TEMP/host.log"
+      # A simulation, not a proof: random programs, and every transfer on the port against an interpreter. The Lean theorem is of every program.
+      - name: The submitted chip with its memory host runs random programs of RV32I, and each of 14 faults is seen
+        run: |
+          CHIP="$TTDIR" python3 SaltWorks/Silicon/Sim/host_port/bench.py | tee "$RUNNER_TEMP/bench.log" | cut -c1-240
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/bench.log"
       - name: Lean
         uses: leanprover/lean-action@v1
         with:
