@@ -74,7 +74,7 @@ jobs:
           python3 SaltWorks/Silicon/Formal/host_link/link.py SaltWorks/Silicon/Formal/host_link/port_lean.v "$RUNNER_TEMP/host" | tee "$RUNNER_TEMP/host.log"
           grep -q '^37 questions, 0 not as they should be' "$RUNNER_TEMP/host.log"
       # A simulation, not a proof: random programs, and every transfer on the port against an interpreter. The Lean theorem is of every program.
-      - name: The submitted chip with its memory host runs random programs of RV32I, and each of 14 faults is seen
+      - name: The submitted chip with its memory host runs random programs of RV32I, and each planted fault is seen
         run: |
           CHIP="$TTDIR" python3 SaltWorks/Silicon/Sim/host_port/bench.py | tee "$RUNNER_TEMP/bench.log" | cut -c1-240
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/bench.log"
