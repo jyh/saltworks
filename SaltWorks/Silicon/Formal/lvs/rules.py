@@ -6,11 +6,12 @@ deck that Tiny Tapeout's own check of every tile runs (sky130A_mr.drc, release 2
 after our tile was submitted; it asks more than the one before.
 A run of a deck that marks no place proves little by itself: with none of its switches on it ends just as well, and on an empty layout too. So the rules that were asked are counted, and
 the shapes that the deck read are held, layer by layer, against the shapes of the file: for the contacts and vias the very number, for the others no fewer, since KLayout cuts a shape with
-many corners into several. The layers of the file that the deck never reads are named in the output. And a wire at a slant passes the deck, which looks at the corners of a shape and not at its
+many corners into several. The layers of the file that the deck never reads are named in the output. So is how many of the deck's own layers the file has no shape on: a rule of such a layer
+has nothing to measure here and says nothing of the tile. And a wire at a slant passes the deck, which looks at the corners of a shape and not at its
 direction: the direction of every edge is looked at here.
 CONTROLS: a window of the tile, 30 um wide, as it is, and once more with ten faults at ten places: a wire too thin, two wires too close, a via with too little metal round it, a via too long,
 a contact on no wire, a piece of metal too small, a filler cell gone, a strip of poly too thin, a shape off the grid and a wire at a slant. Each must be marked at its place by the rule of
-its own name and by no other, and nothing may be marked elsewhere.
+its own name and by no other, and nothing may be marked elsewhere. A copy of the window with one cell turned by 30 degrees must be refused.
 
 usage: rules.py      klayout and python3 with klayout: both are in the flow's own container, see .github/workflows/links.yml. OAS, DECK: the layout and the deck; without them they are
 fetched. Both are held to their hashes. Two minutes. OUT: keep the reports there.
@@ -76,6 +77,9 @@ def window(ly):
         s = top.shapes(l)
         for x in [x for x in s.each() if not x.bbox().touches(WINDOW)]: s.erase(x)
     y.delete_cells([c.cell_index() for c in y.top_cells() if c.cell_index() != top.cell_index()]); return y
+def turned(ly):
+    """the same with one cell turned by 30 degrees"""
+    y = ly.dup(); next(y.top_cell().each_inst()).transform(db.ICplxTrans(1, 30, False, 0, 0)); return y
 def slants(ly):
     """how many edges of shapes are neither level nor upright nor halfway between; a cell may be turned by right angles only, and not scaled"""
     n = 0
@@ -141,8 +145,13 @@ def main(w):
         said = [asked(n), *("%s read other shapes than the file has: %s" % (p, other(got[n, p][2], y)) for p in ASKED if other(got[n, p][2], y)), places(marks[n])]; read = got[n, "beol"][2]
         fine = "%d rules asked, no place marked; %d shapes read on %d layers" % (sum(ASKED.values()), sum(read.values()), sum(v > 0 for v in read.values()))
         tell(not any(said), title, "; ".join(s for s in said if s) or fine)
-    print("    the layers of the file that the deck never reads, with their shapes: %s" % (never({l for p in ASKED for l in got["chip", p][2]}, ly) or "none"))
+    read = {l: n for p in ASKED for l, n in got["chip", p][2].items()}
+    print("    the layers of the file that the deck never reads, with their shapes: %s" % (never(read, ly) or "none"))
+    print("    the deck reads %d layers, and the file has shapes on %d of them: a rule of the others has nothing to measure" % (len(read), sum(n > 0 for n in read.values())))
     tell(slants(ly) == 0, "every edge is level, upright or halfway between", "%d edges are not" % slants(ly))
+    try: said = "%d edges at a slant, and no word of the cell" % slants(turned(cut)); ok = False
+    except Blind as e: said = str(e); ok = True
+    tell(ok, "fault: one cell is turned by 30 degrees", said)
     near = [db.Box(*box).enlarged(1000, 1000) for _, box, _, _ in FAULTS]; seen = collections.defaultdict(set); stray = []
     if any(a.touches(b) for k, a in enumerate(near) for b in near[:k]): raise Blind("two faults are at one place")
     for rule, box in marks["faults"]:
