@@ -17,8 +17,10 @@ text, its registers cut open.
 
 **Trusted, and small:**
 * Verilog's rules for the width and the sign of an expression, as they are written here (`Ex.size`, `Ex.sgn`, `Ex.ev`, `Decl.val`;
-  IEEE 1364-2005, 5.4 and 5.5), and the text that `Ex.text` and `module` make. `Formal/host_link/rules.py` compares both on random
+  IEEE 1364-2005, 5.4 and 5.5), and the text that `Ex.text` makes of one. `Formal/host_link/rules.py` compares both on random
   expressions with Icarus, and with what yosys reads.
+* The text that `module` puts round them: the ports, a line for each wire, the outputs, and `Sg.name`, which says what each signal of the design
+  is called in Verilog. No theorem speaks of it, and `rules.py` writes a module of its own; only the SAT run reads it.
 * That the names in the text are distinct: `Formal/host_link/link.py` reads that in the text and refuses it else. (yosys would not.)
 * The SAT run.
 
