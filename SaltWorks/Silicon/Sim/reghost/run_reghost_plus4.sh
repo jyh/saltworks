@@ -67,7 +67,10 @@ grn_g2=$(grep -c 'G-pass  G2' "$T/green.out" || true)
 echo "--- ARM GAP (fetch registered too — a MEASUREMENT, not part of option (2)) ---"
 grep -E 'loops:|ALL PASS|RED:' "$T/gap.out" || true
 gap_fails=$(grep -c 'G-FAIL' "$T/gap.out" || true)
-if [ "$gap_fails" -eq 0 ]; then
+# No FAIL line is not a pass: a simulation that died has none, and it is no measurement either.
+if ! grep -qxE '==> (ALL PASS \(6/6\)|RED: [1-6]/6 criteria FAILED)' "$T/gap.out"; then
+  echo "REGHOST_PLUS4=FAIL (the gap arm did not end: it measured nothing)"; exit 2
+elif [ "$gap_fails" -eq 0 ]; then
   echo "⭐ ARM GAP IS GREEN — the FETCH row no longer needs an in-phase turnaround."
   echo "   That would be NEWS: re-read prereg §5, this script asserts nothing about it."
 else
@@ -75,7 +78,7 @@ else
   echo "   §7 relieved the LOAD row only. This is a SEPARATE row, not a defect in (2)."
 fi
 
-if [ "$G" -eq 0 ] && [ "$red_g3" -ge 1 ] && [ "$red_g4" -ge 1 ] \
+if [ "$G" -eq 0 ] && grep -qxF '==> ALL PASS (6/6)' "$T/green.out" && [ "$red_g3" -ge 1 ] && [ "$red_g4" -ge 1 ] \
    && [ "$red_g2" -ge 1 ] && [ "$grn_g2" -ge 1 ]; then
   echo "REGHOST_PLUS4=PASS (green 6/6; red fails G3+G4; G2 passes on BOTH arms)"; exit 0
 else
