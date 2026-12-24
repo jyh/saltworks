@@ -19,6 +19,7 @@ of the 9 cap.
 | W2 control | **moves only where E differs** | the same vectors under `exec true`: 181 disagree, only in LW and the funct3=5 shifts | — |
 | **W5: the RTL IS the signed-off netlist** | **PROVED, ABC (SAT)** | `Formal/refine_w5/run_w5.sh`: the whole tile at 01e19f7 against gds run 34058427540's netlist (sha256 `38a4686f…`), cells from the run's own sky130A liberty; all 1,469 netlist flops placed by their own net names; UNSAT in 1.9 s | trusted: the liberty's cell functions, yosys/ABC, the power-pin strip (no logic); LVS (netlist → GDS) is a row of its own, below. 20 gold flop bits have no netlist flop (deleted by synthesis); they are free in the miter, so if any mattered it would be SAT |
 | W5 controls | **close / REFUSED** | freed bits = 1,469 flop states + 64 `regs[0]` read-leaf bits + used inputs; an `and2`→`or2` swap on the cell driving `core.u_core.rf2[18]` is SAT in 1.1 s | — |
+| **W5, the clocks** (added 2026-12-23) | **PROVED, ABC (SAT)** | the comparison ties `clk` to 0 on both sides, so it said nothing of what clocks a flip-flop. `run_w5.sh` now asks it of each side by itself: every flip-flop, 1,469 in the netlist, takes the rising edge of `clk`, and no next state and no output pin reads `clk` | a question about logic and not about time: no skew, no glitch. Six planted faults (another net, held high, held low, inverted, a next state and a pin that read `clk`) are refused; the comparison alone passes all six |
 
 ## What the theorem says
 

@@ -3,7 +3,7 @@
 #
 #   sh docs/ledger-tools/equiv_spec_test.sh [emitted.v]
 #
-# One output of the netlist is inverted in each third of the 96, one plant at a time; then one is driven twice; then a file that yosys cannot read, a
+# One output of the netlist is inverted in each third of the 96, one plant at a time; then one is driven twice, and a net is tied to 0 and to 1; then a file that yosys cannot read, a
 # cell library that is not one, and a single arm. For each: the exit code, and whether the line "ALL 96 OUTPUTS" is printed.
 # Written on 2026-12-23, because the tool found the fault in o64, printed NOT EQUIVALENT, and ended with that line and 0.
 #
@@ -31,6 +31,9 @@ for k in 5 40 90; do # the output is driven a second time, by its own inverse: n
   cmp -s "$V" "$T/twice$k.v" && { echo "could not drive o$k twice" >&2; exit 2; }
   row 2 no "output $k driven twice" "$T/twice$k.v"
 done
+sed 's/^endmodule/  wire tied; assign tied = 0; assign tied = 1; endmodule/' "$V" > "$T/tied.v"
+cmp -s "$V" "$T/tied.v" && { echo "could not tie a net twice" >&2; exit 2; }
+row 2 no 'a net tied to 0, then to 1' "$T/tied.v"
 sed 's/^endmodule/endmodul/' "$V" > "$T/broken.v"
 cmp -s "$V" "$T/broken.v" && { echo "could not break the file" >&2; exit 2; }
 row 2 no 'a file that yosys cannot read' "$T/broken.v"

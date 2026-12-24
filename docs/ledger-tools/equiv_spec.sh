@@ -50,7 +50,7 @@
 # dropped -> FAIL. Run the selftest before believing a green.
 #
 # ⛔ A NET WITH TWO DRIVERS PASSED UNTIL 2026-12-23 (bench's read). SAT takes both drivers as true, so no state is
-# left where they differ, and the arm "proves" the netlist. `check -assert` goes over the netlist's side before the
+# left where they differ, and the arm "proves" the netlist. one_driver.ys goes over the netlist's side before the
 # miter is made: behind the miter it lets the same files through. Such a file ends with 2.
 #
 # ⛔ THE EXIT CODE WAS WRONG UNTIL 2026-12-23: run_miter wrote the `rc` in which the arms
@@ -80,6 +80,8 @@ TMP="${TMPDIR:-/tmp}/equiv_spec.$$"
 mkdir -p "$TMP" || exit 2
 trap 'rm -rf "$TMP"' EXIT
 
+ONE=$(cd "$(dirname "$0")/../../SaltWorks/Silicon/Formal" && pwd)/one_driver.ys
+[ -f "$ONE" ] || { echo "equiv_spec: one_driver.ys is not here" >&2; exit 2; }
 NIN=67
 ACC_LO=64
 WSH_LO=32
@@ -142,7 +144,7 @@ read_liberty -ignore_miss_func $LIB
 read_verilog $EMITTED $TMP/dut.v
 hierarchy -top dut
 flatten
-check -assert
+script $ONE
 rename dut gate
 design -stash gate
 read_verilog $TMP/ref.v
