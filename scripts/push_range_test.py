@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-# PORTED (2026-12-22) from saltbench scripts/push_range_test.py at 16201502 (saltbench #548, #556 and #558; first ported in row 297,
+# PORTED (2026-12-24) from saltbench scripts/push_range_test.py at d227ea39 (saltbench #637 and #639; first ported in row 297,
 #   2026-12-20). Every line after these four is byte-equal to that file's lines 2 on, so each #NNN below is a saltbench pull
 #   request; the workflow it reads is this repo's.
-#   Check: tail -n +6 scripts/push_range_test.py | cmp - <(git -C <saltbench> show 16201502:scripts/push_range_test.py | tail -n +2)
+#   Check: tail -n +6 scripts/push_range_test.py | cmp - <(git -C <saltbench> show d227ea39:scripts/push_range_test.py | tail -n +2)
 """push_range_test.py -- drive the "scan the pushed delta" steps of .github/workflows/scrub.yml on scratch repos.
 
 WHY THIS EXISTS (row 280, 2026-12-20). The range those steps compute was reasoned about and driven once by hand (rewind and no-op,
@@ -32,9 +32,7 @@ ref once, so its reflog holds the tip only (inferred from actions/checkout's ini
 On the FIRST arm --fork-point still passed every case, because each merge-in case merged main's current tip; the last phase moves main on
 after the merge (m1 <- m2 before the run), where the merge-base is m1, not the tip, and only that case tells the two apart.
 
-Not driven, declared: a push that merges main in AND adds a branch commit in the same push; a merge of a sibling branch that had merged
-main (his note 3 on #532); refs/remotes/origin/<default>
-absent on the runner, where the step takes BEFORE..HEAD with its ordinary log line (his note 4; the real actions/checkout ref state is
+Not driven, declared: a merge of a sibling branch that had merged main (his note 3 on #532); refs/remotes/origin/<default> absent on the runner, where the step takes BEFORE..HEAD with its ordinary log line (his note 4; the real actions/checkout ref state is
 not driven by anyone). ROW 292 (kent's F4): the prose-lean job's `--base`, the same name shape, is now driven below on the PR-shaped
 merge with each decoy, and passes refs/remotes/origin/<base_ref>.
 
@@ -42,6 +40,16 @@ ROW 329 (the twin of the pre-push hook's fast-forward case): a branch whose new 
 it, or cut at one of its commits) adds no commit to the forge, and its range was the mainline's own commits again. Such a push is
 scanned for its NAME only, so every case below also asks that `--ref <the branch>` was called. The default branch's own push is always
 scanned, and so is a run that does not say which ref it is for.
+
+ROW 346 (reader-gemini's MED-2 and LOW-1 on salt #1037). (1) WHAT A BRANCH'S PUSH LEAVES TO THE DEFAULT BRANCH'S OWN RUN. Two shapes were
+driven nowhere: a push that merges main in AND adds a commit, and a push with no merge whose first commits stand on main by the time it
+runs. In both the range starts at the merge-base: a commit that main holds is not read again here, and a line that main holds may come
+back. That is the rule of rows 280 and 329, not an exception to it: main's own push reads its commits (the control beside the second
+shape), and so did the pull request that brought them. The hole that is left: a run on main that a later push cancels. The whole-history
+steps read the trailers, private paths and subjects again; lane names in a commit's BODY and infrastructure names in a message are not.
+(2) EVERY SCANNER THAT TAKES A RANGE IS GIVEN IT: each scripts/check_*.py whose text holds the argument "--range" must be called with it
+exactly once over the two steps. Deleting such a call passed every case; and saltbench's own steps never called check_infra_names.py,
+whose --range is the only arm that reads commit messages.
 
 usage: python3 scripts/push_range_test.py [workflow]   (rc 0 all pass, 1 a case failed, 2 the blocks could not be found)
 """
@@ -92,9 +100,21 @@ def commit(cwd, msg, fname, text):
     return git(cwd, "rev-parse", "HEAD")
 
 
+def range_scanners():
+    """Every scripts/check_*.py whose own text holds the argument "--range": the population is read, not listed (row 346)."""
+    d = os.path.dirname(os.path.abspath(__file__))
+    return sorted(f for f in os.listdir(d) if re.fullmatch(r"check_\w+\.py", f) and '"--range"' in open(os.path.join(d, f), encoding="utf-8").read())
+
+
+def default_takers():
+    """The gates that ask what the default branch has, and can be told its name: read from their own text, as range_scanners() is (row 454)."""
+    d = os.path.dirname(os.path.abspath(__file__))
+    return sorted(f for f in range_scanners() + ["../.githooks/gate_scan.py"] if '"--default"' in open(os.path.join(d, f), encoding="utf-8").read())
+
+
 def scenario(D):
     """Every case below, with the default branch named D (row 300: kent's MED on row 295 and his LOW on #534, no case drove master)."""
-    bs = blocks(WF, D=D)
+    bs, takers = blocks(WF, D=D), sorted(os.path.basename(f) for f in default_takers())
     if len(bs) < 2:
         print(f"FAIL: found {len(bs)} 'scan the pushed delta' run block(s) in {WF}; want the two (trailers, private paths)")
         return 2
@@ -147,6 +167,7 @@ def scenario(D):
             ("a no-op push (before == HEAD)", f2, f2, f"{c1}..HEAD", None),
             ("⭐ a push that MERGES the mainline in (row 280)", M, f2, f"{m1}..HEAD", None),
             ("the push after that merge (control: the before-sha again)", f3, M, f"{M}..HEAD", None),
+            ("⭐ a push that merges the mainline in AND adds a commit (row 346)", f3, f2, f"{m1}..HEAD", None),
             ("an ordinary push to the default branch (control)", m1, c1, f"{c1}..HEAD", None, MAIN),
             ("a rewritten default branch (the declared tip-only fallback)", m1, "1" * 40, "HEAD~1..HEAD", None, MAIN),
             # row 329: the new tip is on the default branch. The branch adds no commit; the default branch's own push is read as before.
@@ -168,11 +189,12 @@ def scenario(D):
             ("⭐ F2 a root commit with no common history (the fail-closed arm)", R0, Z, "-", None),
         ]
         fails = 0
+        scanners = range_scanners()
 
         def run(label, head, before, want, decoy, ref="refs/heads/feat"):
             git(w, "checkout", "-q", "--detach", head)
             if decoy: git(w, decoy[0], f"origin/{D}", decoy[1])
-            got, names = [], []
+            got, names, called, told = [], [], [], []
             short = (ref or "refs/heads/feat")[len("refs/heads/"):]
             for n, b in enumerate(bs):
                 log = os.path.join(td, f"py-{n}.log")
@@ -186,12 +208,19 @@ def scenario(D):
                 r = subprocess.run(["bash", "-e", "-c", b], cwd=w, env=e, capture_output=True, text=True)
                 calls = open(log).read() if os.path.exists(log) else ""
                 rs = sorted(set(re.findall(r"--range (\S+)", calls))); names += re.findall(r"--ref (\S+)", calls)
+                called += re.findall(r"scripts/(\S+) --range ", calls)
+                told += [f"{os.path.basename(c.split()[0])} {' '.join(re.findall(r'--default (.*?)(?: |$)', c)) or '-'}" for c in calls.splitlines()
+                         if os.path.basename(c.split()[0]) in takers and (" --range " in c or " push " in c)]
                 got.append(f"rc{r.returncode}:{','.join(rs) or '-'}")
             if decoy: git(w, decoy[0], "-d" if decoy[0] == T else "-D", f"origin/{D}")
             want_s = {"-": "rc1:-", "none": "rc0:-"}.get(want, f"rc0:{want}")
             want_n = [] if want == "-" else [short]   # row 329: the branch's name is asked whatever the range is; one step asks it
-            ok = all(g == want_s for g in got) and names == want_n
-            print(f"  {'PASS' if ok else 'FAIL'} [{D}] {label}: want [{want_s}] got {got}" + ("" if names == want_n else f"; the name asked: {names}, want {want_n}"))
+            want_c = [] if want in ("-", "none") else scanners   # row 346: each scanner once, over the two steps
+            want_t = [] if want in ("-", "none") else [f"{f} {D}" for f in takers]   # row 454: with no word, a branch under the other usual name counts too
+            ok = all(g == want_s for g in got) and names == want_n and sorted(called) == want_c and sorted(told) == want_t
+            print(f"  {'PASS' if ok else 'FAIL'} [{D}] {label}: want [{want_s}] got {got}" + ("" if names == want_n else f"; the name asked: {names}, want {want_n}")
+                  + ("" if sorted(called) == want_c else f"; the scanners given a range: {sorted(called)}, want {want_c}")
+                  + ("" if sorted(told) == want_t else f"; the default branch named to: {sorted(told)}, want {want_t}"))
             return not ok
 
         def fixture(tip, phase):
@@ -237,6 +266,7 @@ def scenario(D):
         # reflog) and the range fell back to BEFORE..HEAD, the mainline again: the shape that tells the two apart on the first arm.
         git(w, "checkout", "-q", "--detach", m1); m2 = commit(w, "m2", "main.txt", "mainline moves on")
         git(w, "push", "-q", "origin", f"{m2}:refs/heads/{D}")
+        x1 = commit(w, "x1", "feat.txt", "x1")   # row 346: m1 <- m2 <- x1, no merge commit; m2 is on the default branch
         git(w, "update-ref", "-d", f"refs/remotes/origin/{D}"); git(w, "fetch", "-q", "origin")
         moved = [
             ("⭐ a push that merges the mainline in, main moved on before the run (row 289)", M, f2, f"{m1}..HEAD", None),
@@ -244,6 +274,8 @@ def scenario(D):
             ("a new branch, main moved on (control)", f2, Z, f"{c1}..HEAD", None),
             ("⭐ a branch fast-forwarded to a commit under the default branch's tip (row 329)", m1, c1, "none", None),
             ("the default branch's own push, moved on again before the run (control, row 329)", m1, c1, f"{c1}..HEAD", None, MAIN),
+            ("⭐ a push with no merge whose first commit is on the default branch by now (row 346)", x1, m1, f"{m2}..HEAD", None),
+            ("the default branch's own push reads that commit (control, row 346)", m2, m1, f"{m1}..HEAD", None, MAIN),
         ]
         for c in moved:
             fails += run(*c)
@@ -253,7 +285,13 @@ def scenario(D):
         passes_range = all(needle in b for b in bs)
         print(f"  {'PASS' if passes_range else 'FAIL'} [{D}] the extracted blocks pass $RANGE to a scanner ({len(bs)} blocks)")
         fails += not passes_range
-        print(f"push_range_test [{D}]: {len(cases) + len(moved) + 3 + 3 - fails} passed, {fails} failed")
+        fine = "check_private_paths.py" in scanners and "check_commit_trailers.py" in scanners   # row 346: a known member of each step
+        print(f"  {'PASS' if fine else 'FAIL'} [{D}] the scanners that take a range, read from scripts/: {scanners}")
+        fails += not fine
+        both = takers == ["check_private_paths.py", "gate_scan.py"]
+        print(f"  {'PASS' if both else 'FAIL'} [{D}] the gates that can be told the default branch's name, read from their own text: {takers}")
+        fails += not both
+        print(f"push_range_test [{D}]: {len(cases) + len(moved) + 3 + 3 + 2 - fails} passed, {fails} failed")
         return 1 if fails else 0
     finally:
         shutil.rmtree(td, ignore_errors=True)
