@@ -4,8 +4,10 @@ import Std.Tactic.BVDecide.LRAT.Parser
 /-! The verdict "UNSATISFIABLE" on a miter, by a checker with a proof, in the place of the solver's word.
 
 `lean --run Miter.lean FILE.aig FILE.lrat` reads the miter (a binary AIGER file) and the certificate that a SAT solver left,
-and runs the checker of Lean's library on them. `zero_of_check` says what its "yes" means: no input gives the miter an output
-of 1. What is still believed: Lean's compiler, which runs the checker; `read` below; and whoever wrote the miter. -/
+and runs the checker of Lean's library on them. `zero_of_check` and `runs_of_ascends` say what its "yes" means: no input gives
+the miter an output of 1, and the circuit has a state for every input. `run_certificate.sh` says the two once more, asks Lean whether they are
+the same, and asks which axioms each theorem here stands on. What is still believed: Lean's compiler, which runs the checker;
+`read` below; and whoever wrote the miter. -/
 
 open Std.Sat Std.Tactic.BVDecide
 
@@ -172,8 +174,3 @@ def main (args : List String) : IO UInt32 := do
     return 0
   IO.println s!"NOT CHECKED: the certificate does not show it ({g.gates.length} gates, {p.size} steps)"
   return 1
-
-#print axioms Miter.zero_of_check
-#print axioms Miter.runs_of_ordered
-#print axioms Miter.ordered_of_ascends
-#print axioms Miter.runs_of_ascends

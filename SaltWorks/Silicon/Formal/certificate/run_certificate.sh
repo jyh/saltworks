@@ -6,10 +6,30 @@
 HERE=$(cd "$(dirname "$0")" && pwd)
 BIN=$(cd "$HERE" && lean --print-prefix)/bin
 [ -x "$BIN/cadical" ] && [ -x "$BIN/lean" ] || { echo "no CaDiCaL beside Lean"; exit 2; }
-THEOREMS="zero_of_check runs_of_ordered ordered_of_ascends runs_of_ascends"  # what a "yes" means, and that it speaks of something
-W=$(mktemp -d) || exit 2
+THEOREMS=$(sed -n 's/^theorem \([A-Za-z_]*\) .*/\1/p' "$HERE/Miter.lean")
+W=$(mktemp -d) || exit 2; WORD=
 trap 'find "${W:?}" -delete' EXIT
 
+# What a "yes" of the checker means, said here once more, so that Miter.lean cannot come to say less: in every state of the circuit the output is 0, and
+# there is a state for every input. The two definitions that these words lean on are said again too.
+cat > "$W/said" <<'EOF'
+open Std.Sat Std.Tactic.BVDecide in
+example : ∀ (g : Miter.Aig) (p : Array LRAT.IntAction), LRAT.check p g.cnf = true → ∀ a : Nat → Bool, g.Runs a → Miter.val a g.out = false := Miter.zero_of_check
+example : ∀ g : Miter.Aig, Miter.ascends 0 g.gates = true → ∀ i : Nat → Bool, ∃ a, g.Runs a ∧ ∀ w, (∀ q ∈ g.gates, q.1 ≠ w) → w ≠ 0 → a w = i w := Miter.runs_of_ascends
+example (a : Nat → Bool) (x : Nat) : Miter.val a x = (a (x / 2) == (x % 2 == 0)) := rfl
+example (g : Miter.Aig) (a : Nat → Bool) : g.Runs a ↔ (a 0 = false ∧ ∀ q ∈ g.gates, a q.1 = (Miter.val a q.2.1 && Miter.val a q.2.2)) := Iff.rfl
+EOF
+stands() {  # FILE.lean NAME: does Lean take the file and what is said above, and does each theorem of the file stand on the three usual axioms alone?
+  { cat "$1" "$W/said"; for t in $THEOREMS; do echo "#print axioms Miter.$t"; done; } > "$W/$2.lean"
+  (cd "$HERE" && "$BIN/lean" "$W/$2.lean") > "$W/$2.says" 2>&1 || { echo "Miter.lean does not say what it should: $(grep -m1 error "$W/$2.says" | sed 's/^[^ ]*lean:/line /')"; return 2; }
+  local t x='(propext|Classical\.choice|Quot\.sound)' n=0
+  for t in $THEOREMS; do n=$((n + 1))
+    [ "$(grep -c "^'Miter\.$t' " "$W/$2.says")" = 1 ] && grep -qxE "'Miter\.$t' (does not depend on any axioms|depends on axioms: \[$x(, $x)*\])" "$W/$2.says" ||
+      { echo "the theorem $t does not stand on the three usual axioms alone: $(grep -m1 "^'Miter\.$t' " "$W/$2.says")"; return 2; }
+  done
+  [ $n -ge 6 ] || { echo "only $n theorems were found in Miter.lean"; return 2; }
+  ! grep -q sorry "$W/$2.says" || { echo "a proof is left out: $(grep -m1 sorry "$W/$2.says" | sed 's/^[^ ]*lean:/line /')"; return 2; }
+}
 one() {  # FILE.aig NAME
   python3 "$HERE/aig2cnf.py" "$1" "$W/$2.cnf" > "$W/$2.log" 2>&1 || { echo "$2: $(tail -1 "$W/$2.log")"; return 2; }
   "$BIN/cadical" -q --lrat --no-binary "$W/$2.cnf" "$W/$2.lrat" > "$W/$2.out" 2>&1
@@ -20,13 +40,7 @@ one() {  # FILE.aig NAME
   esac
   check "$1" "$2"
 }
-check() { (cd "$HERE" && "$BIN/lean" --run "${MITER:-Miter.lean}" "$1" "$W/$2.lrat") > "$W/$2.chk" 2>&1; local rc=$?
-  local t x='(propext|Classical\.choice|Quot\.sound)'
-  for t in $THEOREMS; do
-    grep -qxE "'Miter\.$t' (does not depend on any axioms|depends on axioms: \[$x(, $x)*\])" "$W/$2.chk" ||
-      { echo "$2: the checker's theorem $t does not stand on the three usual axioms alone"; return 2; }
-  done
-  echo "$2: $(grep -v '^.Miter' "$W/$2.chk" | tail -1)"; return $rc; }
+check() { (cd "$HERE" && "$BIN/lean" --run Miter.lean "$1" "$W/$2.lrat") > "$W/$2.chk" 2>&1; local rc=$?; echo "$2: $(tail -1 "$W/$2.chk")"; return $rc; }
 
 if [ "$1" = --selftest ]; then
   bad=0
@@ -47,15 +61,32 @@ if [ "$1" = --selftest ]; then
   cp "$W/zero.lrat" "$W/and.lrat"; arm 1 "the proof of another circuit" check "$W/and.aig" and
   cp "$W/zero.lrat" "$W/turned.lrat"; arm 1 "the proof of the same circuit with its output turned" check "$W/turned.aig" turned
   sed '$d' "$W/zero.lrat" > "$W/cut.lrat"; arm 1 "a proof without its last line" check "$W/zero.aig" cut
+  changed() { ! cmp -s "$HERE/Miter.lean" "$W/$1.lean" || { echo "the arm $1 changed nothing"; exit 2; }; }
+  arm 0 "Miter.lean as it is" stands "$HERE/Miter.lean" good > "$W/arm.0" &
   for t in $THEOREMS; do                                       # each theorem in its turn without its proof
-    awk -v t="$t" '$0 ~ "^theorem " t " " { on = 1 } cut && /^$/ { cut = 0 } !cut { print } on && / :=( by)?$/ { print "  sorry"; on = 0; cut = 1 }' "$HERE/Miter.lean" > "$W/Sorry.lean"
-    [ "$(grep -cx '  sorry' "$W/Sorry.lean")" = 1 ] || { echo "the arm $t has not one sorry"; exit 2; }
-    MITER=$W/Sorry.lean; WORD=$t; arm 2 "a checker without the proof of $t" check "$W/zero.aig" zero; MITER= WORD=
+    awk -v t="$t" '$0 ~ "^theorem " t " " { on = 1 } cut && /^[^ ]/ { cut = 0 } !cut { print } on && / :=( by)?$/ { print "  sorry\n"; on = 0; cut = 1 }' "$HERE/Miter.lean" > "$W/no-$t.lean"
+    [ "$(grep -cx '  sorry' "$W/no-$t.lean")" = 1 ] || { echo "the arm $t has not one sorry"; exit 2; }
+    WORD=sorryAx; { arm 2 "a checker without the proof of $t" stands "$W/no-$t.lean" "s-$t"
+      grep -q "^'Miter\.$t' depends on axioms: \[.*sorryAx" "$W/s-$t.says" || echo "FAIL  Lean did not name $t"; } > "$W/arm.$t" &
   done
+  WORD="does not say what it should"                           # a theorem, and a definition, that says less
+  sed 's/^    val a g.out = false := by$/    val a g.out = false ∨ True := by\
+  exact .inr trivial\
+theorem zero_of_check_was (g : Aig) (p : Array LRAT.IntAction) (h : LRAT.check p g.cnf = true) (a : Nat → Bool) (ha : g.Runs a) :\
+    val a g.out = false := by/' "$HERE/Miter.lean" > "$W/less.lean"; changed less
+  arm 2 "a checker whose theorem zero_of_check says less" stands "$W/less.lean" s-less > "$W/arm.less" &
+  sed 's/^def val (a : Nat → Bool) (x : Nat) : Bool := .*/def val (a : Nat → Bool) (x : Nat) : Bool := (a (x \/ 2) == (x % 2 == 0)) || false/' "$HERE/Miter.lean" > "$W/val.lean"; changed val
+  arm 2 "a checker with another word for the value of a wire" stands "$W/val.lean" s-val > "$W/arm.val" &
+  WORD="a proof is left out"
+  sed 's/^  if LRAT.check p g.cnf then$/  have _h : 1 = 2 := sorry\
+&/' "$HERE/Miter.lean" > "$W/main.lean"; changed main
+  arm 2 "a checker with a hole in its main" stands "$W/main.lean" s-main > "$W/arm.main" &
+  wait; cat "$W"/arm.*; ! grep -q '^FAIL' "$W"/arm.* || bad=1
   [ $bad = 0 ] && echo "every fault was seen" || echo "A FAULT WAS NOT SEEN"
   exit $bad
 fi
 [ $# -gt 0 ] || { sed -n 2,5p "$0"; exit 2; }
+stands "$HERE/Miter.lean" good || exit 2
 worst=0; k=0; pids=
 for f in "$@"; do
   [ -r "$f" ] || { echo "$f: cannot be read"; exit 2; }
