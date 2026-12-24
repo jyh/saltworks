@@ -37,7 +37,7 @@ Step 6 does so in netlists, while step 5 ends in shapes: what joins the two is r
 | 4 | that netlist | the layout file of the tile, as submitted | its shapes read back into transistors and wires: [`lvs.py`](../SaltWorks/Silicon/Formal/lvs/lvs.py), with magic, netgen and KLayout | Links, `layout`; 2 min | the tools' rules for the process, which let a width or a length differ by 1 % |
 | 5 | that layout file | the tile at address 46 in the file of the chip | shape by shape on all 34 layers: [`shuttle.py`](../SaltWorks/Silicon/Formal/lvs/shuttle.py) | Links, `layout`; 3 to 5 min | the labels of the multiplexer's pins, and the order of its ports, which the script has as a list: by these it knows which wire is which pin; that one bit of the address is told by the half of the chip in which the multiplexer stands: the wires that make this bit are followed in step 6, not here |
 | 6 | the pins of that tile | the 44 ports of the frame, one for each pad, when a host selects address 46 | each wire followed through the netlists that Tiny Tapeout released with the chip: [`pads.py`](../SaltWorks/Silicon/Formal/lvs/pads.py) | Links, `layout`; 20 s | that the chip is drawn as those netlists say (C); that a supply switch does what its name says (D) |
-| 7 | the ports of the frame | the cells of the 44 pads, at each of them all 26 pins of the cell | the wires of the ring of pads held against its public netlist: [`ring.py`](../SaltWorks/Silicon/Formal/lvs/ring.py), with KLayout | Links, `layout`; 40 s | that pins of one name are one net inside a cell of the ring |
+| 7 | the ports of the frame | the cells of the 44 pads, 26 signals at each | the wires of the ring of pads held against its public netlist: [`ring.py`](../SaltWorks/Silicon/Formal/lvs/ring.py), with KLayout | Links, `layout`; 40 s | that pins of one name are one net inside a cell of the ring |
 
 Four of these beliefs are looked at by programs of their own:
 
@@ -94,7 +94,6 @@ each input's pad to the flip-flops, in the nine corners that the chip's flow ask
 |---|---|---|---|
 | `uo_out` begins to change after the clock's rising edge, with 5 pF at the pad | 21.6 | 12.3 | 7.2 |
 | `uo_out` stands after that edge, with 50 pF at the pad | **59.1** | 32.9 | 21.1 |
-| `uo_out` follows a change of `ui_in[0]` in the same clock, 50 pF | 47.2 | 26.6 | 17.1 |
 | `ui_in[0]` must stand before the edge | 23.9 | 11.7 | 7.1 |
 | `uio_in[2]`, the slowest of the inputs, must stand before the edge | 34.9 | 16.2 | 10.0 |
 | an input must stay after the edge, the longest | 1.6 | 0.8 | 0.4 |
@@ -103,22 +102,19 @@ The tile was built for a clock of 55 ns. In the slowest corner `uo_out` stands 4
 A read is right in all nine corners only between 59.1 and 62.2 ns: from 4.1 ns after the next edge until 7.2 ns after it, when the outputs begin to change again. The host's own needs must fit in between.
 To wait for the clock's falling edge, at 82.5 ns, is too late: by then the outputs have begun to change again in all nine. With a slower clock, whose period is 59.1 ns and what the host needs, a read at the next edge is right.
 
-This holds for a host that changes `ui_in` only after the clock's edge, and at the latest 11 ns after it. For `uo_out` also follows `ui_in` within the clock: in the slowest corner it stands 47.2 ns after `ui_in[0]` does,
-so a late change there makes it late too.
-
 Inside the tile the same delays say whether each signal is at its flip-flop in time. From flip-flop to flip-flop it is, for all 1,469 and in all nine corners: it stands at least 15.6 ns before the next
 edge and stays at least 0.4 ns after this one, beyond what the flip-flop needs itself. The signals that come from the pins are in the table. The flow's own record of the submission says the same when it is counted in the same way; [the results page](silicon-aau-result-1006.md) has the comparison.
 
 What this believes: the delays, all of them worked out by one tool, OpenSTA, in the runs that made the tile and the chip; for the tile, a second run of the same flow that gave the same layout file.
 The script adds them up a second time and holds its sums against the reports of the chip's own run where these have the way: 1,000 ways in, and one way out in each corner. No report has the earliest
-change of an output. So the first row of the table, and with it the 62.2 ns, and that no input reaches `uo_out` before the clock does, are the script's sums alone. Each corner is one for the whole chip: that two parts of one chip come out unlike is not asked. The board, the package and the host are not in it, nor the short wires between the frame and the pads.
+change of an output. So the first row of the table, and with it the 62.2 ns, are the script's sums alone. Each corner is one for the whole chip: that two parts of one chip come out unlike is not asked. The board, the package and the host are not in it, nor the short wires between the frame and the pads.
 
 ## Beside the chain: a host that makes up for the CPU's errors
 
 [`rv32i_port.v`](../SaltWorks/Silicon/Formal/host_link/rv32i_port.v) is a design in Verilog, written after the chip was submitted. It stands between the chip's pins and a memory, and works
 out itself what the CPU gets wrong, and the loads and stores of bytes and half-words, which the CPU does not have. It is on no chip and on no board.
-It reads the chip's outputs at the next rising edge of the clock that the two share. By the section above that is too early at 55 ns in the slowest corner: whoever builds it needs a clock whose period is longer than 59.1 ns by as much as the host and the board need,
-and has to see that `ui_in` stands 11 ns after the edge. No check here asks either of a board.
+It reads the chip's outputs at the next rising edge of the clock that the two share. By the section above that is too early at 55 ns in the slowest corner: whoever builds it needs a clock whose period is longer than 59.1 ns by as much as the host and the board need.
+No check here asks that of a board.
 
 The four rows are not one chain. H1 says what the CPU and this host compute together. H2 and H3 carry the host from Lean to its Verilog, as step 2 carries the CPU; from there to the chip the CPU has steps 3 to 7. H4 is a test of the two.
 

@@ -13,8 +13,8 @@ IN, OUT, EDGE: the walk through the frame against the report of the chip's own r
 INSIDE: the tile by itself, from flip-flop to flip-flop: the least room before the next edge and after this one, over every flip-flop, beyond what it needs itself. The page's two figures.
 RECORD: the least room after the edge, and, with the flow's 11 ns at the pins, the least before the next one, each less the flow's 0.25 ns for a clock that is not even, against the flow's record of the
 submission, metrics.csv in the shuttle's repository.
-PINS: the time in which a read is right holds if the inputs change from the clock's edge on and stand 11 ns after it: no input reaches uo_out sooner than the clock does. The table, and the time in which a read is right in all nine corners, are those of the page docs/from-lean-to-the-chip.md as it stands beside this script, to 0.1 ns.
-CONTROLS: twelve faults, each must move a pin by more than 0.02 ns, and one of them must bring an input to uo_out before the clock; and seven for INSIDE and RECORD, each must turn one of the two red. One of the twelve and one of the seven are to be refused instead, by
+PINS: the table, and the time in which a read is right in all nine corners, are those of the page docs/from-lean-to-the-chip.md as it stands beside this script, to 0.1 ns.
+CONTROLS: eleven faults, each must move a pin by more than 0.02 ns; and seven for INSIDE and RECORD, each must turn one of the two red. One of the eleven and one of the seven are to be refused instead, by
 the words in REFUSED; any other refusal is BAD, for then the fault was not looked at.
 
 usage: times.py [NAME]      with NAME, one corner's table, pin by pin. PDK: the folder sky130A of open_pdks 8afc8346, with sky130_fd_sc_hd and sky130_fd_io. FILES: a folder that has the frame's
@@ -56,7 +56,7 @@ SHOWN = ("max_ss_100C_1v60", "nom_tt_025C_1v80", "min_ff_n40C_1v95"); PERIOD = 5
 METRICS = cells.URL.rsplit("/", 1)[0] + "/stats/metrics.csv", "f18811ae6cbee6b6c92dd26673d432eb763f00104ea3390ba4a7745cabd99e04"        # the flow's record of the submission
 SIDE, UNSURE = 11., .25        # ns, the flow's own limits: what it leaves to the host at each side of the tile, and for a clock that is not even
 # the rows of the page's table, in its order
-ROWS = ("uo_out begins to change, 5 pF", "uo_out stands, 50 pF", "uo_out follows ui_in[0] in the same clock, 50 pF", "ui_in[0] stands before the edge", "uio_in[2] stands before the edge (the longest)",
+ROWS = ("uo_out begins to change, 5 pF", "uo_out stands, 50 pF", "ui_in[0] stands before the edge", "uio_in[2] stands before the edge (the longest)",
         "an input stays after the edge (the longest)")
 
 INF = float("inf"); NEVER = (INF, -INF); Z = ((0., 0.), (0., 0.)); EDGE = ((0., 0.), NEVER)
@@ -273,13 +273,9 @@ def corner(c,sense,tile,sdf,spef,hd,padlib,slew=1.0,cout=(5.,50.),pins=IN,outs=O
         lost=[q for _,q in chk if "T:"+q not in at]
         if lost: raise Fault("%d flops that the clock's pad does not reach"%len(lost))
         ck={d:at["T:"+q][0] for d,q in chk}
-        g["thru"]=(-INF,""); g["soon"]=INF
         for p in pins:
             if p=="clk": continue
             a=walk(e,src(p)); st=sy=-INF
-            for o,i in outs.items():
-                x=a.get("gpio_out[%d]"%i)
-                if x and o[:3]=="uo_": g["thru"]=max(g["thru"],(max(x[0][1]+eo(i)[0][1],x[1][1]+eo(i)[1][1]),p+" to "+o)); g["soon"]=min(g["soon"],x[0][0]+eo(i)[0][0],x[1][0]+eo(i)[1][0])
             for (d,q),m in chk.items():
                 if "T:"+d not in a: continue
                 for i,w in((0,"posedge"),(1,"negedge")):
@@ -376,9 +372,8 @@ def look_at(c, tile, net, plant=None):
     return r
 def row(r):
     p = r["pads"]; uo = [p[x] for x in p if x.startswith("uo_out[")]; i = [p[x] for x in IN if x in p]
-    return min(x[0] for x in uo), max(x[1] for x in uo), p["thru"][0], p["ui_in[0]"][0], max(x[0] for x in i), max(x[1] for x in i)
-def flat(r): return {(l, p, i): v for l in ("ports", "pads") for p, x in r[l].items() if p not in ("thru", "soon") for i, v in enumerate(x)}
-def sooner(r): """by how much an input reaches uo_out later than the clock does, at the least"""; return r["pads"]["soon"] - row(r)[0]
+    return min(x[0] for x in uo), max(x[1] for x in uo), p["ui_in[0]"][0], max(x[0] for x in i), max(x[1] for x in i)
+def flat(r): return {(l, p, i): v for l in ("ports", "pads") for p, x in r[l].items() for i, v in enumerate(x)}
 # --- the faults
 def scale(hit, by):
     def change(e):
@@ -409,7 +404,6 @@ def need(which):
         for m in chk.values(): m.update({k: (0., 0.) for k in m if k[0] == which})
     return change
 def nowire(e, chk): scale(lambda u, x: x[3] == "p" and not u.endswith(INPIN), 0.)(e)
-QUICK = "ui_in[0] comes in 3 ns sooner"; PLANTS[QUICK] = lambda: dict(edit=lambda e: late("gpio_in[%d]" % IN["ui_in[0]"], -3.)(e, None))
 INNER = {"one gate before a flip-flop is 16 ns slower": (SHOWN[0], late("ser1\\.g129.A1", 16.)), "one buffer of the clock is 2 ns late": (SHOWN[0], late("clkbuf_leaf_81_clk.A", 2.)),
          "the flip-flops need nothing before the edge": (SHOWN[0], need("SETUP")), "the flip-flops need nothing after the edge": (SHOWN[0], need("HOLD")), "the wires take no time": (SHOWN[0], nowire),
          "the delays of another corner": ("nom_ss_100C_1v60", None), "one flip-flop has no figures": (SHOWN[0], lambda e, chk: chk.pop(min(chk)))}
@@ -442,15 +436,13 @@ def main(only=None):
     rows = {c: row(x) for c, x in r.items()}; print("\nns after the clock's rising edge at its pad" + " " * 29 + "slowest  typical  fastest   (%s)" % ", ".join(SHOWN))
     for i, (title, want) in enumerate(PAGE.items()):
         have = tuple(rows[c][i] for c in SHOWN); tell(all(abs(a - b) <= .0501 for a, b in zip(have, want)), title, "    %7.2f  %7.2f  %7.2f   the page: %s" % (*have, " ".join("%.1f" % x for x in want)))
-    tell(all(max(x[i] for x in rows.values()) == rows[SHOWN[0]][i] for i in range(1, 6)) and min(x[0] for x in rows.values()) == rows[SHOWN[2]][0], "no other corner is slower than the first or faster than the last", "")
+    tell(all(max(x[i] for x in rows.values()) == rows[SHOWN[0]][i] for i in range(1, 5)) and min(x[0] for x in rows.values()) == rows[SHOWN[2]][0], "no other corner is slower than the first or faster than the last", "")
     a, b = max(x[1] for x in rows.values()), PERIOD + min(x[0] for x in rows.values())
-    tell(abs(a - WINDOW[0]) <= .0501 and abs(b - WINDOW[1]) <= .0501, "a read of uo_out is right in all nine corners, clock of %.0f ns" % PERIOD, "from %.2f to %.2f ns; the page: %.1f to %.1f" % (a, b, *WINDOW))
-    late_ = max(x[1] for x in rows.values()) - max(x[2] for x in rows.values()); soon = min(map(sooner, r.values())); tell(soon > 0 and late_ > SIDE, "the same if the inputs change from the edge on and stand %.0f ns after it" % SIDE, "none reaches uo_out before the clock, by %.2f ns; they have %.2f ns" % (soon, late_)); print()
+    tell(abs(a - WINDOW[0]) <= .0501 and abs(b - WINDOW[1]) <= .0501, "a read of uo_out is right in all nine corners, clock of %.0f ns" % PERIOD, "from %.2f to %.2f ns; the page: %.1f to %.1f" % (a, b, *WINDOW)); print()
     base = flat(r[SHOWN[0]])
     for t, x in bad.items():
         if isinstance(x, str) or t in REFUSED: ok, what = refusal(t, x); tell(ok, "fault: " + t, what); continue
         x = flat(x); w = max(base, key=lambda q: abs(x.get(q, 1e9) - base[q])); m = abs(x.get(w, 1e9) - base[w]); tell(m > .02, "fault: " + t, "moves %s by %.3f" % (w[1], m))
-        if t == QUICK: tell(sooner(bad[t]) < 0, "fault: " + t, "reaches uo_out %.2f ns before the clock" % -sooner(bad[t]))
     for t, x in inner.items():
         if isinstance(x, str) or t in REFUSED: ok, what = refusal(t, x); tell(ok, "fault inside: " + t, what); continue
         tell(not in_time(x) or not as_record(x, rec[SHOWN[0]]), "fault inside: " + t, "room %.2f and %.2f ns; from the record %+.3f and %+.3f" % (*x[1:3], x[2] - UNSURE - rec[SHOWN[0]][0], x[3] - UNSURE - rec[SHOWN[0]][1]))

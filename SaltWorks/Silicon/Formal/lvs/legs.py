@@ -12,7 +12,8 @@ CONTROLS: eight faults, two in the table, four in the drawing and two in the chi
 
 usage: legs.py      python3 with klayout. FILES: a folder that has the chip's file, INFO.md and the drawing; without it they are fetched. All are held to their hashes. Some seconds.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
-WHAT IT IS NOT: a look at a package. The drawing is of the first chips with this ring; which one the packager of this shuttle was given is not public, as far as we found."""
+WHAT IT IS NOT: a look at a package. The drawing is of the first chips with this ring; which one the packager of this shuttle was given is not public, as far as we found.
+Nor can it tell vddio, vssio, vdda1 and vssa1 each from its second pad (_2 in the drawing): the list has one name for both."""
 import collections, copy, itertools, math, os, pathlib, re, sys, tempfile, urllib.request, zlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import lvs, macros, pads
