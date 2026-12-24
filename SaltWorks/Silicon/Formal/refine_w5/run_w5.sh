@@ -47,7 +47,7 @@ read_rtl() { echo "read_liberty -ignore_miss_func $LIB; read_verilog -overwrite 
 RD="$(read_rtl "$R"); proc; flatten"
 refused() { grep -q "ERROR: Found [0-9]* problems in 'check -assert'" "$1"; } # by `check`, and not by an error of another kind
 drivers() { yosys -q -p "$(read_rtl "$1"); proc -noopt; flatten; script $HERE/../one_driver.ys" > "$2" 2>&1; } # $1 = the directory of the RTL, $2 = the log
-NOFF="select -assert-none t:\$*dff* t:\$*DFF* t:\$*dlatch* t:\$*DLATCH* t:\$*sr* t:\$*SR_*"
+NOFF="select -assert-none t:\$*dff* t:\$*DFF* t:\$*dlatch* t:\$*DLATCH* t:\$*sr* t:\$*SR_* t:\$ff t:\$_FF_"
 drivers "$R" "$OUT/drivers.log" || { echo "⛔ the RTL has a net with two drivers or with none, or a loop, or was not read"; tail -3 "$OUT/drivers.log"; exit 4; }
 # cell-pin wires of the structurally written blocks are aliases of real nets; hide them BY NAME
 # (the last name component is an uppercase pin: A, B, X, Y, Q, D, CLK …) so a flop surfaces once

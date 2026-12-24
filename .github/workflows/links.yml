@@ -98,11 +98,11 @@ jobs:
         run: |
           OUT="$RUNNER_TEMP/w5" sh SaltWorks/Silicon/Formal/refine_w5/run_w5.sh | tee "$RUNNER_TEMP/w5.log" | cut -c1-400
           grep -qx 'W5 PROVEN; mutant control REFUSED' "$RUNNER_TEMP/w5.log"
-      # Both runs above end with ABC's word UNSATISFIABLE. Here a second solver proves the same two miters and leaves a proof, and the
-      # checker of Lean's library, which has a theorem on what its yes means, takes it.
+      # The two runs above end with ABC's word UNSATISFIABLE, on two miters and on one clock question for each side of the second. Here a second
+      # solver proves the same four and leaves a proof, and the checker of Lean's library, which has a theorem on what its yes means, takes it.
       - name: The certificate's own test, faults among its arms
         run: SaltWorks/Silicon/Formal/certificate/run_certificate.sh --selftest
-      - name: Both verdicts again, each with a certificate that a proved checker takes
+      - name: The four verdicts again, each with a certificate that a proved checker takes
         run: |
-          SaltWorks/Silicon/Formal/certificate/run_certificate.sh "$RUNNER_TEMP/link/link.aig" "$RUNNER_TEMP/w5/w5.aig" | tee "$RUNNER_TEMP/certificate.log"
-          [ "$(grep -c ': CHECKED: ' "$RUNNER_TEMP/certificate.log")" = 2 ]
+          SaltWorks/Silicon/Formal/certificate/run_certificate.sh "$RUNNER_TEMP/link/link.aig" "$RUNNER_TEMP/w5/w5.aig" "$RUNNER_TEMP/w5/clk_net.aig" "$RUNNER_TEMP/w5/clk_rtl.aig" | tee "$RUNNER_TEMP/certificate.log"
+          [ "$(grep -c ': CHECKED: ' "$RUNNER_TEMP/certificate.log")" = 4 ]
