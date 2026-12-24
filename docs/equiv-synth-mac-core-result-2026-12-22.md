@@ -15,6 +15,9 @@ recover the August netlist.
 | the cell library | sky130A `sky130_fd_sc_hd__tt_025C_1v80.lib`, open_pdks `c6d73a35f524070e85faff4a6a9eef49553ebc2b` (both scripts' `PDK_VER` default) | sha256 `8e78e14442062dba34d414fca6490b2f6b96038d4510d1438ca44fee31487135` |
 | the synthesiser and solver | `Yosys 0.68+post (git sha1 c12172fbae8af5e20f6fb52e3d4e92d56ed587b6, Release, AppleClang clang++ 21.0.0.21000101)` | as printed by `yosys -V` |
 
+*Added 2026-12-23:* the blob is the checker that made the runs below. It passed a netlist with two drivers on one net; the checker in the
+tree now refuses one, and its selftest prints one line more. Both runs were repeated with it, with the same counts and the same verdicts.
+
 The core is already mapped to library cells: 225 of them (97 and2_1 · 32 or2_1 · 96 xor2_1).
 
 ## Run 1: the core passed through the synthesiser

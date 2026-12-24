@@ -69,3 +69,11 @@ and analogue behaviour.
 * **W5** closes RTL ↔ signed-off netlist by SAT.
 
 Trusted base: the Lean kernel, yosys SAT (W1, W5), and LVS (netlist → GDS).
+
+## Added 2026-12-23: the read that this page asks for
+
+An AI agent that had not written the statement read it at commit `58f5c1f7` on 2026-10-06 at 10:17, 51 minutes before the
+commit of the finished proof (`54221ab`). The five points above agree with the submitted chip's Verilog, and its one note, on
+wording, was taken. It built nothing, and it did not compare `decode` with the core's decoder field by field. After
+the read, commit `8f24965` changed the text of `decode` in four places, from a `match` on a number to a chain of `if` on the same
+three bits, with the same cases.
