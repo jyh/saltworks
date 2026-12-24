@@ -21,7 +21,8 @@ exit 0: as it should be · 1: something came out otherwise · 2: it could not lo
 WHAT IT IS NOT: a check of the multiplexer, the pads or the drawing rules, nor of the fabricated part. The labels of the multiplexer's pins are believed,
 and the order of its ports is written down here (PINS) from tt_mux.v. Below metal 4 the 43 wires are not followed outside the tile."""
 import collections, hashlib, io, json, multiprocessing, os, pathlib, re, sys, tempfile, urllib.request, zipfile
-import klayout.db as db
+try: import klayout.db as db
+except ImportError as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); sys.exit(2)
 NAME = "tt_um_saltworks_ndf_c32"; REPO = "TinyTapeout/tinytapeout-sky-26c"; RAW = "https://raw.githubusercontent.com/%s/" % REPO; REL = "https://github.com/%s/releases/download/tapeout-ci2609/" % REPO
 FILES = {"caravel_2609b730.oas": (REL, "6a186eb77f1cd66c503b7a8adc3de0f1c26edfdf86ac7b564baff9798279a195"),
          "shuttle_index.zip": (REL, "feaee01a414215c86629386b592eb08d90e45973fc3df4ba8b36c43c28750eb5"),
@@ -250,8 +251,9 @@ def main(d):
         tell(all(re.match(want[q], said[q]) if q in want else not said[q] for q in ASK), "fault: " + title, "; ".join("%s: %s" % (q, said[q][:150] or "not seen") for q in ASK if said[q] or q in want))
     print("AS IT SHOULD BE" if good else "NOT AS IT SHOULD BE"); return 0 if good else 1
 if __name__ == "__main__":
-    sys.stdout.reconfigure(errors="backslashreplace"); rc = 2
+    rc = 2
     try:
+        sys.stdout.reconfigure(errors="backslashreplace")
         if sys.argv[1:]: raise Blind("usage: shuttle.py")
         if os.environ.get("FILES"): rc = main(pathlib.Path(os.environ["FILES"]).resolve())
         else:

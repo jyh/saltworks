@@ -9,12 +9,12 @@ CONTROLS, for each of the two: a via taken out, two wires joined, two pins excha
 usage: macros.py      magic, netgen and python3 with klayout, as for lvs.py; PDK as there. FILES: a folder that has the chip's file and the two netlists; without it they
 are fetched. All are held to their hashes. OUT: keep the reports there.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
-WHAT IT IS NOT: a look at the switches of the supplies and of the analog pins, which are cells of their own, nor at the drawing rules or the made part."""
-import collections, os, pathlib, re, subprocess, sys, tempfile, urllib.request
+WHAT IT IS NOT: a look at the switches of the supplies and of the analog pins, which are cells of their own (switches.py asks that), nor at the drawing rules or the made part."""
+import collections, os, pathlib, re, sys, tempfile, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import klayout.db as db
 import lvs, pads, shuttle
+import klayout.db as db
 from lvs import Blind, HD
 CHIP = "caravel_2609b730.oas"
 # for each: the via that is taken out, the strip that joins two wires, the two pins, and the gate of the netlist that is changed
@@ -72,11 +72,12 @@ def main(w):
         else: tell(not ok and own(nets, bad, sizes, final), "%s, fault: %s" % (name, title), rest)
     print("AS IT SHOULD BE" if good else "NOT AS IT SHOULD BE"); return 0 if good else 1
 if __name__ == "__main__":
-    sys.stdout.reconfigure(errors="backslashreplace"); rc = 2
+    rc = 2
     try:
+        sys.stdout.reconfigure(errors="backslashreplace")
         if sys.argv[1:]: raise Blind("usage: macros.py")
         if os.environ.get("OUT"): W = pathlib.Path(os.environ["OUT"]).resolve(); W.mkdir(parents=True); rc = main(W)
         else:
             with tempfile.TemporaryDirectory() as d: rc = main(pathlib.Path(d).resolve())
-    except (Blind, pads.Blind, OSError, subprocess.SubprocessError, KeyError, ValueError, RuntimeError) as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); rc = 2
+    except Exception as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); rc = 2
     sys.exit(rc)

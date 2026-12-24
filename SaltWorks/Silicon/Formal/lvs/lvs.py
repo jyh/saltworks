@@ -18,7 +18,8 @@ WHAT IT IS NOT: a check of the drawing rules, of the clocks or of the fabricated
 this process, and that a cell's SPICE does what its liberty file says: cells.py looks at that."""
 import collections, hashlib, json, os, pathlib, re, subprocess, sys, tempfile, urllib.request
 from concurrent.futures import ThreadPoolExecutor
-import klayout.db as db
+try: import klayout.db as db
+except ImportError as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); sys.exit(2)
 HERE = pathlib.Path(__file__).resolve().parent; TOP = "tt_um_saltworks_ndf_c32"; HD = "sky130_fd_sc_hd__"
 URL = "https://raw.githubusercontent.com/TinyTapeout/tinytapeout-sky-26c/30c4fad4948e83e235ef47cce73258b3e00bd328/projects/%s/%s" % (TOP, TOP)
 OAS = "ce5ff0c556c089d548a813cb353a44cd2e40232a4f2ceee5935edb7880988282"; NETLIST = "38a4686f264fe8143f2a1e6939bd2058c14c28abd5d77a05f9f85fd3aede209c"
@@ -90,7 +91,7 @@ def compare(d, spice, netlist, pdk, kinds, top=TOP):
     return judge(d, kinds, top)
 def judge(d, kinds, top=TOP):
     """what netgen found: is it a match in every part, how many nets and cells the two sides have, which kinds of cell do not match, whether a size differs, and its last word"""
-    text = (d / "lvs.rpt").read_text(); final = " ".join(text.rpartition("Final result:")[2].split()).rstrip(" .")
+    text = (d / "lvs.rpt").read_text(); _, found, last = text.rpartition("Final result:"); final = " ".join(last.split()).rstrip(" .") if found else ""
     parts = text.split("Subcircuit summary:")[1:]; seen = {}
     for p in parts:
         cut = re.search(r"Circuit 1: (\S+)", p).group(1); name = [cut] if cut in kinds else [k for k in kinds if k.startswith(cut)]     # its columns cut a long name
@@ -144,11 +145,12 @@ def main(w):
         tell(not ok and own(nets, bad, sizes, final), "fault: " + title, "%s; nets: %d and %d; not the same: %s%s" % (final, *nets, ", ".join(bad[:3]) or "none", "; a size differs" if sizes else ""))
     print("AS IT SHOULD BE" if good else "NOT AS IT SHOULD BE"); return 0 if good else 1
 if __name__ == "__main__":
-    sys.stdout.reconfigure(errors="backslashreplace"); rc = 2
+    rc = 2
     try:
+        sys.stdout.reconfigure(errors="backslashreplace")
         if sys.argv[1:]: raise Blind("usage: lvs.py")
         if os.environ.get("OUT"): W = pathlib.Path(os.environ["OUT"]).resolve(); W.mkdir(parents=True); rc = main(W)
         else:
             with tempfile.TemporaryDirectory() as d: rc = main(pathlib.Path(d).resolve())
-    except (Blind, OSError, subprocess.SubprocessError, KeyError, ValueError, RuntimeError) as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); rc = 2
+    except Exception as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); rc = 2
     sys.exit(rc)

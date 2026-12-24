@@ -13,14 +13,14 @@ CONTROLS: six faults in the drawing and three in the netlist; each must be refus
 
 usage: frame.py      python3 with klayout. FILES: a folder that has the chip's file and top.v; without it they are fetched. Both are held to their hashes. Forty seconds here, a minute and a half on a hosted runner.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
-WHAT IT IS NOT: a look into the switches of the supplies and the analog pins; that pins of one name are one net inside a tile or a switch, and ports of one name outside the frame, is believed. At the
+WHAT IT IS NOT: a look into the switches of the supplies and the analog pins (switches.py asks that); that pins of one name are one net inside a tile or a switch, and ports of one name outside the frame, is believed. At the
 50 pins without a label, in three tiles of other projects, two pins of one tile that are exchanged would pass: the check there is only that the net ends at that tile. The fill of the chip is not
 asked (shuttle.py asks it over our tile), nor the way from the frame's ports to the pads' own cells (ring.py asks that), the drawing rules or the made part."""
 import collections, multiprocessing, os, pathlib, re, sys, tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import klayout.db as db
 import macros, pads
 from lvs import Blind
+import klayout.db as db
 METAL = (69, 70, 71, 72); VIA = METAL[:-1]      # via k joins metal k and metal k + 1; 20 are the shapes, 44 the vias, 5 the labels
 def touches(p, s): return p.bbox().touches(s.bbox()) and ((p.is_box() and s.polygon.is_box()) or not db.Region(p).interacting(db.Region(s.polygon)).is_empty())
 class Join:
@@ -223,8 +223,9 @@ def main(w):
         tell(any(re.search(want, b) for b in said), "fault: " + title, shown(said))
     print("AS IT SHOULD BE" if good else "NOT AS IT SHOULD BE"); return 0 if good else 1
 if __name__ == "__main__":
-    sys.stdout.reconfigure(errors="backslashreplace"); rc = 2
+    rc = 2
     try:
+        sys.stdout.reconfigure(errors="backslashreplace")
         if sys.argv[1:]: raise Blind("usage: frame.py")
         with tempfile.TemporaryDirectory() as d: rc = main(pathlib.Path(d))
     except Exception as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); rc = 2

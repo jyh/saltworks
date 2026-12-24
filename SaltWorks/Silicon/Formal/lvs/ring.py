@@ -15,8 +15,8 @@ WHAT IT IS NOT: a look into the pads' cells, which are the foundry's and Efables
 a pad is bonded to is not in the file. Nor does it ask the drawing rules or the made part."""
 import collections, multiprocessing, os, pathlib, re, sys, tempfile, urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import klayout.db as db
 import frame, lvs, macros, pads
+import klayout.db as db
 from lvs import Blind
 METAL = (68, 69, 70, 71, 72); VIA = METAL[:-1]; FRAME = "openframe_project_wrapper"; RING = "chip_io_openframe"; TOP = "caravel_openframe"
 URL = "https://raw.githubusercontent.com/efabless/caravel/27cbe49c90ba5362ad52c9968dd98e035c30c74f/verilog/gl/"
@@ -157,8 +157,9 @@ def main(w):
         tell(any(re.search(want, b) for b in said), "fault: " + title, shown(said))
     print("AS IT SHOULD BE" if good else "NOT AS IT SHOULD BE"); return 0 if good else 1
 if __name__ == "__main__":
-    sys.stdout.reconfigure(errors="backslashreplace"); rc = 2
+    rc = 2
     try:
+        sys.stdout.reconfigure(errors="backslashreplace")
         if sys.argv[1:]: raise Blind("usage: ring.py")
         with tempfile.TemporaryDirectory() as d: rc = main(pathlib.Path(d))
     except Exception as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); rc = 2

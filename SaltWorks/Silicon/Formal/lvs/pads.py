@@ -362,5 +362,5 @@ def main():
     print("AS IT SHOULD BE" if good else "NOT AS IT SHOULD BE"); return 0 if good else 1
 if __name__ == "__main__":
     try: rc = main()
-    except (Blind, OSError, TypeError, KeyError, ValueError, IndexError) as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); rc = 2
+    except Exception as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); rc = 2
     sys.exit(rc)
