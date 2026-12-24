@@ -38,9 +38,9 @@ def cut(ly, name):
     if len(src) != 1 or ly.dbu != 0.001: raise Blind("%d cells %s in the chip" % (len(src), name))
     own = db.Layout(); own.dbu = ly.dbu; top = own.create_cell(name); top.copy_tree(src[0])
     for c in own.each_cell():
-        plain = re.sub(r"^.*(?=sky130_)", "", c.name)
-        if plain != c.name and own.cell(plain) is not None: raise Blind("two kinds of cell %s in %s" % (plain, name))
-        c.name = plain
+        kind = re.sub(r"^.*(?=sky130_)", "", c.name)
+        if kind != c.name and own.cell(kind) is not None: raise Blind("two kinds of cell %s in %s" % (kind, name))
+        c.name = kind
     return own
 def main(w):
     pdk, lib = lvs.library(); ly = chip(w); good = True; jobs = []
