@@ -112,9 +112,9 @@ module busadapt8(clk, rst_n, sof,
     // bits 32/33. What would break DriveMap is making `c_dmem_req` fall on retire — the
     // shape 08/18 rejected, and which this is not.
     //
-    // ⛔ SCOPE, STATED SO IT IS NOT READ AS DISCHARGED: compiler's `BusState` has no phase
-    // and no instruction register, so this 3-cycle window is NOT EXPRESSIBLE in the Lean
-    // model. NO GREEN KERNEL RUN COVERS THIS REPAIR. The RTL census is its only witness.
+    // ⛔ SCOPE: `BusState` has no phase and no instruction register, so this 3-cycle window is not
+    // expressible there. `HDL/BusSof.lean` has the phase and the register's two-bit decode since 2026-12-22, and proves the law of this guard
+    // for its model. No kernel run reads this file: Sim/busclock/run_sof_clock.sh compares the two.
     reg       fetch_owed;
     wire      instr_avail = (kind == T_FETCH) && (phase == 2'd3);
 
