@@ -84,6 +84,10 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo:ro" "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/ring.py | tee "$RUNNER_TEMP/ring.log"
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/ring.log"
+      - name: The switches of the supplies and of the analog pins of the chip are drawn as their schematics say, and they switch
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/pdk:/pdk:ro" -e PDK=/pdk/sky130A "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/switches.py | tee "$RUNNER_TEMP/switches.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/switches.log"
   chip:
     name: the Lean model of the CPU equals its Verilog, and the chip's Verilog its netlist, by SAT
     runs-on: ubuntu-latest
