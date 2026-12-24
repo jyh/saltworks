@@ -65,7 +65,7 @@ transcription to the submitted RTL
 to the signed-off netlist
 ([`run_w5.sh`](SaltWorks/Silicon/Formal/refine_w5/run_w5.sh)). They trust yosys's
 reading of the Verilog, the model's printer, the cell library and the SAT solver of ABC,
-and neither reaches the layout. A third check, of 2026-12-23, does:
+and neither reaches the layout. Four checks of 2026-12-23 go on from there:
 [`lvs.py`](SaltWorks/Silicon/Formal/lvs/lvs.py) reads the submitted layout file back into
 transistors and wires, with magic, and finds that netlist, with netgen; and
 [`cells.py`](SaltWorks/Silicon/Formal/lvs/cells.py) finds that the transistors of each kind of
