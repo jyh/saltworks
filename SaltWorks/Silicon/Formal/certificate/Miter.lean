@@ -4,8 +4,10 @@ import Std.Tactic.BVDecide.LRAT.Parser
 /-! The verdict "UNSATISFIABLE" on a miter, by a checker with a proof, in the place of the solver's word.
 
 `lean --run Miter.lean FILE.aig FILE.lrat` reads the miter (a binary AIGER file) and the certificate that a SAT solver left,
-and runs the checker of Lean's library on them. `zero_of_check` says what its "yes" means: no input gives the miter an output
-of 1. What is still believed: Lean's compiler, which runs the checker; `read` below; and whoever wrote the miter. -/
+and runs the checker of Lean's library on them. `zero_of_check` and `runs_of_ascends` say what its "yes" means: no input gives
+the miter an output of 1, and the circuit has a state for every input. `run_certificate.sh` says the two once more, asks Lean whether they are
+the same, and asks which axioms each theorem here stands on. What is still believed: Lean's compiler, which runs the checker;
+`main` and `read` below, of which no theorem speaks; and whoever wrote the miter. -/
 
 open Std.Sat Std.Tactic.BVDecide
 
@@ -24,7 +26,7 @@ def val (a : Nat → Bool) (x : Nat) : Bool := a (x / 2) == (x % 2 == 0)
 def Aig.Runs (g : Aig) (a : Nat → Bool) : Prop :=
   a 0 = false ∧ ∀ q ∈ g.gates, a q.1 = (val a q.2.1 && val a q.2.2)
 
-/-- Each gate reads only wires below its own, and drives none twice: `main` asks `ordered` for it. -/
+/-- Each gate reads only wires below its own, and drives none twice: `main` asks `ascends`, which gives it. -/
 def Aig.Ordered (g : Aig) : Prop :=
   (∀ q ∈ g.gates, q.2.1 / 2 < q.1 ∧ q.2.2 / 2 < q.1) ∧ g.gates.Pairwise (·.1 < ·.1)
 
@@ -115,6 +117,11 @@ theorem runs_of_ordered (g : Aig) (h : g.Ordered) (i : Nat → Bool) (h0 : ∀ q
       · exact h2 r m
     · rw [h3 w (fun r m => hw r (by simp [m]))]; simp [Ne.symm (hw q (by simp))]
 
+/-- The same from the test that `main` makes, with nothing more to ask: that test also says that no gate drives wire 0. -/
+theorem runs_of_ascends (g : Aig) (h : ascends 0 g.gates = true) (i : Nat → Bool) :
+    ∃ a, g.Runs a ∧ ∀ w, (∀ q ∈ g.gates, q.1 ≠ w) → w ≠ 0 → a w = i w :=
+  runs_of_ordered g (ordered_of_ascends g h) i fun q hq => Nat.ne_of_gt ((ascends_spec _ _ h).1 q hq).1
+
 /-- A binary AIGER file with no latch and one output. -/
 def read (b : ByteArray) : Except String Aig := do
   let mut p := 0
@@ -167,7 +174,3 @@ def main (args : List String) : IO UInt32 := do
     return 0
   IO.println s!"NOT CHECKED: the certificate does not show it ({g.gates.length} gates, {p.size} steps)"
   return 1
-
-#print axioms Miter.zero_of_check
-#print axioms Miter.runs_of_ordered
-#print axioms Miter.ordered_of_ascends
