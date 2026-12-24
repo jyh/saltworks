@@ -4,7 +4,7 @@ The theorem `core32bus_refinesE` is about a CPU written in Lean. What the foundr
 The first is a theorem, which Lean checks. Each of the others is checked by a program in this repository, on the files that were
 really submitted and, from step 5 on, on the file of the chip and the netlists that Tiny Tapeout released with it, and each program is also given copies with a fault put in on purpose, which it must refuse. You need no tools of your own to look: the checks run on GitHub's machines, in the workflows
 [Lean](https://github.com/jyh/saltworks/actions/workflows/lean.yml) and
-[Links](https://github.com/jyh/saltworks/actions/workflows/links.yml), and their logs are public.
+[Links](https://github.com/jyh/saltworks/actions/workflows/links.yml). Anyone can see there which steps were green; to read their logs you have to be signed in to GitHub, with any account.
 
 A green step says that two things agree. It does not say that either is right. The CPU does three instructions
 wrong, SRA, SRAI and LW ([the erratum](ERRATUM-core32-2026-10-05.md)), and the theorem has these three errors written into what it states.
@@ -28,9 +28,9 @@ speaks of. Otherwise each step begins where the one before it ends. A letter in 
 |---|---|---|---|---|---|
 | 1 | the 31 instructions of RV32I that the CPU has, with its three errors written in | the CPU as a Lean design, `core32bus` | a theorem, [`core32bus_refinesE`](../SaltWorks/Silicon/Refine/Main.lean) | Lean; the whole tree, about 47 min | Lean's kernel and the three axioms that nearly all of Lean's mathematics uses; that the statement says what you think it says ([the page on it](silicon-aau-statement-1006.md)) |
 | 2 | that Lean design | the three Verilog files of the CPU and its bus, as submitted | a SAT solver, over every state and every input: [`run_link.sh`](../SaltWorks/Silicon/Formal/refine_link/run_link.sh) | Links, job `chip`; 2 to 3 min | the program that prints the Lean design as Verilog; yosys's reading of Verilog; the solver (A) |
-| 3 | the eight Verilog files of our whole tile, those three among them | the signed-off netlist of the tile, 43,307 cells of the foundry's library | the same, and the clock of every flip-flop: [`run_w5.sh`](../SaltWorks/Silicon/Formal/refine_w5/run_w5.sh) | Links, `chip`; 2 min | yosys; the solver (A); the library's file that says what each kind of cell computes (B) |
+| 3 | the eight Verilog files of our whole tile, those three among them | the signed-off netlist of the tile, 43,307 cells of the foundry's library | the same, and the clock of every flip-flop: [`run_w5.sh`](../SaltWorks/Silicon/Formal/refine_w5/run_w5.sh) | Links, `chip`; 2 min | yosys; the solver (A); the library's file that says what each kind of cell computes, and for the flip-flop six lines of Verilog of ours, [`dfxtp_model.v`](../SaltWorks/Silicon/Formal/refine_w5/dfxtp_model.v) (both: B) |
 | 4 | that netlist | the layout file of the tile, as submitted | its shapes read back into transistors and wires: [`lvs.py`](../SaltWorks/Silicon/Formal/lvs/lvs.py), with magic, netgen and KLayout | Links, `layout`; 2 min | the tools' rules for the process, which let a width or a length differ by 1 % |
-| 5 | that layout file | the tile at address 46 in the file of the chip | shape by shape on all 34 layers: [`shuttle.py`](../SaltWorks/Silicon/Formal/lvs/shuttle.py) | Links, `layout`; 3 to 5 min | the labels of the multiplexer's pins |
+| 5 | that layout file | the tile at address 46 in the file of the chip | shape by shape on all 34 layers: [`shuttle.py`](../SaltWorks/Silicon/Formal/lvs/shuttle.py) | Links, `layout`; 3 to 5 min | the labels of the multiplexer's pins; the order of its ports, which the script has as a list; that the multiplexer's place tells its half of the chip, one bit of the address: the wires that make this bit are not followed |
 | 6 | the pins of that tile | the 44 ports of the frame, one for each pad, when a host selects address 46 | each wire followed through the netlists that Tiny Tapeout released with the chip: [`pads.py`](../SaltWorks/Silicon/Formal/lvs/pads.py) | Links, `layout`; 20 s | that the chip is drawn as those netlists say (C); that a supply switch does what its name says (D) |
 | 7 | the ports of the frame | the cells of the 44 pads, 26 signals at each | the wires of the ring of pads held against its public netlist: [`ring.py`](../SaltWorks/Silicon/Formal/lvs/ring.py), with KLayout | Links, `layout`; 40 s | that pins of one name are one net inside a cell of the ring |
 
@@ -44,7 +44,8 @@ Four of these beliefs are looked at by programs of their own:
 | D | that a supply switch turns a tile on and off | 6 | the seven kinds of switch read back into transistors, held against their public schematics, and tried as in B: [`switches.py`](../SaltWorks/Silicon/Formal/lvs/switches.py) | Links, `layout`; half a minute | the rules for the process, in KLayout's form and in that of magic and netgen; that a transistor is a switch |
 
 Three of the seven steps are not plain equalities.
-- **Step 1** holds under conditions: the pin `sof`, which sets the count of the bus cycle back to 0, stays low, and every instruction is one of the 31, with aligned addresses.
+- **Step 1** holds under conditions: the reset pin `rst_n` is low for one clock edge at the start and high from then on; the pin `sof`, which sets the count of the bus cycle back to 0, stays low; and every
+  instruction is one of the 31, with aligned addresses.
 - **Step 4** lets a width or a length differ by 1 %.
 - **Step 5** found a change: Tiny Tapeout's build exchanged 2,241 of the tile's 22,332 decoupling cells, which are capacitors between the supplies and no logic, for cells without a gate.
   They are the ones that Tiny Tapeout's public script picks when it is run on our file. The tile has fewer such capacitors for it; no step asks what that does to its supplies.
@@ -90,11 +91,15 @@ out itself what the CPU gets wrong, and the loads and stores of bytes and half-w
 |---|---|---|---|---|---|
 | a | RV32I but for FENCE, ECALL and EBREAK | the CPU and the host together, both as Lean designs, on a memory that may answer late | a theorem, [`chip_runs_on_a_ram`](../SaltWorks/Silicon/Refine/HostPortRam.lean) | Lean, with step 1 | as step 1. It holds while `sof` is low, if the chip and the host leave reset in the same clock cycle and the memory answers each request in the end, however late, and up to the program's first misaligned address |
 | b | the host's Lean design | the same as Verilog, printed by Lean | a theorem, [`printed_design`](../SaltWorks/Silicon/Refine/PortPrint.lean) | Lean, with step 1 | Verilog's rules for width and sign as that file states them; [`rules.py`](../SaltWorks/Silicon/Formal/host_link/rules.py) tests them on random expressions, against Icarus and yosys (Links, `chip`; 40 s) |
-| c | the printed text | `rv32i_port.v` | a SAT solver, as in step 2: [`link.py`](../SaltWorks/Silicon/Formal/host_link/link.py) | Links, `chip`; 5 s | yosys and its solver |
+| c | the printed text, kept as [`port_lean.v`](../SaltWorks/Silicon/Formal/host_link/port_lean.v); the workflow Lean prints the design again and compares the two byte for byte | `rv32i_port.v` | a SAT solver, as in step 2: [`link.py`](../SaltWorks/Silicon/Formal/host_link/link.py) | Links, `chip`; 5 s | yosys and its solver |
 | d | the submitted Verilog, and then the signed-off netlist, each with `rv32i_port.v` | an interpreter of RV32I | a test and no proof: random programs, each transfer to the memory compared: [`bench.py`](../SaltWorks/Silicon/Sim/host_port/bench.py) | Links, `chip`; 5 to 8 min | that Icarus runs Verilog as it should; that random programs meet what matters |
 
 ## To run a step yourself
 
-Each script says at its head what it needs and what its exit codes mean. The two jobs in
-[`links.yml`](../.github/workflows/links.yml) are the shortest complete recipe. Each file that comes from outside is held to its hash or its commit, so a step that cannot
-get the same bytes is red. Step 2 is a good one to begin with: it needs Lean, yosys and a clone of the tile's repository.
+Each script says at its head what it asks. The two jobs in [`links.yml`](../.github/workflows/links.yml) are the shortest complete recipe: what to fetch, what to set, and in which order.
+A script that ends with exit code 0 found everything as it should be; with any other it did not, or it could not look. Each file that comes from outside is held to its hash or its commit, so
+a step that cannot get the same bytes is red.
+
+Step 2 is a good one to begin with. It needs Lean, yosys with ABC, and a clone of [the tile's repository](https://github.com/jyh/tt-neural-dataflow-fabric), and before the script three things, all of
+them in the job `chip`: `lake build SaltWorks.Silicon.Refine.Emit`; a file `saltbuild.sh` of two lines in the folder that holds your clone of this repository, by which the script calls Lean; and two
+variables, `TTDIR` for the clone of the tile and `OUT` for a folder that the script may write to.
