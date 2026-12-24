@@ -108,7 +108,8 @@ jobs:
           # ⛔ row 560 (gemini's read of row 745): ON EVERY BRANCH BUT THE DEFAULT ONE THE RANGE IS ALL THAT THE BRANCH ADDS, NEVER BEFORE..HEAD. A push that brought
           #   a host name in a commit message was red, and the next push, one clean commit, was green: its range began after the leak, and no
           #   scan of the whole history reads messages for such names. A branch is as red as its worst commit until that commit is gone.
-          #   So a merge of the default branch into this one brings none of the mainline's commits into the range either (row 280).
+          #   So a merge of the default branch into this one brings none of the mainline's commits into the range either (row 280), but for one shape:
+          #   a branch with two merge-bases (stacked on another that has landed since) reads some of the mainline's too. Then merge the default branch's tip in.
           #   row 289: the REMOTE-TRACKING ref by its full name; "origin/$DEF" is outranked by a tag or local head of that name.
           elif [ "${GITHUB_REF:-refs/heads/$DEF}" != "refs/heads/$DEF" ]; then
             if MB=$(git merge-base "refs/remotes/origin/$DEF" HEAD 2>/dev/null) && [ -n "$MB" ]; then
@@ -237,7 +238,8 @@ jobs:
           # ⛔ row 560 (gemini's read of row 745): ON EVERY BRANCH BUT THE DEFAULT ONE THE RANGE IS ALL THAT THE BRANCH ADDS, NEVER BEFORE..HEAD. A push that brought
           #   a host name in a commit message was red, and the next push, one clean commit, was green: its range began after the leak, and no
           #   scan of the whole history reads messages for such names. A branch is as red as its worst commit until that commit is gone.
-          #   So a merge of the default branch into this one brings none of the mainline's commits into the range either (row 280).
+          #   So a merge of the default branch into this one brings none of the mainline's commits into the range either (row 280), but for one shape:
+          #   a branch with two merge-bases (stacked on another that has landed since) reads some of the mainline's too. Then merge the default branch's tip in.
           #   row 289: the REMOTE-TRACKING ref by its full name; "origin/$DEF" is outranked by a tag or local head of that name.
           elif [ "${GITHUB_REF:-refs/heads/$DEF}" != "refs/heads/$DEF" ]; then
             if MB=$(git merge-base "refs/remotes/origin/$DEF" HEAD 2>/dev/null) && [ -n "$MB" ]; then
