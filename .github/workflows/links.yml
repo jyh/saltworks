@@ -70,7 +70,7 @@ jobs:
       - name: The memory host's Verilog equals the print of its Lean design, and a text with one fault does not
         run: |
           python3 SaltWorks/Silicon/Formal/host_link/link.py SaltWorks/Silicon/Formal/host_link/port_lean.v "$RUNNER_TEMP/host" | tee "$RUNNER_TEMP/host.log"
-          grep -q '^34 questions, 0 not as they should be' "$RUNNER_TEMP/host.log"
+          grep -q '^37 questions, 0 not as they should be' "$RUNNER_TEMP/host.log"
       - name: Lean
         uses: leanprover/lean-action@v1
         with:
