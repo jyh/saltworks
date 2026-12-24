@@ -24,7 +24,7 @@ def val (a : Nat → Bool) (x : Nat) : Bool := a (x / 2) == (x % 2 == 0)
 def Aig.Runs (g : Aig) (a : Nat → Bool) : Prop :=
   a 0 = false ∧ ∀ q ∈ g.gates, a q.1 = (val a q.2.1 && val a q.2.2)
 
-/-- Each gate reads only wires below its own, and drives none twice: `main` asks `ordered` for it. -/
+/-- Each gate reads only wires below its own, and drives none twice: `main` asks `ascends`, which gives it. -/
 def Aig.Ordered (g : Aig) : Prop :=
   (∀ q ∈ g.gates, q.2.1 / 2 < q.1 ∧ q.2.2 / 2 < q.1) ∧ g.gates.Pairwise (·.1 < ·.1)
 
@@ -115,6 +115,11 @@ theorem runs_of_ordered (g : Aig) (h : g.Ordered) (i : Nat → Bool) (h0 : ∀ q
       · exact h2 r m
     · rw [h3 w (fun r m => hw r (by simp [m]))]; simp [Ne.symm (hw q (by simp))]
 
+/-- The same from the test that `main` makes, with nothing more to ask: that test also says that no gate drives wire 0. -/
+theorem runs_of_ascends (g : Aig) (h : ascends 0 g.gates = true) (i : Nat → Bool) :
+    ∃ a, g.Runs a ∧ ∀ w, (∀ q ∈ g.gates, q.1 ≠ w) → w ≠ 0 → a w = i w :=
+  runs_of_ordered g (ordered_of_ascends g h) i fun q hq => Nat.ne_of_gt ((ascends_spec _ _ h).1 q hq).1
+
 /-- A binary AIGER file with no latch and one output. -/
 def read (b : ByteArray) : Except String Aig := do
   let mut p := 0
@@ -171,3 +176,4 @@ def main (args : List String) : IO UInt32 := do
 #print axioms Miter.zero_of_check
 #print axioms Miter.runs_of_ordered
 #print axioms Miter.ordered_of_ascends
+#print axioms Miter.runs_of_ascends
