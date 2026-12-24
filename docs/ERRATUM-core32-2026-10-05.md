@@ -37,6 +37,11 @@ instructions, which this core does not implement. Code for this chip must not us
 | `SRAI` | the same | `src/core32.v` line 80: an immediate-form operation takes its ALU code from `funct3` alone and drops instruction bit 30, so `SRAI` decodes as `SRLI` — a second, separate cause; line 106 would also make it logical |
 | `LW` | writes `rd` with the word read by the **previous** `LW` (`0x00000000` for the first `LW` after reset) | `src/busadapt8.v`: the loaded word is captured into `rdata_r` (line 230) on the same clock edge at which `src/core32.v` writes `rd` from it (line 260 connects the two). The fetch path has a bypass for exactly this timing (`c_instr`, line 257); the load path does not |
 
+*Added 2026-12-23:* a program needs none of the workarounds below, and may use `LB LBU LH LHU SB SH`, if
+[`rv32i_port.v`](../SaltWorks/Silicon/Formal/host_link/rv32i_port.v) stands between the chip and its memory, leaves
+reset in the same clock as the chip, and the chip's pin `sof` (`uio[6]`) is held low. That is proved in Lean on models of both, and was not measured on a chip; the last addendum on the core in the
+[README](../README.md) gives the statement and its limits.
+
 **Software workarounds — measured on the fabricated RTL and the signed-off netlist.**
 
 ```
