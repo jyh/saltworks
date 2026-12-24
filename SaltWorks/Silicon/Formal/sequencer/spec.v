@@ -1,7 +1,8 @@
 // The neural half of the submitted chip, as one page of Verilog: what its sequencer, its three MAC cells and their serialisers have to do in each clock.
 // Written by hand on 2026-12-24, after submission, from the timetable (docs/ndf-council-example-221.md) and the design document
-// (docs/ndf-top-module-design-v1.md, D4), after the submitted Verilog had been read. It says what those two ask for in a clock, and not what the
-// chip was meant to compute: the loads leave a wrong weight (docs/ERRATUM-ndf-mac-weights-2026-12-23.md), and one can see that here, at (1) and (2).
+// (docs/ndf-top-module-design-v1.md, D4), after the submitted Verilog had been read. It says what those two ask for in a clock, but for two things
+// in which the chip was made otherwise: the timetable sends the last result four times, in the frames 18 to 21, and the chip once; and it passes the sum of cell 1 on in frame 13, the
+// chip at the end of frame 16, which nobody can see from outside, for the sum stands still between. It does not say what the chip was meant to compute: the loads leave a wrong weight (docs/ERRATUM-ndf-mac-weights-2026-12-23.md), and one can see that here, at (1) and (2).
 //
 // A run is 22 frames of 14 clocks. Clocks 0 to 5 of a frame are the header, clocks 6 to 13 carry one byte, first bit first.
 // d[i] is the bit that the switch fabric hands to cell i in this clock, e[i] the bit that cell i hands to the fabric.

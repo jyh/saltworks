@@ -172,7 +172,7 @@ jobs:
       - name: What feeds the MAC cells as submitted, and the switch fabric, do what their page says, and with one fault they do not
         run: |
           sh SaltWorks/Silicon/Formal/sequencer/run_sequencer.sh | tee "$RUNNER_TEMP/sequencer.log"
-          grep -qx 'SEQUENCER PROVEN; 28 planted faults REFUSED' "$RUNNER_TEMP/sequencer.log"
+          grep -qx 'SEQUENCER PROVEN; 31 planted faults REFUSED' "$RUNNER_TEMP/sequencer.log"
       - name: The MAC core that Lean printed computes the arithmetic, and a core with one fault does not
         run: |
           LIB=$(find "$HOME/.volare" -path '*sky130A*' -name sky130_fd_sc_hd__tt_025C_1v80.lib -print -quit); export LIB

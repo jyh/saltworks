@@ -58,7 +58,7 @@ Three of the seven steps are not plain equalities.
 - **The rest of the chip.** Nobody has looked here inside the cells of the pads, which come from the foundry and from Efabless, the maker of the ring, nor at which leg of the package a pad is tied
   to. Of the other projects' tiles only the wires that end at them are seen, and of the filler shapes, which only even out the metal, no more than what lies at our tile.
 - **The rest of our tile.** Step 1 is about the CPU. The switch fabric, the MAC cells and their sequencer are in steps 3 to 7 only, which say that they are on the chip as we wrote them.
-  Two checks beside the chain say what they do. Each holds the submitted files to one page of Verilog, by a SAT solver, over every state and every input.
+  Two checks beside the chain say what they do. Each holds the submitted files to one page of Verilog, by a SAT solver, over every input and every state that a reset can lead to.
   [`run_mac_cell.sh`](../SaltWorks/Silicon/Formal/mac_cell/run_mac_cell.sh) (Links, `chip`; 3 s) takes one MAC cell.
   [`run_sequencer.sh`](../SaltWorks/Silicon/Formal/sequencer/run_sequencer.sh) (Links, `chip`; 1 to 2 min) takes what stands around the three cells: when a weight is loaded, a bias added, an
   input multiplied, and when and where a result is sent. It also asks that the switch fabric carries a frame from any one port to any one port while the others are silent.
