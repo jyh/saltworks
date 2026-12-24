@@ -7,7 +7,7 @@ import Std.Tactic.BVDecide.LRAT.Parser
 and runs the checker of Lean's library on them. `zero_of_check` and `runs_of_ascends` say what its "yes" means: no input gives
 the miter an output of 1, and the circuit has a state for every input. `run_certificate.sh` says the two once more, asks Lean whether they are
 the same, and asks which axioms each theorem here stands on. What is still believed: Lean's compiler, which runs the checker;
-`read` below; and whoever wrote the miter. -/
+`main` and `read` below, of which no theorem speaks; and whoever wrote the miter. -/
 
 open Std.Sat Std.Tactic.BVDecide
 
