@@ -53,8 +53,16 @@ PDK, and (W5) the run's netlist (`GLNL`; fetched if absent, since 2026-12-22 fro
 
 Anything with `sof` pulsing, behaviour on out-of-scope instructions, timing, or analogue behaviour.
 W5's equivalence covers the whole tile, fabric included, but the THEOREM is about the core only.
-Netlist → GDS (LVS) is signoff's, not this work's. W2 is a differential test, so
+Netlist → GDS (LVS) was signoff's alone until 2026-12-23; since then `Formal/lvs/lvs.py` checks it on
+the submitted file (next section). W2 is a differential test, so
 it is evidence about the spec's text, not a proof of it.
+
+## Added 2026-12-23: from the netlist to the layout
+
+| what | result | how | trusted |
+|---|---|---|---|
+| **The submitted layout IS the netlist** (2026-12-23) | **MATCH, by magic and netgen (LVS)** | `Formal/lvs/lvs.py`: the layout file in the shuttle's repository (sha256 `ce5ff0c5…`), read back from its shapes into transistors and wires, against the netlist of W5 (the same sha256): 43,307 cells of 99 kinds, 12,101 nets on both sides; each of the 96 kinds that has a transistor or another device matches the library's SPICE device by device, sizes included; every polygon of all 99 is the foundry library's (KLayout) | trusted: magic's and netgen's rules for the process, and that a cell's SPICE does what its liberty file says. netgen leaves out the fillers and the taps and counts parallel decoupling cells as one; their number and shapes are KLayout's part. Nothing on timing, the drawing rules, the shuttle's top level or the fabricated part |
+| Layout controls | **REFUSED, each for its own reason** | a via taken out: one net more; two wires joined: one net fewer; a contact taken out of a NAND; a transistor 0.02 µm longer; the labels of two of the chip's pins exchanged; one gate of the netlist changed | — |
 
 ## Two process corrections, recorded where the result lives
 
