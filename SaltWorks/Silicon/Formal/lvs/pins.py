@@ -21,6 +21,7 @@ except ImportError as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent)); import antennas, lvs, shuttle
 from lvs import Blind
 NEAREST = ("uo_out[1]", 0.37)       # the pin, and part of its limit: held too, because a diffusion that is taken too large would only make it smaller
+UNTIED = "uio_oe[1]"                 # the one net above when the diode cells have no diffusion: a pin whose tie to a supply is left out here
 LOOP = (1000, 130000, 300)          # width, length and line of the loop, in 0.001 um
 ORDER = [n for n, *_ in antennas.MADE]; LAYER = {n: l for n, l, *_ in antennas.MADE} | {"diff": antennas.DIFF, "tap": antennas.TAP, "nwell": antennas.NWELL}
 TIE = lvs.HD + "conb_1"; DIODE = lvs.HD + "diode_2"
@@ -93,7 +94,7 @@ def main(d):
     tell(len(top) == 43 - where[""] and not above(real) and (p, round(f, 2)) == NEAREST, "metal 4, where the tile and the chip are joined: no net above the limit", "%d nets with a gate; the nearest is %s, at %.2f of its limit: %.1f um2 etched on a gate of %.3f um2, diffusion %.2f um2" % (len(top), p, f, e, g, dd))
     w, h, s = LOOP; rim = (2 * (w + h) + 2 * (w - 2 * s + h - 2 * s) - 2 * wide) / 1000; want = f * (1 + rim * RULES["met4"][0] / e); got = above(more)          # the loop's two rims, less the edge where it meets the wire
     tell(set(got) == {p} and want > 1 and abs(got[p] - want) < 1e-3 * want, "fault: " + FAULTS[1][1], "above: %s; by hand, for %.1f um more of rim, %.2f" % (say(got), rim, want))
-    got = above(bare); tell(bool(got), "fault: " + FAULTS[2][1], "above: " + say(got))
+    got = above(bare); tell(set(got) == {UNTIED}, "fault: " + FAULTS[2][1], "above: " + say(got))
     tell(cut == "PORT: one wire on ['uo_out[3]'] and []", "fault: " + FAULTS[3][1], cut if isinstance(cut, str) else "not seen")
     print("AS IT SHOULD BE" if good else "NOT AS IT SHOULD BE"); return 0 if good else 1
 if __name__ == "__main__":

@@ -104,7 +104,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/pdk:/pdk:ro" -e PDK=/pdk/sky130A "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/switches.py | tee "$RUNNER_TEMP/switches.log"
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/switches.log"
-      - name: The submitted layout keeps the public drawing rules, and a window of it with ten faults does not
+      - name: The submitted layout keeps the drawing rules of the public KLayout deck, and a window of it with ten faults does not
         run: |
           docker run --rm -v "$PWD:/repo:ro" "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/rules.py | tee "$RUNNER_TEMP/rules.log"
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/rules.log"

@@ -69,6 +69,7 @@ def ask(ly, rules):
             g, e, d = float(v["agate"]), float(got), float(v.get("adiodes", 0)); rows.append((e / g / (ratio + (k * d + bonus if d > 0 else 0)), g, e, d, t.trans.disp))
         out[name] = rows; below = new
     return out, gate.area() * ly.dbu ** 2
+HELD = ("met1", 0.90, {"met1": 4, "met3": 8}, 5.7)        # what the page says: the nearest net, its part of the limit; and without the diode cells the nets above, layer by layer, and the worst of them
 def over(got): return {n: [r for r in rows if r[0] > 1] for n, rows in got.items() if any(r[0] > 1 for r in rows)}
 def drawn(most):
     """the examples of the table as one layout, a net to a row: [(title, the rule that must be broken or "")]"""
@@ -122,10 +123,11 @@ def main():
     for name, *_ in MADE:
         rows = tile[name]; f, g, e, dd, at = max(rows, key=lambda r: r[0]); b = sum(r[0] > 1 for r in rows)
         tell(b == 0, "%s: no net above the foundry's limit" % name, "%d nets with a gate have it, %d above; the nearest at %.2f of its limit: %.2f um2 etched on a gate of %.3f um2, diffusion %.2f um2" % (sum(r[2] > 0 for r in rows), b, f, e, g, dd))
+    near = max((max(r[0] for r in rows), n) for n, rows in tile.items()); tell((near[1], round(near[0], 2)) == HELD[:2], "the nearest net of all is the one of the page", "%s, at %.4f of its limit" % near[::-1])
     for name in ("poly", "li"):
         seen = sum(r[1] for r in tile[name]); tell(abs(seen - area) < 1e-6 * area, "%s: every gate of the file is in a net that was asked" % name, "%.1f of %.1f um2, %d nets with a diffusion" % (seen, area, sum(r[3] > 0 for r in tile[name])))
     tell(not extra, "the tile has nothing on the layers of the table's two other rules", ", ".join(extra) or ", ".join(sorted(ABSENT)))
-    broke = over(bare); tell(gone > 0 and bool(broke), "fault: the tile without the diffusions of its diode cells", "%d cells; %s" % (gone, ", ".join("%s: %d nets above, up to %.1f times" % (n, len(v), max(r[0] for r in v)) for n, v in broke.items()) or "nothing breaks"))
+    broke = over(bare); tell(gone > 0 and {n: len(v) for n, v in broke.items()} == HELD[2] and round(max((r[0] for v in broke.values() for r in v), default=0), 1) == HELD[3], "fault: the tile without the diffusions of its diode cells", "%d cells; %s" % (gone, ", ".join("%s: %d nets above, up to %.1f times" % (n, len(v), max(r[0] for r in v)) for n, v in broke.items()) or "nothing breaks"))
     broken = {}
     for n, v in over(nets).items():
         for r in v: broken.setdefault(round(r[4].y / 40000 - 0.01), set()).add(n)

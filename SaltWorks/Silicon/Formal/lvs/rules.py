@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The submitted layout keeps the public drawing rules of its process: how wide a wire is, how far it stands from the next, how much metal lies round a via.
+"""The submitted layout keeps the drawing rules of the public KLayout deck for its process: how wide a wire is, how far it stands from the next, how much metal lies round a via.
 
 lvs.py proves that the shapes are the netlist's; it says nothing of a wire that is too thin to be made. Here KLayout asks the rules of the file that the shuttle took. The rules are the
 deck that Tiny Tapeout's own check of every tile runs (sky130A_mr.drc, release 2026.03.30), with the switches and the one thread that it uses. The shuttle took this release two months
@@ -16,7 +16,7 @@ its place by the rule of its own name and by no other; the tenth, the wire at a 
 usage: rules.py      klayout and python3 with klayout: both are in the flow's own container, see .github/workflows/links.yml. OAS, DECK: the layout and the deck; without them they are
 fetched. Both are held to their hashes. Two minutes. OUT: keep the reports there.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
-WHAT IT IS NOT: all rules of the process. Among others the deck has none on how far poly reaches past a transistor, a diffusion past a gate, or an n-well or an implant round a diffusion; on
+WHAT IT IS NOT: all rules of the process, nor all that Tiny Tapeout's check asks: that runs magic's rules too. Among others the deck has none on how far poly reaches past a transistor, a diffusion past a gate, or an n-well or an implant round a diffusion; on
 how far a well or poly stands from a diffusion, or how much diffusion or poly lies round a contact; on antennas (antennas.py asks for those), on latch-up, on how even the metal is. Five of its names stay unasked, as they do at the
 shuttle: metal that is tied to nothing. The foundry's own deck is not public. Nor is it the chip round the tile."""
 import collections, os, pathlib, re, sys, tempfile, urllib.request
