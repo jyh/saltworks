@@ -80,9 +80,11 @@ A read is right in all nine corners only between 59.1 and 62.2 ns, that is 4.1 t
 
 Inside the tile the same delays say whether each signal is at its flip-flop in time. From flip-flop to flip-flop it is, for all 1,469 and in all nine corners: it stands at least 15.6 ns before the next
 edge and stays at least 0.4 ns after this one, beyond what the flip-flop needs itself. The signals that come from the pins are in the table. The flow kept a record of the submission, which is in the
-[shuttle's repository](https://github.com/TinyTapeout/tinytapeout-sky-26c/blob/30c4fad4948e83e235ef47cce73258b3e00bd328/projects/tt_um_saltworks_ndf_c32/stats/metrics.csv). In each corner its least room after
-the edge is ours within 0.01 ns, and with the flow's own limits at the pins so is its least room before the next one, within 0.1 ns. Its figure from register to register, 19.4 ns in the slowest corner, is
-more than ours: it looks at the slowest way into each flip-flop alone, and leaves the flip-flop out if that way starts at a pin.
+[shuttle's repository](https://github.com/TinyTapeout/tinytapeout-sky-26c/blob/30c4fad4948e83e235ef47cce73258b3e00bd328/projects/tt_um_saltworks_ndf_c32/stats/metrics.csv). Its least room is
+less, 0.19 ns after the edge and 8.0 ns before the next one, for it takes more off: 0.25 ns on each side, for a clock that is not even, and before the next edge it also counts the ways through the pins, with
+11 ns left to the host at each. With the same taken off, ours is the record's in each of the nine corners, within 0.01 ns after the edge and 0.1 ns before the next one. The record also has a figure from
+register to register, 19.4 ns before the next edge in the slowest corner, which is more than ours: it looks at the slowest way into each flip-flop alone, and leaves the flip-flop out if that way starts at
+a pin. By that rule the delays give the record's figure within 0.24 ns in all nine; this was worked out once, on 2026-12-24, and no script here shows it.
 
 What this believes: the delays, all of them worked out by one tool, OpenSTA, in the runs that made the tile and the chip; for the tile, a second run of the same flow that gave the same layout file.
 The script adds them up a second time and holds its sums against the reports of the chip's own run where these have the way: 1,000 ways in, and one way out in each corner. No report has the earliest

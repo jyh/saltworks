@@ -11,9 +11,11 @@ tile-delays.sdf.xz: nine files of OpenSTA 2.7.0, written by the flow of github.c
 CELLS: each cell in the tile's delay files is a cell of the submitted netlist, of the same kind; the cells without a delay are fillers, capacitors, taps, diodes and ties.
 IN, OUT, EDGE: the walk through the frame against the report of the chip's own run: 1,000 ways in, in the slowest corner; the one way out that each corner's report has, and its edge at the port.
 INSIDE: the tile by itself, from flip-flop to flip-flop: the least room before the next edge and after this one, over every flip-flop, beyond what it needs itself. The page's two figures.
-RECORD: the least room after the edge, and, with the flow's own limits at the pins, the least before the next one, against the flow's record of the submission, metrics.csv in the shuttle's repository.
+RECORD: the least room after the edge, and, with the flow's 11 ns at the pins, the least before the next one, each less the flow's 0.25 ns for a clock that is not even, against the flow's record of the
+submission, metrics.csv in the shuttle's repository.
 PINS: the table, and the time in which a read is right in all nine corners, are those of the page docs/from-lean-to-the-chip.md as it stands beside this script, to 0.1 ns.
-CONTROLS: eleven faults, each must move a pin by more than 0.02 ns or be refused; and seven for INSIDE and RECORD, each must turn one of the two red or be refused.
+CONTROLS: eleven faults, each must move a pin by more than 0.02 ns; and seven for INSIDE and RECORD, each must turn one of the two red. One of the eleven and one of the seven are to be refused instead, by
+the words in REFUSED; any other refusal is BAD, for then the fault was not looked at.
 
 usage: times.py [NAME]      with NAME, one corner's table, pin by pin. PDK: the folder sky130A of open_pdks 8afc8346, with sky130_fd_sc_hd and sky130_fd_io. FILES: a folder that has the frame's
 files, their path in the run with _ for /; without it they are fetched, by parts of the archive. All are held to their hashes.
@@ -409,6 +411,11 @@ def nowire(e, chk): scale(lambda u, x: x[3] == "p" and not u.endswith(INPIN), 0.
 INNER = {"one gate before a flip-flop is 16 ns slower": (SHOWN[0], late("ser1\\.g129.A1", 16.)), "one buffer of the clock is 2 ns late": (SHOWN[0], late("clkbuf_leaf_81_clk.A", 2.)),
          "the flip-flops need nothing before the edge": (SHOWN[0], need("SETUP")), "the flip-flops need nothing after the edge": (SHOWN[0], need("HOLD")), "the wires take no time": (SHOWN[0], nowire),
          "the delays of another corner": ("nom_ss_100C_1v60", None), "one flip-flop has no figures": (SHOWN[0], lambda e, chk: chk.pop(min(chk)))}
+# the faults that are to be refused, and by what words
+REFUSED = {"the clock comes in at the reset's pad": "1469 flops that the clock's pad does not reach", "one flip-flop has no figures": "1469 flip-flops, and figures for 1468"}
+def refusal(t, x):
+    """of a fault that was refused, or should have been: is it as it should be, and what to print"""
+    return isinstance(x, str) and x == REFUSED.get(t), ("refused: " + x[:80]) if isinstance(x, str) else "NOT REFUSED"
 def show(r):
     for p in [*OUT, *IN]:
         if p in r["pads"]: print("  %-11s %-26s %7.2f %7.2f" % (p, "changes from, stands at" if p in OUT else "stands before, stays after", *r["pads"][p]))
@@ -438,10 +445,10 @@ def main(only=None):
     tell(abs(a - WINDOW[0]) <= .0501 and abs(b - WINDOW[1]) <= .0501, "a read of uo_out is right in all nine corners, clock of %.0f ns" % PERIOD, "from %.2f to %.2f ns; the page: %.1f to %.1f" % (a, b, *WINDOW)); print()
     base = flat(r[SHOWN[0]])
     for t, x in bad.items():
-        if isinstance(x, str): tell(True, "fault: " + t, "refused: " + x[:80]); continue
+        if isinstance(x, str) or t in REFUSED: ok, what = refusal(t, x); tell(ok, "fault: " + t, what); continue
         x = flat(x); w = max(base, key=lambda q: abs(x.get(q, 1e9) - base[q])); m = abs(x.get(w, 1e9) - base[w]); tell(m > .02, "fault: " + t, "moves %s by %.3f" % (w[1], m))
     for t, x in inner.items():
-        if isinstance(x, str): tell(True, "fault inside: " + t, "refused: " + x[:80]); continue
+        if isinstance(x, str) or t in REFUSED: ok, what = refusal(t, x); tell(ok, "fault inside: " + t, what); continue
         tell(not in_time(x) or not as_record(x, rec[SHOWN[0]]), "fault inside: " + t, "room %.2f and %.2f ns; from the record %+.3f and %+.3f" % (*x[1:3], x[2] - UNSURE - rec[SHOWN[0]][0], x[3] - UNSURE - rec[SHOWN[0]][1]))
     print("AS IT SHOULD BE" if good else "NOT AS IT SHOULD BE"); return 0 if good else 1
 if __name__ == "__main__":

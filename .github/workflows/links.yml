@@ -81,7 +81,7 @@ jobs:
           PDK="$RUNNER_TEMP/pdk/sky130A" python3 SaltWorks/Silicon/Formal/lvs/pads.py | tee "$RUNNER_TEMP/pads.log"
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/pads.log"
       # The tables of the pads' cells are three files of an archive of 112 MB, which no other step needs; the script holds each to its sha256.
-      - name: When the chip's pins change and when a host may read them, by the delay files of the tile and of the chip, are the times on the page
+      - name: When the chip's pins change, when a host may read them and whether the tile is in time, by the delay files of the tile and of the chip, are the times on the page
         run: |
           curl -fsSL --retry 3 "https://github.com/chipfoundry/volare/releases/download/sky130-$PDK/sky130_fd_io.tar.zst" | tar --zstd -xf - -C "$RUNNER_TEMP/pdk" \
             sky130A/libs.ref/sky130_fd_io/lib/sky130_ef_io__gpiov2_pad_wrapped_{ss_ss_100C_1v60_3v00,tt_tt_025C_1v80_3v30,ff_ff_n40C_1v95_5v50}.lib
