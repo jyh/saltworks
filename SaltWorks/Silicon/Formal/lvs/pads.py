@@ -14,7 +14,7 @@ IN, OUT: at our address each input of the tile is its pad, and each output pad i
 PADS: each of these pads is set to be an input, an output or both, as the document says, and a pad with both ways is driven when the tile's `uio_oe` is 1.
 OTHERS: every other tile gets `ena` 0, zeros on all its inputs, and its supply is off if it has a switch. No analog switch is on.
 SUPPLY: the switch of our tile's supply is on, and all cells of the multiplexer and the controller are on the supply that has no switch.
-CONTROLS: sixteen faults in the netlists, and each transistor of each kind of cell of the other type or always on; each must be refused, by its own question.
+CONTROLS: seventeen faults in the netlists, and each transistor of each kind of cell of the other type or always on; each must be refused, by its own question.
 
 usage: pads.py      PDK: the folder sky130A of open_pdks 8afc8346. FILES: a folder that has the five files; without it they are fetched, by parts of the archives.
 Each is held to its hash. About 20 seconds. exit 0: as it should be · 1: something came out otherwise · 2: it could not look
@@ -307,6 +307,10 @@ def driver(m, net, pin):
 def ripple(m): f = [p for _, _, p in m["tt_ctrl"][1] if "Q_N" in p]; a, b = pick(((a, b) for a in f for b in f if a["Q_N"] == b["CLK"]), "the counter"); b["CLK"] = a["Q"]
 def mux(m): return pick((p for k, _, p in m["top"][1] if k == "tt_mux" and tile(m)["ena"][0] in p["um_ena"]), "the multiplexer")
 def strap(m): p = mux(m); p["addr"][1] = p["k_one"][0]
+def halves(m):
+    """the wires from the controller to the upper half of the chip and those to the lower one"""
+    p = pick((p for k, _, p in m["top"][1] if k == "tt_ctrl"), "the controller")
+    for w in ("iw", "ow"): p["spine_top_" + w], p["spine_bot_" + w] = p["spine_bot_" + w], p["spine_top_" + w]
 def cross(m): u = tile(m)["ui_in"]; u[0], u[1] = u[1], u[0]
 def choice(m): p = driver(m, "um_ow[%d]" % (24 * (ADDRESS % 16)), "A%d" % (ADDRESS % 4)); a, b = "A%d" % (ADDRESS % 4), "A%d" % (ADDRESS % 4 ^ 1); p[a], p[b] = p[b], p[a]
 def drivers(m, on):
@@ -331,6 +335,7 @@ def needs(m):
     own = m["tt_ctrl"][1]; f = [p for _, _, p in own if "Q_N" in p]; p = pick((p for p in f if p["CLK"] not in [q["Q_N"] for q in f]), "the first stage"); k = pick((k for k, _, _ in own if "__and2_" in k), "an AND")
     own.append((k, "gate", {"A": p["CLK"], "B": "ctrl_ena", "X": "gated"})); p["CLK"] = "gated"
 FAULTS = [("a flip-flop of the counter has the clock of the wrong polarity", ripple, count), ("the multiplexer's number has one bit on the wrong tie", strap, count),
+          ("the two halves of the chip are exchanged at the controller", halves, count),
           ("a flip-flop of the counter takes the state of another", race, count), ("the counter counts only while ctrl_ena is 1", needs, count),
           ("the wires to ui_in[0] and ui_in[1] are exchanged", cross, inputs), ("the pad of ui[0] and a pad that is not used are one wire", short(spare, pad("ui[0]")), inputs), ("the pad of ui[0] and a tie are one wire", short(lambda m: "gpio_loopback_one[0]", pad("ui[0]")), inputs), ("a 4-way choice takes another place for ours", choice, outputs),
           ("two drivers are on at one wire", lambda m: drivers(m, True), outputs), ("no driver is on at one wire", lambda m: drivers(m, False), outputs), ("the pad of uo[0] is set to be an input", way, pads), ("uio_oe[0] and uio_out[0] are exchanged at the pad", turn, pads),

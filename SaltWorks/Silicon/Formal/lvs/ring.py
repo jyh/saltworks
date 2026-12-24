@@ -12,7 +12,7 @@ CONTROLS: four faults in the drawing and three in the netlist; each must be refu
 usage: ring.py      python3 with klayout. FILES: a folder that has the chip's file and the two netlists; without it they are fetched. All are held to their hashes. A quarter of a minute here.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
 WHAT IT IS NOT: a look into the pads' cells, which are the foundry's and Efabless's, or into the other macros; that pins of one name are one net inside a macro is believed, but not of the frame. Which leg of the package
-a pad is bonded to is not in the file. Nor does it ask the drawing rules or the made part."""
+a pad is bonded to is not in the file; legs.py asks that. Nor does it ask the drawing rules or the made part."""
 import collections, os, pathlib, re, sys, tempfile, urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import frame, lvs, macros, pads

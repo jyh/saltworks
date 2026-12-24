@@ -12,7 +12,7 @@ the tile and has a name; each of the 43 signal pins has one piece; a strip of me
 PORT, asked with ADDRESS: these 43 pieces end at the 43 ports of one place at one multiplexer, in order.
 ADDRESS: that place, the wires that tie the multiplexer's number and the half of the chip that it stands in give the address that a host has to select, and it
 is the one of the shuttle's index. How the four parts make an address is read from tt_mux.v, tt_top.v and tt_ctrl.v of the multiplexer's repository. The half
-is read from where the multiplexer stands; the spine that it hangs on, which is what makes that bit, is not followed here.
+is read from where the multiplexer stands; the spine that it hangs on, which is what makes that bit, is not followed here; pads.py follows it.
 CONTROLS: twenty-one faults, each planted in the chip's file as it was read. Each must be refused by the question that it is meant for and in the words that belong to it,
 and every question that it does not touch must stay silent.
 

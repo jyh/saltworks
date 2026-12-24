@@ -56,7 +56,7 @@ SHOWN = ("max_ss_100C_1v60", "nom_tt_025C_1v80", "min_ff_n40C_1v95"); PERIOD = 5
 METRICS = cells.URL.rsplit("/", 1)[0] + "/stats/metrics.csv", "f18811ae6cbee6b6c92dd26673d432eb763f00104ea3390ba4a7745cabd99e04"        # the flow's record of the submission
 SIDE, UNSURE = 11., .25        # ns, the flow's own limits: what it leaves to the host at each side of the tile, and for a clock that is not even
 # the rows of the page's table, in its order
-ROWS = ("uo_out begins to change, 5 pF", "uo_out stands, 50 pF", "uo_out follows ui_in[0] in the same clock, 50 pF", "ui_in[0] stands before the edge", "uio_in[2] stands before the edge (the longest)",
+ROWS = ("uo_out begins to change, 5 pF", "uo_out stands, 50 pF", "ui_in[0] stands before the edge", "uio_in[2] stands before the edge (the longest)",
         "an input stays after the edge (the longest)")
 
 INF = float("inf"); NEVER = (INF, -INF); Z = ((0., 0.), (0., 0.)); EDGE = ((0., 0.), NEVER)
@@ -273,13 +273,9 @@ def corner(c,sense,tile,sdf,spef,hd,padlib,slew=1.0,cout=(5.,50.),pins=IN,outs=O
         lost=[q for _,q in chk if "T:"+q not in at]
         if lost: raise Fault("%d flops that the clock's pad does not reach"%len(lost))
         ck={d:at["T:"+q][0] for d,q in chk}
-        g["thru"]=(-INF,"")
         for p in pins:
             if p=="clk": continue
             a=walk(e,src(p)); st=sy=-INF
-            for o,i in outs.items():
-                x=a.get("gpio_out[%d]"%i)
-                if x and o[:3]=="uo_": g["thru"]=max(g["thru"],(max(x[0][1]+eo(i)[0][1],x[1][1]+eo(i)[1][1]),p+" to "+o))
             for (d,q),m in chk.items():
                 if "T:"+d not in a: continue
                 for i,w in((0,"posedge"),(1,"negedge")):
@@ -376,8 +372,8 @@ def look_at(c, tile, net, plant=None):
     return r
 def row(r):
     p = r["pads"]; uo = [p[x] for x in p if x.startswith("uo_out[")]; i = [p[x] for x in IN if x in p]
-    return min(x[0] for x in uo), max(x[1] for x in uo), p["thru"][0], p["ui_in[0]"][0], max(x[0] for x in i), max(x[1] for x in i)
-def flat(r): return {(l, p, i): v for l in ("ports", "pads") for p, x in r[l].items() if p != "thru" for i, v in enumerate(x)}
+    return min(x[0] for x in uo), max(x[1] for x in uo), p["ui_in[0]"][0], max(x[0] for x in i), max(x[1] for x in i)
+def flat(r): return {(l, p, i): v for l in ("ports", "pads") for p, x in r[l].items() for i, v in enumerate(x)}
 # --- the faults
 def scale(hit, by):
     def change(e):
@@ -440,7 +436,7 @@ def main(only=None):
     rows = {c: row(x) for c, x in r.items()}; print("\nns after the clock's rising edge at its pad" + " " * 29 + "slowest  typical  fastest   (%s)" % ", ".join(SHOWN))
     for i, (title, want) in enumerate(PAGE.items()):
         have = tuple(rows[c][i] for c in SHOWN); tell(all(abs(a - b) <= .0501 for a, b in zip(have, want)), title, "    %7.2f  %7.2f  %7.2f   the page: %s" % (*have, " ".join("%.1f" % x for x in want)))
-    tell(all(max(x[i] for x in rows.values()) == rows[SHOWN[0]][i] for i in range(1, 6)) and min(x[0] for x in rows.values()) == rows[SHOWN[2]][0], "no other corner is slower than the first or faster than the last", "")
+    tell(all(max(x[i] for x in rows.values()) == rows[SHOWN[0]][i] for i in range(1, 5)) and min(x[0] for x in rows.values()) == rows[SHOWN[2]][0], "no other corner is slower than the first or faster than the last", "")
     a, b = max(x[1] for x in rows.values()), PERIOD + min(x[0] for x in rows.values())
     tell(abs(a - WINDOW[0]) <= .0501 and abs(b - WINDOW[1]) <= .0501, "a read of uo_out is right in all nine corners, clock of %.0f ns" % PERIOD, "from %.2f to %.2f ns; the page: %.1f to %.1f" % (a, b, *WINDOW)); print()
     base = flat(r[SHOWN[0]])

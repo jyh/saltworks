@@ -100,6 +100,10 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo:ro" "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/ring.py | tee "$RUNNER_TEMP/ring.log"
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/ring.log"
+      - name: The list that says which leg of the package each pad is tied to agrees with the ring maker's bonding diagram
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/legs.py | tee "$RUNNER_TEMP/legs.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/legs.log"
       - name: The switches of the supplies and of the analog pins of the chip are drawn as their schematics say, and they switch
         run: |
           docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/pdk:/pdk:ro" -e PDK=/pdk/sky130A "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/switches.py | tee "$RUNNER_TEMP/switches.log"
