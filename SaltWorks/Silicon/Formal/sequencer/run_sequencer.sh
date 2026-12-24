@@ -6,12 +6,13 @@
 # The subject is the tile's top module, tt_um_saltworks_ndf_c32.v at 01e19f7 in jyh/tt-neural-dataflow-fabric, with its cells and serialisers: the counters, the
 # strobes that load a weight, add a bias, multiply and send a result, and the header of each result. refine_w5/run_w5.sh ties these files to the netlist.
 # WHAT IS ASKED, for every input; `start` of every state, the others of every state that a reset or a `sof` can lead to:
-#   clocks    every flip-flop on both sides takes `clk` itself, at its rising edge, and none has a start value (yosys's `sat` does not
-#             look at the edge, and takes a start value as given); for the switch fabric too
+#   clocks-fabric, clocks-tile   of the switch fabric, and of the tile without it:
+#             every flip-flop on both sides takes `clk` itself, at its rising edge, and none has a start value (yosys's `sat` does not
+#             look at the edge, and takes a start value as given)
 #   start     after one clock of reset or `sof`, whatever the registers held, the two sides stand in the relation of both.v (relation.py writes it),
 #             if the page's weights and sums are taken to be what the chip's are: the page promises nothing of them before a load and a clear
-#   outputs   in that relation the tile hands the same bits to the switch fabric as the page, with its own clock, reset and `sof`, and the host's pins
-#             have what the fabric says of port 5
+#   outputs   in that relation the tile hands the same bits to the switch fabric as the page, with its own clock, reset and `sof` and eight bits to a
+#             frame; and the host's pins have what the fabric says of port 5, and are outputs, where its own bit and `sof` are inputs
 #   step      and after a clock they stand in it again, with any input, reset and `sof` among them
 #   weights   from the page alone: a weight at its first use is the byte as it came and 24 copies of its last bit, the rule of
 #             docs/ERRATUM-ndf-mac-weights-2026-12-23.md (weights: a start brings its invariant about, a clock keeps it, and it gives the rule)
@@ -62,7 +63,7 @@ $SAT -seq 2 -set-at 1 inv 1 -set-def-at 1 known -prove-skip 1 -prove inv 1 weigh
 $SAT -seq 1 -set-at 1 inv 1 -set-def-at 1 known -prove rule 1 weights
 design -reset
 read_verilog $4 $HERE/says.v $3 $OUT/chip/bitserial_switch.v
-log QUESTION clocks
+log QUESTION clocks-fabric
 $(flat frame)
 select -assert-none a:init
 opt_expr -keepdc
@@ -77,11 +78,11 @@ read_liberty -ignore_miss_func $LIB
 read_verilog -lib $OUT/chip/plane32bus.v
 read_verilog $HERE/ports.v
 read_verilog $2 $OUT/chip/mac_cell_signed_shell.v $OUT/chip/ser_organ.v
-log QUESTION clocks
+log QUESTION clocks-tile
 $(flat tt_um_saltworks_ndf_c32)
 select -assert-none a:init
 expose -input w:fab.dout_there w:fab.cnt_there w:fab.valid_there w:retire_o
-expose w:fab.clk_here w:fab.rst_here w:fab.sof_here w:fab.din_here
+expose w:fab.clk_here w:fab.rst_here w:fab.sof_here w:fab.din_here w:fab.bits_here
 delete t:fabric_elsewhere t:plane32bus
 script $OUT/expose.ys
 read_verilog $4 $OUT/both.v
@@ -101,7 +102,7 @@ YS
   [ $yrc = 0 ] && { echo "no verdict"; return; }
   if grep -q 'SAT proof finished - model found: FAIL!' "$OUT/$1.log"; then echo "$at"
   elif grep -q "ERROR: Found [0-9]* problems in 'check -assert'" "$OUT/$1.log"; then echo drivers
-  elif [ "$at" = clocks ] && grep -q -E 'ERROR: Assertion failed: selection .*(a:init|DFF)' "$OUT/$1.log"; then echo clocks
+  elif [ "${at%-*}" = clocks ] && grep -q -E 'ERROR: Assertion failed: selection .*(a:init|DFF)' "$OUT/$1.log"; then echo "$at"
   else echo "no verdict"; fi
 }
 
@@ -122,7 +123,7 @@ plant() { # question file(top|fabric|page) label sed-program: one fault, and it 
   [ "$(diff "$src" "$p" | grep -c '^>')" = 1 ] || no "plant $n ($3) did not change one line"
   [ "${PLANTS:-yes}" = lines ] && return
   got=$(prove "p$n" "$t" "$b" "$s"); [ "$got" = "$1" ] || no "plant $n ($3): wanted $1, got $got ($OUT/p$n.log)"
-  printf 'refused: %-7s %-8s %s\n' "$2" "$1" "$3"
+  printf 'refused: %-7s %-13s %s\n' "$2" "$1" "$3"
 }
 plant start   top 'sof does not set the counters back'                       's/^    if (!rst_n || sof) begin cyc /    if (!rst_n) begin cyc /'
 plant step    top 'the run goes on one frame less'                           "s/frame_end && frm != 5'd22/frame_end \&\& frm != 5'd21/"
@@ -140,9 +141,12 @@ plant outputs top 'the result of cell 2 is sent to port 4'                   "s/
 plant outputs top 'the third activity bit of a header is missing'            "s/c==4'd2||c==4'd4)/c==4'd2)/"
 plant outputs top 'cell 1 sends a frame early'                               "s/^  wire em_f1 = (frm==5'd17);/  wire em_f1 = (frm==5'd16);/"
 plant outputs top 'the port that nothing sends into sends what the host does' "s/^  assign fab_in\[6\] = 1'b0;/  assign fab_in[6] = edge_in_dat;/"
-plant clocks  top 'the held bits are taken at the falling edge'              '/^  reg sh0, sh1, sh2;/{n;s/posedge/negedge/;}'
+plant clocks-tile top 'the held bits are taken at the falling edge'          '/^  reg sh0, sh1, sh2;/{n;s/posedge/negedge/;}'
+plant clocks-tile top 'a held bit starts at 0 without a reset'               "s/^  reg sh0, sh1, sh2;/  reg sh0 = 1'b0, sh1, sh2;/"
 plant outputs top 'the fabric never hears of sof'                            "63s/\.sof(sof),$/.sof(1'b0),/"
 plant outputs top 'two inputs of the fabric are exchanged'                   's/^    \.din(fab_in), \.dout(fab_out), .*/    .din({fab_in[7:2], fab_in[0], fab_in[1]}), .dout(fab_out), .cnt_o(cnt_o), .valid(valid)/'
+plant outputs top 'the fabric is built for nine bits to a frame'              's/#(\.PAYLOAD(8)) fab/#(.PAYLOAD(9)) fab/'
+plant outputs top 'the pin of the result is no output'                       "s/^  assign uio_oe  = 8'b1011_0011;/  assign uio_oe  = 8'b1010_0011;/"
 plant outputs top 'the host is never told that a byte is there'              "s/^  assign edge_out_vld = valid;/  assign edge_out_vld = 1'b0;/"
 plant drivers top 'a port of the fabric is driven twice, to 0 and by a cell' "s/^  assign fab_in\[3\] = 1'b0;/  assign fab_in[2] = 1'b0;/"
 plant weights page 'the weight moves down when a bit comes in'               's/w <= {w\[30:0\], d};/w <= {d, w[31:1]};/'
@@ -150,7 +154,8 @@ plant weights page 'zeros below the byte, not copies of its last bit'        's/
 plant step    page 'the bias is added twice'                                 's/f == B+2 && c == 11;/f == B+2 \&\& (c == 11 || c == 12);/'
 plant step    page 'a negative sum is sent as it is'                         's/s <= sum\[31\] ? 0 : sum;/s <= sum;/'
 plant outputs page 'the low byte of the sum is sent'                         's/byte_ ? s\[c\]/byte_ ? s[c-6]/'
-plant clocks  page 'the frames start at 0 without a reset'                   's/^  always @(posedge clk)$/  initial f = 0; always @(posedge clk)/'
+plant clocks-fabric page 'the frames start at 0 without a reset'             's/^  always @(posedge clk)$/  initial f = 0; always @(posedge clk)/'
+plant clocks-fabric fabric 'the fabric counts at the falling edge'          's/always @(posedge clk) begin/always @(negedge clk) begin/'
 plant frame   fabric 'the fabric counts 13 clocks'                           's/cnt == FRAME - 1/cnt == FRAME - 2/'
 plant frame   fabric 'sof does not set the fabric back'                      's/^        else if (sof)    cnt <= .*/        else if (sof)    cnt <= cnt;/'
 plant frame   fabric 'one switch has its two outputs exchanged'              's/\.out0(w2\[4\]), \.out1(w2\[5\])/.out0(w2[5]), .out1(w2[4])/'
