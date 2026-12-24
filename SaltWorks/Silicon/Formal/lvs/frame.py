@@ -9,7 +9,7 @@ MACROS: each of them has one place in the netlist, and none is left over. SHORTS
 in pins of one name of one macro, and reaches each of its pins. ENDS: a wire that ends on a piece of a macro without a pin's label ends at a macro to which the netlist takes that very net.
 CONTROLS: four faults in the drawing and three in the netlist; each must be refused in the words that belong to it.
 
-usage: frame.py      python3 with klayout. FILES: a folder that has the chip's file and top.v; without it they are fetched. Both are held to their hashes. Forty seconds here.
+usage: frame.py      python3 with klayout. FILES: a folder that has the chip's file and top.v; without it they are fetched. Both are held to their hashes. Forty seconds here, a minute and a half on a hosted runner.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
 WHAT IT IS NOT: a look into the switches of the supplies and the analog pins; that pins of one name are one net inside a tile or a switch is believed. The fill of the chip is not
 asked (shuttle.py asks it over our tile), nor the way from the frame's ports to the pads' own cells, the drawing rules or the made part."""
