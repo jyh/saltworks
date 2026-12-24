@@ -18,7 +18,7 @@ CONTROLS: sixteen faults in the netlists, and each transistor of each kind of ce
 
 usage: pads.py      PDK: the folder sky130A of open_pdks 8afc8346. FILES: a folder that has the five files; without it they are fetched, by parts of the archives.
 Each is held to its hash. About 20 seconds. exit 0: as it should be · 1: something came out otherwise · 2: it could not look
-WHAT IT IS NOT: a check that the layout of the multiplexer and of the wires between is these netlists, nor of time, of the pads' own cells or of the made part."""
+WHAT IT IS NOT: a check that the chip is drawn as these netlists say (macros.py and frame.py look at that), nor of time, of the pads' own cells or of the made part."""
 import collections, copy, io, itertools, json, os, pathlib, re, sys, urllib.request, zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import cells

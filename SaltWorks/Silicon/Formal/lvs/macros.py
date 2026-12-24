@@ -20,15 +20,21 @@ CHIP = "caravel_2609b730.oas"
 # for each: the via that is taken out, the strip that joins two wires, the two pins, and the gate of the netlist that is changed
 PLANTS = {"tt_mux": ((658850, 26760, 659050, 26960), (634890, 25740, 635620, 25940), ("um_ena[0]", "um_ena[1]"), ("one AND is an XOR", HD + r"and2_2 ", lambda s: s.replace("and2_2", "xor2_2"))),
           "tt_ctrl": ((111910, 25400, 112110, 25600), (70940, 45120, 71670, 45320), ("ctrl_ena", "ctrl_sel_inc"), ("the two inputs of a selector are exchanged", HD + r"mux2_2 [^;]*;", lambda s: s.replace(".A0(", ".A9(").replace(".A1(", ".A0(").replace(".A9(", ".A1(")))}
-def chip(w):
-    """the shuttle's chip, as it went to the foundry"""
+def plain(name): return re.sub(r"^(R\d+_)?(J\d+_)?", "", name)      # the shuttle's build puts something before each name
+def chip(w, only=()):
+    """the shuttle's chip, as it went to the foundry; of the layers ONLY if they are named"""
     url, sha = shuttle.FILES[CHIP]; d = os.environ.get("FILES")
     if d: path = pathlib.Path(d) / CHIP; lvs.held(path.read_bytes(), sha, CHIP)
     else: path = w / CHIP; path.write_bytes(lvs.held(urllib.request.urlopen(url + CHIP, timeout=120).read(), sha, CHIP))
-    ly = db.Layout(); ly.read(str(path)); return ly
+    ly = db.Layout(); o = db.LoadLayoutOptions()
+    if only:
+        m = db.LayerMap()
+        for i, l in enumerate(only): m.map(db.LayerInfo(*l), i, db.LayerInfo(*l))
+        o.layer_map = m; o.create_other_layers = False
+    ly.read(str(path), o); return ly
 def cut(ly, name):
-    """one macro with all that it holds, in a layout of its own; the shuttle's build puts something before each name"""
-    src = [c for c in ly.each_cell() if re.sub(r"^(R\d+_)?(J\d+_)?", "", c.name) == name]
+    """one macro with all that it holds, in a layout of its own"""
+    src = [c for c in ly.each_cell() if plain(c.name) == name]
     if len(src) != 1 or ly.dbu != 0.001: raise Blind("%d cells %s in the chip" % (len(src), name))
     own = db.Layout(); own.dbu = ly.dbu; top = own.create_cell(name); top.copy_tree(src[0])
     for c in own.each_cell():

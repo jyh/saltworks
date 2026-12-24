@@ -72,6 +72,14 @@ jobs:
         run: |
           PDK="$RUNNER_TEMP/pdk/sky130A" python3 SaltWorks/Silicon/Formal/lvs/pads.py | tee "$RUNNER_TEMP/pads.log"
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/pads.log"
+      - name: The multiplexer and the controller of the chip are drawn as their netlists say
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/pdk:/pdk:ro" -e PDK=/pdk/sky130A "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/macros.py | tee "$RUNNER_TEMP/macros.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/macros.log"
+      - name: The wires between the macros of the chip are drawn as its netlist says
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/frame.py | tee "$RUNNER_TEMP/frame.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/frame.log"
   chip:
     name: the Lean model of the CPU equals its Verilog, and the chip's Verilog its netlist, by SAT
     runs-on: ubuntu-latest

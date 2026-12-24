@@ -65,7 +65,7 @@ transcription to the submitted RTL
 to the signed-off netlist
 ([`run_w5.sh`](SaltWorks/Silicon/Formal/refine_w5/run_w5.sh)). They trust yosys's
 reading of the Verilog, the model's printer, the cell library and the SAT solver of ABC,
-and neither reaches the layout. Four checks of 2026-12-23 go on from there:
+and neither reaches the layout. Six checks of 2026-12-23 go on from there:
 [`lvs.py`](SaltWorks/Silicon/Formal/lvs/lvs.py) reads the submitted layout file back into
 transistors and wires, with magic, and finds that netlist, with netgen; and
 [`cells.py`](SaltWorks/Silicon/Formal/lvs/cells.py) finds that the transistors of each kind of
@@ -75,7 +75,10 @@ whole shuttle chip, at address 46: the same shapes, but for 2,241 of its 22,332 
 which Tiny Tapeout's build exchanged for cells without a gate.
 [`pads.py`](SaltWorks/Silicon/Formal/lvs/pads.py) takes Tiny Tapeout's netlists of the chip, of its
 multiplexer and of its controller: when a host selects address 46, each input of the tile is its own
-pad, each output pad is the tile's own output, and every other tile is off. They say
+pad, each output pad is the tile's own output, and every other tile is off.
+[`macros.py`](SaltWorks/Silicon/Formal/lvs/macros.py) and
+[`frame.py`](SaltWorks/Silicon/Formal/lvs/frame.py) find that the chip is drawn as these three
+netlists say. They say
 nothing of timing or of the fabricated part. The control `core32bus_not_refinesRV32I` shows that
 the same machine does not refine plain RV32I. The scope and the limits are in the first of
 these two pages; the second is about the statement, which an AI agent that had not written it read
