@@ -38,6 +38,12 @@ sed 's/^endmodule/endmodul/' "$V" > "$T/broken.v"
 cmp -s "$V" "$T/broken.v" && { echo "could not break the file" >&2; exit 2; }
 row 2 no 'a file that yosys cannot read' "$T/broken.v"
 row 0 no 'one arm alone' "$V" wsh
+# a yosys that says nothing, with 0, from its second call on: the counterexample of the first arm must still be the verdict
+Y=$(command -v yosys); mkdir "$T/bin"; printf '#!/bin/sh\n[ -e "$ONCE" ] && exit 0\n: > "$ONCE"; exec "%s" "$@"\n' "$Y" > "$T/bin/yosys"; chmod +x "$T/bin/yosys"
+P=$PATH; PATH=$T/bin:$P; export ONCE
+ONCE=$T/once1; row 1 no 'output 0 inverted, and yosys falls silent after it' "$T/o0.v"
+ONCE=$T/once2; row 2 no 'the netlist as it is, and yosys falls silent after the first arm' "$V"; PATH=$P
+sh "$here/equiv_spec.sh" > "$T/out" 2>&1; got=$?; if [ $got = 2 ]; then w=ok; else w=WRONG; bad=1; fi; echo "$w    exit $got (want 2)  no file named"
 echo 'not a library' > "$T/junk.lib"; LIB=$T/junk.lib; export LIB
 row 2 no 'a cell library that is not one' "$V"
 exit $bad
