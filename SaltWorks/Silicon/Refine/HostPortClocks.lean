@@ -26,7 +26,7 @@ open SaltWorks.Silicon.Refine
 open SaltWorks.Silicon.Refine.Flat (Mem ix)
 open SaltWorks.Silicon.Refine.Bytes
 open SaltWorks.Silicon.Refine.Low.Design (LOOK AGAIN BACK GIVE DATA PUT PUTV POKE POKEV LAST PK1 PK1A PK1B PK2 PK2A PK2B WORD RESULT DONE
-  Mine Shift Store mine_only mine_part mine_own)
+  Mine Shift Store lanesOf bitsOf mine_only mine_part mine_own)
 
 /-! ## What is counted -/
 
