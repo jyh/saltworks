@@ -68,7 +68,8 @@ LIB="${LIB:-$HOME/.volare/volare/sky130/versions/$PDK_VER/sky130A/libs.ref/sky13
 
 SELFTEST=0
 if [ "${1:-}" = "--selftest" ]; then SELFTEST=1; shift; fi
-EMITTED="${1:?usage: equiv_spec.sh [--selftest] <emitted.v> [top]}"
+[ "$#" -gt 0 ] || { echo "usage: equiv_spec.sh [--selftest] <emitted.v> [top]" >&2; exit 2; }
+EMITTED="$1"
 TOP="${2:-mac_cell_signed}"
 
 [ -f "$LIB" ]     || { echo "equiv_spec: liberty not found: $LIB" >&2; exit 2; }
@@ -193,7 +194,7 @@ do_arm() {   # $1 = arm name, $2 = low index, $3 = ref writer
   "$3" 0
   if run_miter "eq_$1"; then
     grep -q 'no model found: SUCCESS' "$TMP/eq_$1.log" || {
-      echo "⛔ exit 0 but NO SUCCESS LINE — refusing to call that a proof."; exit 2; }
+      echo "⛔ exit 0 but NO SUCCESS LINE — refusing to call that a proof."; return 2; }
     echo "  ✅ $1 EQUIVALENT over ALL inputs"
     return 0
   fi

@@ -19,7 +19,7 @@ signed-off gate netlist (saltworks'
 `SaltWorks/Silicon/Formal/refine_w5/run_w5.sh`).
 The signed accumulation is proved for the drive schedule
 the design specifies. **The sequencer that produces that schedule, the pin wrapper
-and the fabric glue are agent-written RTL: neither proof of the cell covers them, and
+and the fabric glue are agent-written RTL: none of the three proofs of the cell covers them, and
 the tile's miter compares them with the netlist, not with a specification.**
 
 > **📌 2026-12-23, after submission.** The sentence above on the drive schedule is too strong. The proof of the accumulation covers one product with

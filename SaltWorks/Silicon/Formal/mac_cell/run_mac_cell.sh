@@ -6,7 +6,7 @@
 # The cell is SaltWorks/Silicon/RTL/mac_cell_signed_shell.v, the same bytes as src/mac_cell_signed_shell.v at 01e19f7 in
 # jyh/tt-neural-dataflow-fabric (the git blob is checked). refine_w5/run_w5.sh ties that file, in the whole tile, to the netlist.
 # WHAT IS PROVED: if the 64 flip-flops of the cell and of spec.v hold the same bits, then for every input the 32 outputs are the
-# same, and after the clock the flip-flops hold the same bits again. That is all that is assumed: `sat -tempinduct` would assume
+# same, and after the clock the flip-flops hold the same bits again. That is all that is assumed: `sat -tempinduct-inductonly` would assume
 # the outputs equal too, and so it "proves" a cell with output 5 inverted, for no state is left (the first plant below).
 # WHAT IS NOT: that the two start alike. At power-up the flip-flops hold anything; `clr` clears the accumulator, and only 32
 # clocks of `en_wsh` replace the weight. Nothing here is about the sequencer that drives the cell, which loads most weights
@@ -73,6 +73,7 @@ YS
   if [ $yrc = 0 ] && grep -q 'SAT proof finished - no model found: SUCCESS!' "$OUT/$1.log"; then return 0; fi
   [ $yrc = 0 ] && return 2
   grep -q 'SAT proof finished - model found: FAIL!' "$OUT/$1.log" && return 1
+  grep -q 'ERROR: Assertion failed: selection .*w:i3 w:i4' "$OUT/$1.log" && return 2 # a name of a state's wire is missing: nothing was compared
   grep -q 'ERROR: Assertion failed: selection' "$OUT/$1.log" && return 3
   grep -q "ERROR: Found [0-9]* problems in 'check -assert'" "$OUT/$1.log" && return 4
   return 2

@@ -10,6 +10,8 @@
 # machines with equal transition and output functions over the same state, started from the
 # same state, agree in every cycle, so this is the sequential link the Lean theorem needs.
 # ABC `iprove` decides the miter.
+# THE CLOCK is not looked at here: comb_wrap.py ties clk to 0. That every flip-flop of these Verilog files takes clk at its
+# rising edge is asked by ../refine_w5/run_w5.sh (clock_wrap.py), for the whole chip.
 # CONTROL: the model with SRA/SRAI transcribed as an ARITHMETIC shift must be found NOT equivalent.
 # env: OUT (scratch, required) · TTDIR (tape-out clone)
 set -eu
