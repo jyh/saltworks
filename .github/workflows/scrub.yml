@@ -9,11 +9,9 @@ name: Scrub
 #   2026-08-23 ruling ("the published URLs stay" — no rewrite). A full-history
 #   scan would therefore be permanently red, which is the exact
 #   red-sweep-gets-abandoned failure jas's own header documents. So this
-#   workflow scans THE PUSH DELTA: the rule it enforces is "no NEW session
+#   workflow scans WHAT IS NEW (row 560: on a branch all that it adds over the default one, at every push): the rule it enforces is "no NEW session
 #   trailer or URL enters history", which is the whole enforceable content of
-#   the ruling. DECLARED COVERAGE LIMIT: on a brand-new branch (before-sha is
-#   zeros) it falls back to the last 100 commits — imperfect, stated here
-#   rather than hidden.
+#   the ruling. A branch with no commit in common with the default one is refused.
 on:
   push:
   workflow_dispatch:
@@ -107,26 +105,26 @@ jobs:
              && git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEF" 2>/dev/null; then
             RANGE=none
             echo "this push adds no commit: its tip is on origin/$DEF already. No range to scan."
+          # ⛔ row 560 (gemini's read of row 745): ON EVERY BRANCH BUT THE DEFAULT ONE THE RANGE IS ALL THAT THE BRANCH ADDS, NEVER BEFORE..HEAD. A push that brought
+          #   a host name in a commit message was red, and the next push, one clean commit, was green: its range began after the leak, and no
+          #   scan of the whole history reads messages for such names. A branch is as red as its worst commit until that commit is gone.
+          #   So a merge of the default branch into this one brings none of the mainline's commits into the range either (row 280).
+          #   row 289: the REMOTE-TRACKING ref by its full name; "origin/$DEF" is outranked by a tag or local head of that name.
+          elif [ "${GITHUB_REF:-refs/heads/$DEF}" != "refs/heads/$DEF" ]; then
+            if MB=$(git merge-base "refs/remotes/origin/$DEF" HEAD 2>/dev/null) && [ -n "$MB" ]; then
+              RANGE="$MB..HEAD"
+              echo "what this branch adds over origin/$DEF: $RANGE"
+            else
+              echo "FAIL: this branch and origin/$DEF have no commit in common, so nothing bounds what it adds. Refusing to guess."
+              exit 1
+            fi
+          # From here on: the default branch's own push, or a run that names no ref.
           elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
              && git merge-base --is-ancestor "$BEFORE" HEAD 2>/dev/null \
              && [ "$BEFORE" != "$(git rev-parse HEAD)" ]; then
             RANGE="$BEFORE..HEAD"
-            # ⛔ A PUSH THAT MERGES THE DEFAULT BRANCH IN (row 280, saltbench #270 2026-12-20): BEFORE..HEAD then holds the mainline's
-            #   own commits, scanned when they landed, and saltbench's delta gate re-flagged lines the mainline's ratchets accept (1,132
-            #   commits, three accepted October lines). When the merge-base with origin/$DEF is NOT under the before-sha, this push
-            #   brought the mainline in, and what is new is what the branch adds over it. Driven: scripts/push_range_test.py.
-            #   row 289 (kent's read of saltbench #532): the REMOTE-TRACKING ref by its full name. "origin/$DEF" is outranked by a tag or local head
-            #   of that name, and a tag on the push's first new commit then hid it from this gate (push_range_test.py).
-            if MB=$(git merge-base "refs/remotes/origin/$DEF" HEAD 2>/dev/null) && [ -n "$MB" ] \
-               && [ "$MB" != "$(git rev-parse HEAD)" ] \
-               && ! git merge-base --is-ancestor "$MB" "$BEFORE" 2>/dev/null; then
-              RANGE="$MB..HEAD"
-              echo "push delta brought origin/$DEF in ($MB is not under the before-sha): what this branch adds over it -> $RANGE"
-            else
-              echo "push delta: $RANGE"
-            fi
-          # row 289 F1 (kent's read of saltbench #533): this arm (a before-sha that is zeros, unreachable, or empty on a pull_request run) names
-          #   the remote-tracking ref in full too; "origin/$DEF" let a tag or local head of that name choose the merge-base here.
+            echo "push delta: $RANGE"
+          # A before-sha that is zeros, unreachable or empty, and a tip that origin/$DEF does not hold: the remote-tracking ref by its full name (row 289 F1).
           elif MB=$(git merge-base "refs/remotes/origin/$DEF" HEAD 2>/dev/null) && [ -n "$MB" ] \
                && [ "$MB" != "$(git rev-parse HEAD)" ]; then
             RANGE="$MB..HEAD"
@@ -153,7 +151,7 @@ jobs:
             echo "scanning $RANGE"
             python scripts/check_commit_trailers.py --range "$RANGE"
           fi
-      # ⛔ desk QF: THE DELTA ABOVE CANNOT SEE A COMMIT WHOSE OWN RUN WAS CANCELLED. A rapid push cancels the run on the
+      # ⛔ desk QF (since row 560 the default branch alone has this hole): THE DELTA ABOVE CANNOT SEE A COMMIT WHOSE OWN RUN WAS CANCELLED. A rapid push cancels the run on the
       #   older tip, and the next run's range `$BEFORE..HEAD` STARTS AT that tip — a `..` range excludes its start — so the
       #   one commit that lost its scan is exactly the one the next scan begins after, while every consumer reads green
       #   (salt 2026-09-16, a6ada5c3). So the WHOLE history reachable from HEAD is scanned on every run as well: the
@@ -171,7 +169,7 @@ jobs:
     # record -- the first 1m41s after the ruling. A rule with no instrument is
     # obeyed for as long as it is remembered.
     #
-    # RANGE: the pushed delta, same doctrine as the job above and for a sharper
+    # RANGE: what is new, same doctrine as the job above and for a sharper
     # reason. Measured before this shipped, this history already carries 14 of
     # these shapes, all predating the ruling and protected by the commencement
     # clause. A full scan would be permanently red.
@@ -211,10 +209,10 @@ jobs:
           # header names, reintroduced in the one code path that had both arms
           # reasoned and neither driven. Found by the jas seat's meta-gate.
           #
-          # MERGE-BASE is the correct fallback: it scans what THIS BRANCH ADDS
-          # relative to the mainline, which is the same question the before-sha
-          # answers on an existing branch. Both paths are now driven as controls
-          # before shipping, clean AND dirty.
+          # MERGE-BASE is right: it scans what THIS BRANCH ADDS relative to the
+          # mainline. The before-sha was held to answer the same question on an
+          # existing branch, and did not: it forgets what an earlier push brought
+          # (row 560). Both paths are driven, clean AND dirty.
           DEF="${{ github.event.repository.default_branch }}"
           # ANCESTRY, NOT EXISTENCE (desk ML finding #6; salt's form since #144, saltbench's since #313's base).
           #   `git cat-file -e BEFORE` asks whether the object EXISTS. The question is
@@ -236,30 +234,30 @@ jobs:
              && git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEF" 2>/dev/null; then
             RANGE=none
             echo "this push adds no commit: its tip is on origin/$DEF already. No range to scan."
+          # ⛔ row 560 (gemini's read of row 745): ON EVERY BRANCH BUT THE DEFAULT ONE THE RANGE IS ALL THAT THE BRANCH ADDS, NEVER BEFORE..HEAD. A push that brought
+          #   a host name in a commit message was red, and the next push, one clean commit, was green: its range began after the leak, and no
+          #   scan of the whole history reads messages for such names. A branch is as red as its worst commit until that commit is gone.
+          #   So a merge of the default branch into this one brings none of the mainline's commits into the range either (row 280).
+          #   row 289: the REMOTE-TRACKING ref by its full name; "origin/$DEF" is outranked by a tag or local head of that name.
+          elif [ "${GITHUB_REF:-refs/heads/$DEF}" != "refs/heads/$DEF" ]; then
+            if MB=$(git merge-base "refs/remotes/origin/$DEF" HEAD 2>/dev/null) && [ -n "$MB" ]; then
+              RANGE="$MB..HEAD"
+              echo "what this branch adds over origin/$DEF: $RANGE"
+            else
+              echo "FAIL: this branch and origin/$DEF have no commit in common, so nothing bounds what it adds. Refusing to guess."
+              exit 1
+            fi
+          # From here on: the default branch's own push, or a run that names no ref.
           elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
              && git merge-base --is-ancestor "$BEFORE" HEAD 2>/dev/null \
              && [ "$BEFORE" != "$(git rev-parse HEAD)" ]; then
             RANGE="$BEFORE..HEAD"
-            # ⛔ A PUSH THAT MERGES THE DEFAULT BRANCH IN (row 280, saltbench #270 2026-12-20): BEFORE..HEAD then holds the mainline's
-            #   own commits, scanned when they landed, and saltbench's delta gate re-flagged lines the mainline's ratchets accept (1,132
-            #   commits, three accepted October lines). When the merge-base with origin/$DEF is NOT under the before-sha, this push
-            #   brought the mainline in, and what is new is what the branch adds over it. Driven: scripts/push_range_test.py.
-            #   row 289 (kent's read of saltbench #532): the REMOTE-TRACKING ref by its full name. "origin/$DEF" is outranked by a tag or local head
-            #   of that name, and a tag on the push's first new commit then hid it from this gate (push_range_test.py).
-            if MB=$(git merge-base "refs/remotes/origin/$DEF" HEAD 2>/dev/null) && [ -n "$MB" ] \
-               && [ "$MB" != "$(git rev-parse HEAD)" ] \
-               && ! git merge-base --is-ancestor "$MB" "$BEFORE" 2>/dev/null; then
-              RANGE="$MB..HEAD"
-              echo "push delta brought origin/$DEF in ($MB is not under the before-sha): what this branch adds over it -> $RANGE"
-            else
-              echo "push delta: $RANGE"
-            fi
-          # row 289 F1 (kent's read of saltbench #533): this arm (a before-sha that is zeros, unreachable, or empty on a pull_request run) names
-          #   the remote-tracking ref in full too; "origin/$DEF" let a tag or local head of that name choose the merge-base here.
+            echo "push delta: $RANGE"
+          # A before-sha that is zeros, unreachable or empty, and a tip that origin/$DEF does not hold: the remote-tracking ref by its full name (row 289 F1).
           elif MB=$(git merge-base "refs/remotes/origin/$DEF" HEAD 2>/dev/null) && [ -n "$MB" ] \
                && [ "$MB" != "$(git rev-parse HEAD)" ]; then
             RANGE="$MB..HEAD"
-            echo "new branch: merge-base with origin/$DEF -> $RANGE"
+            echo "before-sha absent or unreachable: merge-base with origin/$DEF -> $RANGE"
           elif git rev-parse HEAD~1 >/dev/null 2>&1; then
             # ⛔ SAME DEGENERATE CASE AS THE SIBLING JOB, AND I ALMOST LEFT IT
             # HERE. I repaired the trailer job's version of this, looked at the
