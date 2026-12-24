@@ -90,6 +90,7 @@ jobs:
       # The Links job compares this file with the host's Verilog by SAT and does not build the Lean design; here the design prints it.
       - name: The host's Lean design prints the Verilog that the Links job reads
         run: |
+          echo $$ | sudo tee "$LIMIT/cgroup.procs" > /dev/null
           mkdir "$RUNNER_TEMP/host"
           OUT_DIR="$RUNNER_TEMP/host" lake env lean SaltWorks/Silicon/Formal/host_link/emit.lean
           cmp "$RUNNER_TEMP/host/port_lean.v" SaltWorks/Silicon/Formal/host_link/port_lean.v
