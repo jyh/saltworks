@@ -9,14 +9,15 @@
 # file and drives plane32bus (core32 + busadapt8) through them, one clock each. It also asks the core for
 # its decode of all 1,024 pairs of opcode and funct3, for the model has the decode and not the word.
 #
-# exit 0 agree · 1 something differs · 2 could not look (no iverilog, no python3, no table, a wrong number of cases)
+# exit 0 agree · 1 something differs · 2 could not look (a tool that is missing or does not start, no table, a wrong number of cases,
+#        a simulation that does not end)
 # WHAT IT DOES NOT SEE: states of the bus that do not occur (run_one_clock.sh drives those), the
 # addresses, the data, reset, and `finished`, which is history and not a register; nor a `load_beat` left
 # high under a fetch, for the code shows the beat of the kind that is on the bus. It never runs Lean.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../../.." && pwd)
 LEAN=${LEAN_TABLE:-$ROOT/SaltWorks/HDL/BusSof.lean}
-command -v iverilog >/dev/null 2>&1 || { echo "⛔ no iverilog: NOTHING WAS COMPARED"; exit 2; }
+for t in iverilog vvp python3 grep; do command -v $t >/dev/null 2>&1 || { echo "⛔ no $t: NOTHING WAS COMPARED"; exit 2; }; done
 TD=$(mktemp -d) && [ -d "$TD" ] || { echo "⛔ no scratch folder: nothing was run"; exit 2; }
 trap 'rm -rf -- "${TD:?}"' EXIT
 
@@ -24,19 +25,19 @@ compare(){ # compare <table name> <folder with the three rtl files> <lean file>
   local def=""; grep -q '^ *reg .*load_beat' "$2/busadapt8.v" && def=-DHAS_LOAD_BEAT
   iverilog -g2005 $def -o "$TD/t.vvp" "$HERE/tb_sof_clock.v" "$2/plane32bus.v" "$2/core32.v" "$2/busadapt8.v" 2> "$TD/err" \
     || { echo "⛔ $1: it does not compile"; head -3 "$TD/err"; return 2; }
-  vvp -n "$TD/t.vvp" > "$TD/cells" || { echo "⛔ $1: the simulation failed"; return 2; }
-  python3 -I - "$1" "$3" "$TD/cells" <<'PY'
-import os, re, sys
+  python3 -I - "$1" "$3" "$TD/t.vvp" "${SIM_LIMIT:-120}" <<'PY'
+import os, re, subprocess, sys
 sys.stdout.reconfigure(errors="backslashreplace") # a locale without these signs: the hook's own print would end with 1
 sys.excepthook = lambda k, e, t: (print("⛔ %s: could not look: %s: %s" % (sys.argv[1], k.__name__, e), flush=True), os._exit(2))
-name, lean, cells = sys.argv[1:]
+name, lean, sim, limit = sys.argv[1:]
+cells = subprocess.run(["vvp", "-n", sim], stdout=subprocess.PIPE, timeout=float(limit), check=True).stdout.decode().split("\n")
 m = re.search(r"-- SOFTABLE %s .*?\n(.*?)-- END SOFTABLE %s\n" % (name, name), open(lean, encoding="utf-8").read(), re.S)
 if not m: print("⛔ %s: no table of that name in %s" % (name, lean)); sys.exit(2)
 body = "\n".join(l.split("--")[0] for l in m.group(1).split("\n") if not l.startswith("def "))
 want = [int(x) for x in re.findall(r"[0-9]+", body)]
 if len(want) != 432: print("⛔ %s: %d numbers in the table, not 432" % (name, len(want))); sys.exit(2)
-rows = [l.split() for l in open(cells) if l.startswith("CELL ")]
-decs = [l.split() for l in open(cells) if l.startswith("DEC ")]
+rows = [l.split() for l in cells if l.startswith("CELL ")]
+decs = [l.split() for l in cells if l.startswith("DEC ")]
 if len(rows) != 4800 or len({tuple(r[1:5]) for r in rows}) != 4800 or len(decs) != 4096 or len({tuple(r[1:5]) for r in decs}) != 4096:
     print("⛔ %s: %d clocks and %d decodes driven, not 4800 and 4096" % (name, len(rows), len(decs))); sys.exit(2)
 hit = {(int(r[1]), int(r[3]), int(r[6]), int(r[7])) for r in rows}
@@ -57,13 +58,15 @@ for _, path, fill, op, f3, _, q, w in decs:
         if nd < 5: bad.append("   the core's decode of opcode %s, funct3 %s (%s): req %s we %s" % (op, f3, "arriving" if path == "1" else "held", q, w))
 if bad:
     print("⛔ %s: %d differences from the Lean model, in 4800 clocks and 4096 decodes" % (name, len(bad) + max(0, nd - 4)))
-    print("\n".join(bad[:12])); sys.exit(1)
+    print("\n".join(bad[:12])); sys.exit(3)
 print("✅ %s: core and adapter do what the Lean model says: 4800 clocks over its 432 cases, and 4096 decodes" % name)
 PY
+  case $? in 0) return 0 ;; 3) return 1 ;; 2) ;; *) echo "⛔ $1: python3 ended without a verdict: NOTHING WAS COMPARED" ;; esac
+  return 2 # 1 is python's own word for "I did not start", so it is not taken for "differs"
 }
 
 M="$ROOT/SaltWorks/Silicon/RTL"; F="$ROOT/SaltWorks/Silicon/Fabricated/01e19f7/src"
-if [ "${1:-}" != "--selftest" ]; then
+if [ "$*" != "--selftest" ]; then
   [ "$#" -eq 0 ] || { echo "usage: run_sof_clock.sh [--selftest]" >&2; exit 2; }
   compare master "$M" "$LEAN"; a=$?
   compare submitted "$F" "$LEAN"; b=$?
@@ -72,7 +75,8 @@ if [ "${1:-}" != "--selftest" ]; then
 fi
 
 fail=0
-want_rc(){ if [ "$2" = "$3" ]; then echo "  ok   $1 (rc $3)"; else echo "  FAIL $1: rc $3, wanted $2"; head -3 "$TD/out"; fail=1; fi; }
+want_rc(){ # want_rc <what> <wanted> <got> [<words that the output must have>]
+  if [ "$2" = "$3" ] && { [ -z "${4:-}" ] || grep -qF -- "$4" "$TD/out"; }; then echo "  ok   $1 (rc $3)"; else echo "  FAIL $1: rc $3, wanted $2${4:+ and the words: $4}"; head -3 "$TD/out"; fail=1; fi; }
 fault(){ # fault <what> <table> <rtl folder> <file> <old> <new>: the old text must stand exactly once, or no fault was made
   mkdir -p "$TD/x"; cp "$3/plane32bus.v" "$3/core32.v" "$3/busadapt8.v" "$TD/x/"
   python3 -I - "$3/$4" "$TD/x/$4" "$5" "$6" <<'PY' || { echo "  FAIL $1: the text to change does not stand exactly once"; fail=1; return; }
@@ -112,5 +116,18 @@ L1=$(locale -a 2>/dev/null | grep -iE '8859-?1$' | sed -n 1p) # python3 -I looks
 if [ -n "$L1" ]; then ( export LC_ALL="$L1"; compare master "$M" "$TD/none" ) > "$TD/out" 2>&1; want_rc "the same, in a locale without these signs" 2 $?
 else echo "  --   not run: the same in a locale without these signs (none here)"; fi
 compare master "$M" "$TD" > "$TD/out" 2>&1; want_rc "a table file that cannot be read" 2 $?
+NEVER='module never; reg r; initial begin r = 1; while (r) r = 1; end endmodule'
+mkdir "$TD/n"; cp "$M/plane32bus.v" "$M/core32.v" "$M/busadapt8.v" "$TD/n/"; echo "$NEVER" >> "$TD/n/core32.v"
+( SIM_LIMIT=3; compare master "$TD/n" "$LEAN" ) > "$TD/out" 2>&1; want_rc "a simulation that does not end" 2 $? TimeoutExpired
+P=$(command -v python3); mkdir "$TD/p1" "$TD/p2"; printf '#!/bin/sh\nexit 1\n' > "$TD/p1/python3"; chmod +x "$TD/p1/python3"
+( PATH="$TD/p1:$PATH"; compare master "$M" "$LEAN" ) > "$TD/out" 2>&1; want_rc "a python3 that does not start" 2 $? "ended without a verdict"
+printf '#!/bin/sh\nshift 2; { echo "import sys; sys.stdout = None"; cat; } | "%s" -I - "$@"\n' "$P" > "$TD/p2/python3"; chmod +x "$TD/p2/python3"
+( PATH="$TD/p2:$PATH"; compare master "$M" "$LEAN" ) > "$TD/out" 2>&1; want_rc "a python3 without reconfigure, as before 3.7" 2 $? "ended without a verdict"
+( compare master "$M" "$LEAN" ) 2> "$TD/out" >&-; want_rc "no stdout to say it on" 2 $?
+SELF="$HERE/run_sof_clock.sh"
+LEAN_TABLE="$TD/l1" bash "$SELF" > "$TD/out" 2>&1; want_rc "the whole script, one of its two tables cut short" 2 $?
+LEAN_TABLE="$TD/l2" bash "$SELF" > "$TD/out" 2>&1; want_rc "the whole script, one number of one table changed" 1 $?
+bash "$SELF" 2> "$TD/out" >&-; want_rc "the whole script without a stdout" 2 $?
+bash "$SELF" more > "$TD/out" 2>&1; want_rc "a word that it does not know" 2 $?
 if [ "$fail" = 0 ]; then echo "✅ every fault was seen, and the unchanged designs pass"; else echo "⛔ the comparison is not to be believed"; fi
 exit "$fail"
