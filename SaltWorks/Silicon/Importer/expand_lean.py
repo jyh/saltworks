@@ -12,7 +12,7 @@ a Lean datum, with a theorem: on every input they give what the cell's model in
     python3 expand_lean.py               print the file
     python3 expand_lean.py --write       write it
     python3 expand_lean.py --check       exit 1 if the committed file is another one
-    python3 expand_lean.py --self-test   plant six faults; each must show
+    python3 expand_lean.py --self-test   plant seven faults; each must show
 
 This script is not trusted. A wrong gate or a wrong model name makes a theorem that
 Lean refuses. What Lean can not see is a row that is left out, so `--check` runs in
@@ -85,6 +85,9 @@ def generate(table_text, models_text):
     if twice:
         raise SystemExit(f"expand_lean: {twice[0]}: the table has this row twice, and the second one wins")
     defs, proved = gate.models(models_text)
+    for model in defs:
+        if model not in proved:
+            raise SystemExit(f"expand_lean: model {model}: no theorem {model}_liberty in Sky130.lean")
     imp = importer(table_text)
     text, names = [HEAD], []
     for cell, (_, outs) in rows.items():
@@ -96,8 +99,6 @@ def generate(table_text, models_text):
             if not mine:
                 raise SystemExit(f"expand_lean: {cell}: no model of this name in Sky130.lean")
             for model in mine:
-                if model not in proved:
-                    raise SystemExit(f"expand_lean: model {model}: no theorem {model}_liberty in Sky130.lean")
                 args = defs[model][0]
                 name = f"{cell}_{pin}" if many else cell
                 if len(mine) > 1:
@@ -145,13 +146,14 @@ def self_test():
             ("a row with no model", t.replace(row, row + '\n    "zz9_1": ([("t", "buf", "A", None)], ("X", "t")),'), m, "zz9_1: no model"),
             ("a row written twice", t.replace(row, double), m, "and2_0: the table has this row twice"),
             ("a wrong row before the right one", t.replace(row, double.replace('"and"', '"or"', 1)), m, "and2_0: the table has this row twice"),
-            ("a model with no theorem", t, m.replace(model, "theorem and2_0_librty"), "and2_0: no theorem and2_0_liberty")]:
+            ("a model with no theorem", t, m.replace(model, "theorem and2_0_librty"), "and2_0: no theorem and2_0_liberty"),
+            ("a model with no row and no theorem", t, m + "\ndef zz9_0 (A : Bool) : Bool := A\n", "zz9_0: no theorem zz9_0_liberty")]:
         try:
             generate(table, models)
             seen(what, False)
         except SystemExit as e:
             seen(what, want in str(e))
-    print(f"expand_lean --self-test: {'OK' if ok else 'FAIL'}, 6 plants")
+    print(f"expand_lean --self-test: {'OK' if ok else 'FAIL'}, 7 plants")
     return 0 if ok else 1
 
 
