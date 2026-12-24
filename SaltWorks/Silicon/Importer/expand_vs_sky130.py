@@ -6,9 +6,10 @@
 `import_netlist.py` makes every imported netlist from its own table, `EXPAND`: a
 small gate program for each sky130 cell. `SaltWorks/Silicon/Cells/Sky130.lean`
 models the same cells as Lean functions and proves each model equal to the cell's
-Liberty formula. No theorem ties the two: they are two encodings of one cell. This
-script compares them. It runs every row of `EXPAND` beside the Lean definition of
-the same cell, on every input.
+Liberty formula. They are two encodings of one cell. This script compares them: it
+runs every row of `EXPAND` beside the Lean definition of the same cell, on every
+input. It needs no Lean and takes a second. `Cells/ExpandRows.lean`, written by
+`expand_lean.py`, states the same in Lean, for the gates that the importer writes.
 
     python3 expand_vs_sky130.py              compare; exit 1 on any difference
     python3 expand_vs_sky130.py --self-test  plant five faults; each must be refused

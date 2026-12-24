@@ -30,10 +30,12 @@ having; the reason it was owed is worth remembering.*
 
 What is checked, today:
 
-* the **cell expansions** are compared, not proved: `expand_vs_sky130.py` (in CI)
-  runs every row of `EXPAND`, on every input, beside the same cell's model in
-  `SaltWorks/Silicon/Cells/Sky130.lean`. That model is proved equal to the cell's
-  Liberty function (`decide +kernel`); no theorem speaks of `EXPAND`.
+* the **cell expansions**, row by row: `SaltWorks/Silicon/Cells/ExpandRows.lean`
+  has the gates that this program writes for one cell of each row of `EXPAND`, and
+  for each an equation with the cell's model in `Cells/Sky130.lean`, which is tied
+  there to the cell's Liberty function. `expand_lean.py` writes that file from this
+  one, and CI compares the two. `expand_vs_sky130.py` (in CI) runs the same
+  comparison without Lean.
 * the **emitted datum is simulated against the vendor Liberty** by `--check`,
   which is independent of `EXPAND`, `OUTPINS`, `SEQ_PREFIX` and `SEQ_MODELS` —
   corrupting any of them makes it fail, and that was measured, not assumed.
