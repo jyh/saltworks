@@ -1,0 +1,10 @@
+# The technology only: no path to a library, so that no cell can come from anywhere but the layout file.
+set scalefac [tech lambda]
+if {[lindex $scalefac 1] < 2} { scalegrid 1 2 }
+drc euclidean on
+ext2spice scale off
+tech load $::env(TECH) -noprompt
+if {[tech name] != "sky130A"} { puts "NO TECH"; exit 1 }
+set VDD VPWR
+set GND VGND
+set SUB VSUBS

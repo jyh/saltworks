@@ -17,8 +17,9 @@ of the 9 cap.
 | reset convention = the RTL's | **PROVED, Lean kernel** | `reset_edge`: any `rst_n`-low edge lands in `core32bus.reset _` | — |
 | W2: the spec against a third party | **0 mismatches / 8,000** | `Formal/refine_w2/run_w2.sh` vs riscv-formal `insns/*.v` at c992aa6 | random vectors are EVIDENCE, not proof; 343 are the declared misaligned-LW/SW scope |
 | W2 control | **moves only where E differs** | the same vectors under `exec true`: 181 disagree, only in LW and the funct3=5 shifts | — |
-| **W5: the RTL IS the signed-off netlist** | **PROVED, ABC (SAT)** | `Formal/refine_w5/run_w5.sh`: the whole tile at 01e19f7 against gds run 34058427540's netlist (sha256 `38a4686f…`), cells from the run's own sky130A liberty; all 1,469 netlist flops placed by their own net names; UNSAT in 1.9 s | trusted: the liberty's cell functions, yosys/ABC, the power-pin strip (no logic); LVS (netlist → GDS) is signoff's. 20 gold flop bits have no netlist flop (deleted by synthesis); they are free in the miter, so if any mattered it would be SAT |
+| **W5: the RTL IS the signed-off netlist** | **PROVED, ABC (SAT)** | `Formal/refine_w5/run_w5.sh`: the whole tile at 01e19f7 against gds run 34058427540's netlist (sha256 `38a4686f…`), cells from the run's own sky130A liberty; all 1,469 netlist flops placed by their own net names; UNSAT in 1.9 s | trusted: the liberty's cell functions, yosys/ABC, the power-pin strip (no logic); LVS (netlist → GDS) is a row of its own, below. 20 gold flop bits have no netlist flop (deleted by synthesis); they are free in the miter, so if any mattered it would be SAT |
 | W5 controls | **close / REFUSED** | freed bits = 1,469 flop states + 64 `regs[0]` read-leaf bits + used inputs; an `and2`→`or2` swap on the cell driving `core.u_core.rf2[18]` is SAT in 1.1 s | — |
+| **W5, the clocks** (added 2026-12-23) | **PROVED, ABC (SAT)** | the comparison ties `clk` to 0 on both sides, so it said nothing of what clocks a flip-flop. `run_w5.sh` now asks it of each side by itself: every flip-flop, 1,469 in the netlist, takes the rising edge of `clk`, and no next state and no output pin reads `clk` | a question about logic and not about time: no skew, no glitch. Six planted faults (another net, held high, held low, inverted, a next state and a pin that read `clk`) are refused; the comparison alone passes all six |
 
 ## What the theorem says
 
@@ -53,8 +54,16 @@ PDK, and (W5) the run's netlist (`GLNL`; fetched if absent, since 2026-12-22 fro
 
 Anything with `sof` pulsing, behaviour on out-of-scope instructions, timing, or analogue behaviour.
 W5's equivalence covers the whole tile, fabric included, but the THEOREM is about the core only.
-Netlist → GDS (LVS) is signoff's, not this work's. W2 is a differential test, so
+Netlist → GDS (LVS) was signoff's alone until 2026-12-23; since then `Formal/lvs/lvs.py` checks it on
+the submitted file (next section). W2 is a differential test, so
 it is evidence about the spec's text, not a proof of it.
+
+## Added 2026-12-23: from the netlist to the layout
+
+| what | result | how | trusted |
+|---|---|---|---|
+| **The submitted layout IS the netlist** (2026-12-23) | **MATCH, by magic and netgen (LVS)** | `Formal/lvs/lvs.py`: the layout file in the shuttle's repository (sha256 `ce5ff0c5…`), read back from its shapes into transistors and wires, against the netlist of W5 (the same sha256): 43,307 cells of 99 kinds, 12,101 nets on both sides; each of the 96 kinds that has a transistor or another device matches the library's SPICE device by device, sizes included; every polygon of all 99 is the foundry library's (KLayout) | trusted: magic's and netgen's rules for the process, and that a cell's SPICE does what its liberty file says. netgen leaves out the fillers and the taps and counts parallel decoupling cells as one; their number and shapes are KLayout's part. Nothing on timing, the drawing rules, the shuttle's top level or the fabricated part |
+| Layout controls | **REFUSED, each for its own reason** | a via taken out: one net more; two wires joined: one net fewer; a contact taken out of a NAND; a transistor 0.02 µm longer; the labels of two of the chip's pins exchanged; one gate of the netlist changed | — |
 
 ## Two process corrections, recorded where the result lives
 
