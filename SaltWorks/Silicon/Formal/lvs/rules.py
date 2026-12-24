@@ -10,8 +10,8 @@ many corners into several. The layers of the file that the deck never reads are 
 has nothing to measure here and says nothing of the tile. And a wire at a slant passes the deck, which looks at the corners of a shape and not at its
 direction: the direction of every edge is looked at here.
 CONTROLS: a window of the tile, 30 um wide, as it is, and once more with ten faults at ten places: a wire too thin, two wires too close, a via with too little metal round it, a via too long,
-a contact on no wire, a piece of metal too small, a filler cell gone, a strip of poly too thin, a shape off the grid and a wire at a slant. Each must be marked at its place by the rule of
-its own name and by no other, and nothing may be marked elsewhere. A copy of the window with one cell turned by 30 degrees must be refused.
+a contact on no wire, a piece of metal too small, a filler cell gone, a strip of poly too thin, a shape off the grid and a wire at a slant. Nine must each be marked at
+its place by the rule of its own name and by no other; the tenth, the wire at a slant, no rule may mark, and the look at the edges must find it. Nothing may be marked elsewhere. A copy of the window with one cell turned by 30 degrees must be refused.
 
 usage: rules.py      klayout and python3 with klayout: both are in the flow's own container, see .github/workflows/links.yml. OAS, DECK: the layout and the deck; without them they are
 fetched. Both are held to their hashes. Two minutes. OUT: keep the reports there.
