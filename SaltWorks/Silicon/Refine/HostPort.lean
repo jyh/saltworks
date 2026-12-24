@@ -44,7 +44,7 @@ open SaltWorks.Silicon.Refine.Sof (byteAt)
 open SaltWorks.Silicon.Refine.Flat (Mem ix)
 open SaltWorks.Silicon.Refine.Bytes
 open SaltWorks.Silicon.Refine.Low.Design (LOOK AGAIN BACK GIVE DATA PUT PUTV POKE POKEV LAST PK1 PK1A PK1B PK2 PK2A PK2B WORD RESULT DONE
-  Mine Shift Store loadOf sraOf immOf merge aim mine_only mine_part mine_own part_fields part_result own_fields own_result load_part imm_load of_load of_shift)
+  Mine Shift Store loadOf sraOf immOf lanesOf bitsOf merge aim mine_only mine_part mine_own part_fields part_result own_fields own_result load_part imm_load of_load of_shift)
 
 /-! ## The registers and the wires of `rv32i_port.v` -/
 
@@ -98,12 +98,6 @@ def Regs.nextMode (r : Regs) : BitVec 4 :=
   else if r.mode = GIVE ∨ r.mode = LAST ∨ r.mode = DATA then LOOK
   else if r.mode = PK2B then (if Store r.d then BACK else if r.req = 1#1 then AGAIN else PUT)
   else r.mode + 1#4
-
-/-- The bytes that a store of the six writes, and its write bits. -/
-def lanesOf (d : W) (a1 a0 : BitVec 8) : W :=
-  if d.extractLsb' 12 1 = 1#1 then a1 ++ a0 ++ a1 ++ a0 else a0 ++ a0 ++ a0 ++ a0
-def bitsOf (d x : W) : BitVec 4 :=
-  if d.extractLsb' 12 1 = 1#1 then (if x.extractLsb' 1 1 = 1#1 then 12#4 else 3#4) else 1#4 <<< (x.extractLsb' 0 2).toNat
 
 /-- **The clock edge.** `uo` and `uio` are the chip's pins, `rdy` and `q` are `mem_ready` and `mem_rdata`. -/
 def Regs.edge (r : Regs) (uo : BitVec 8) (uio : BitVec 2) (rdy : BitVec 1) (q : W) : Regs :=
