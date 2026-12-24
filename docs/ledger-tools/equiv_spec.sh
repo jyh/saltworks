@@ -21,18 +21,18 @@
 #
 # ⚖️ SCOPE. The first version of this comment claimed a remainder TWICE its real
 # size, and compiler halved it by measurement within a minute of the landing:
-#   ⭐ outs[0..31] ARE THE SAME NETS as outs[64..95] -- the cell's readable outputs
-#     and its accumulator next-state are one object emitted twice. Re-verified here
-#     independently: 32/32 identical assigns, o0 = o64 = n133. So the acc arm is
-#     LITERALLY a proof about the readable outputs, not a separate obligation.
+#   * outs[0..31], the cell's readable outputs, and outs[64..95], its accumulator
+#     next-state, are one object emitted twice (32/32 identical assigns, o0 = o64 = n133).
+#     Until 2026-12-23 this file relied on that and did not look: a netlist with o0
+#     inverted passed. They have an arm of their own now, `out`, with the spec of `acc`.
 #   * outs[32..63], the weight-shift half, then got its own arm from compiler's
 #     landed kernel spec: wsh'[0] = load AND x, wsh'[k+1] = w[k].
 # ⇒ ALL 96 OUTPUTS of the combinational core are now proved over ALL inputs.
 #
 # ⛔ WHAT IS STILL NOT PROVED, so the shrinkage does not read as closure: this is
 # the COMBINATIONAL core only. The clocked cell IS emitted since 08-10 (the L2 shell, a6e1c30:
-# 64 state flops and enable gating around this core); no SAT run compares it with a spec, and
-# its gating is proved on the Lean shCore, not on the file. The sequencer and the pin wrapper
+# 64 state flops and enable gating around this core); since 2026-12-23 another run compares that file
+# with a spec (SaltWorks/Silicon/Formal/mac_cell/run_mac_cell.sh), and its gating is proved on the Lean shCore. The sequencer and the pin wrapper
 # remain hand RTL, EXCLUDED BY NAME from any fabbed-is-verified sentence. (Corrected 2026-12-02.)
 #
 # ⛔ SILICON'S TWO TRAPS, inherited deliberately rather than rediscovered:
@@ -49,7 +49,18 @@
 # Measured when built: real spec SUCCESS at 4,120 vars / 10,720 clauses; carry
 # dropped -> FAIL. Run the selftest before believing a green.
 #
-# EXIT 0 = equivalent (proof line shown) · 1 = NOT equivalent · 2 = could not run
+# ⛔ A NET WITH TWO DRIVERS PASSED UNTIL 2026-12-23 (bench's read). SAT takes both drivers as true, so no state is
+# left where they differ, and the arm "proves" the netlist. one_driver.ys goes over the netlist's side before the
+# miter is made: behind the miter it lets the same files through. Such a file ends with 2.
+#
+# ⛔ THE EXIT CODE WAS WRONG UNTIL 2026-12-23: run_miter wrote the `rc` in which the arms
+# are added up, so the last arm's word was the only one. With o64 inverted the acc arm said
+# NOT EQUIVALENT, and the tool ended with "ALL 96 OUTPUTS" and 0. equiv_spec_test.sh plants
+# such faults; run it after a change here.
+#
+# EXIT 0 = equivalent (proof line shown) · 1 = NOT equivalent, in one arm at least ·
+#      2 = could not run (an arm that did not reach SAT), and no arm found a counterexample
+# (--selftest ends with 2 at the first arm whose broken spec is not refused)
 set -u
 
 PDK_VER="${PDK_VER:-c6d73a35f524070e85faff4a6a9eef49553ebc2b}"
@@ -57,7 +68,8 @@ LIB="${LIB:-$HOME/.volare/volare/sky130/versions/$PDK_VER/sky130A/libs.ref/sky13
 
 SELFTEST=0
 if [ "${1:-}" = "--selftest" ]; then SELFTEST=1; shift; fi
-EMITTED="${1:?usage: equiv_spec.sh [--selftest] <emitted.v> [top]}"
+[ "$#" -gt 0 ] || { echo "usage: equiv_spec.sh [--selftest] <emitted.v> [top]" >&2; exit 2; }
+EMITTED="$1"
 TOP="${2:-mac_cell_signed}"
 
 [ -f "$LIB" ]     || { echo "equiv_spec: liberty not found: $LIB" >&2; exit 2; }
@@ -68,10 +80,12 @@ TMP="${TMPDIR:-/tmp}/equiv_spec.$$"
 mkdir -p "$TMP" || exit 2
 trap 'rm -rf "$TMP"' EXIT
 
+ONE=$(cd "$(dirname "$0")/../../SaltWorks/Silicon/Formal" && pwd)/one_driver.ys
+[ -f "$ONE" ] || { echo "equiv_spec: one_driver.ys is not here" >&2; exit 2; }
 NIN=67
 ACC_LO=64
 WSH_LO=32
-ARM="${ARM:-both}"        # acc | wsh | both
+ARM="${ARM:-all}"         # out | acc | wsh | all
 
 # ---- DUT: wrap the emitted netlist, tapping ONE 32-bit output window ---------
 write_dut() {   # $1 = low output index of the window
@@ -130,6 +144,7 @@ read_liberty -ignore_miss_func $LIB
 read_verilog $EMITTED $TMP/dut.v
 hierarchy -top dut
 flatten
+script $ONE
 rename dut gate
 design -stash gate
 read_verilog $TMP/ref.v
@@ -144,24 +159,22 @@ hierarchy -top miter
 sat -verify -prove trigger 0 miter
 YEOF
   yosys -s "$TMP/m.ys" > "$TMP/$1.log" 2>&1
-  rc=$?
+  yrc=$?   # not `rc`: a function's variables are the script's own in sh
   # THE VERDICT IS THE PRINTED LINE, NEVER THE EXIT CODE ALONE.
   line=$(grep -E 'model found' "$TMP/$1.log" | tail -1)
   vars=$(grep -E 'Solving problem with' "$TMP/$1.log" | tail -1)
   printf '  %-10s %s\n' "$1" "${line:-NO VERDICT LINE — the run did not reach SAT}"
   [ -n "$vars" ] && printf '  %-10s %s\n' '' "$vars"
-  return $rc
+  return $yrc
 }
 
 echo "======================================================================"
 echo "LINK (2) — the EMITTED netlist against the SPEC, exhaustively by SAT"
 echo "======================================================================"
 echo "ARTIFACT   $EMITTED  (top $TOP)"
-echo "ARMS       acc  outs[64..95] = acc + (andWord x w XOR sign) + sign"
+echo "ARMS       out  outs[0..31]  = acc + (andWord x w XOR sign) + sign"
 echo "           wsh  outs[32..63] = {w[30:0], x AND load}"
-echo "⭐ outs[0..31] NEED NO ARM: they are the SAME NETS as outs[64..95]"
-echo "   (compiler 19:48, re-verified here: 32/32 identical assigns, o0=o64=n133)."
-echo "   So the acc arm is literally a proof about the readable outputs too."
+echo "           acc  outs[64..95] = acc + (andWord x w XOR sign) + sign"
 echo "SCOPE      the COMBINATIONAL core only. The clocked shell around it (the L2"
 echo "           emission) is not checked here, so this is not a statement about a"
 echo "           machine on a die."
@@ -183,21 +196,34 @@ do_arm() {   # $1 = arm name, $2 = low index, $3 = ref writer
   "$3" 0
   if run_miter "eq_$1"; then
     grep -q 'no model found: SUCCESS' "$TMP/eq_$1.log" || {
-      echo "⛔ exit 0 but NO SUCCESS LINE — refusing to call that a proof."; exit 2; }
+      echo "⛔ exit 0 but NO SUCCESS LINE — refusing to call that a proof."; return 2; }
     echo "  ✅ $1 EQUIVALENT over ALL inputs"
     return 0
   fi
+  grep -q 'model found: FAIL' "$TMP/eq_$1.log" || {
+    echo "  ⛔ $1 COULD NOT RUN — SAT gave no verdict. yosys ended with:"
+    tail -n 2 "$TMP/eq_$1.log" | sed 's/^/     /'
+    return 2
+  }
   echo "  ⛔ $1 NOT EQUIVALENT — a counterexample exists. This is a finding."
   return 1
 }
 
-rc=0
+found=0; norun=0
+arm() {
+  do_arm "$@"
+  case $? in 0) ;; 1) found=1 ;; *) norun=1 ;; esac
+}
 case "$ARM" in
-  acc)  do_arm acc "$ACC_LO" write_ref     || rc=1 ;;
-  wsh)  do_arm wsh "$WSH_LO" write_ref_wsh || rc=1 ;;
-  both) do_arm acc "$ACC_LO" write_ref     || rc=1
-        do_arm wsh "$WSH_LO" write_ref_wsh || rc=1 ;;
-  *) echo "equiv_spec: unknown ARM=$ARM (acc|wsh|both)" >&2; exit 2 ;;
+  out)  arm out 0 write_ref ;;
+  acc)  arm acc "$ACC_LO" write_ref ;;
+  wsh)  arm wsh "$WSH_LO" write_ref_wsh ;;
+  all)  arm out 0 write_ref
+        arm wsh "$WSH_LO" write_ref_wsh
+        arm acc "$ACC_LO" write_ref ;;
+  *) echo "equiv_spec: unknown ARM=$ARM (out|acc|wsh|all)" >&2; exit 2 ;;
 esac
-[ "$rc" = "0" ] && echo "✅ ALL 96 OUTPUTS of the combinational core proved over ALL inputs."
-exit $rc
+[ "$found" = 0 ] || exit 1
+[ "$norun" = 0 ] || exit 2
+[ "$ARM" != all ] || echo "✅ ALL 96 OUTPUTS of the combinational core proved over ALL inputs."
+exit 0
