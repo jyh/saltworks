@@ -81,7 +81,7 @@ jobs:
       # The same on the netlist, by the library's own Verilog of the cells: neither yosys nor ABC is in it, on which the SAT run below stands.
       - name: The signed-off netlist with the memory host runs the same programs, and each of 6 wrong gates is seen
         run: |
-          python3 SaltWorks/Silicon/Sim/host_port/bench.py gates | tee "$RUNNER_TEMP/gates.log" | cut -c1-240
+          PDK="$HOME/.volare/$PDK/sky130A/libs.ref/sky130_fd_sc_hd/verilog" python3 SaltWorks/Silicon/Sim/host_port/bench.py gates | tee "$RUNNER_TEMP/gates.log" | cut -c1-240
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/gates.log"
       - name: Lean
         uses: leanprover/lean-action@v1
