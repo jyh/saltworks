@@ -13,7 +13,8 @@ taken to switch before the rest answers: the cell itself relies on it.
 
 usage: cells.py      PDK: the folder sky130A of open_pdks 8afc8346. NETLIST: the netlist's file; without it it is fetched. All three files are held to
 their hashes. Seconds. exit 0: as it should be · 1: something came out otherwise · 2: it could not look
-WHAT IT IS NOT: a word on time, on the sizes of the transistors, on voltage or on leakage; the wells, the diode and the decoupling cells compute nothing."""
+WHAT IT IS NOT: a word on time, on the sizes of the transistors, on voltage or on leakage; the wells, the diode and the decoupling cells compute nothing. The two supplies and the
+inputs are taken as driven hard: a short between two of them changes no output here, and is not looked for."""
 import collections, hashlib, itertools, os, pathlib, re, sys, urllib.request
 HD = "sky130_fd_sc_hd__"; PWR, GND = "VPWR", "VGND"; X = None
 LIB = "libs.ref/sky130_fd_sc_hd/"; TOP = "tt_um_saltworks_ndf_c32"
