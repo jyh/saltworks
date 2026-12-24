@@ -12,11 +12,12 @@ a Lean datum, with a theorem: on every input they give what the cell's model in
     python3 expand_lean.py               print the file
     python3 expand_lean.py --write       write it
     python3 expand_lean.py --check       exit 1 if the committed file is another one
-    python3 expand_lean.py --self-test   plant three faults; each must show
+    python3 expand_lean.py --self-test   plant six faults; each must show
 
 This script is not trusted. A wrong gate or a wrong model name makes a theorem that
 Lean refuses. What Lean can not see is a row that is left out, so `--check` runs in
-CI, and a row with no model of its name is an error here.
+CI; and a row with no model of its name, a row written twice and a model without its
+`_liberty` theorem are errors here.
 """
 import os
 import sys
@@ -80,8 +81,10 @@ def lean(g):
 
 def generate(table_text, models_text):
     """-> (the Lean file, rows, theorems)"""
-    rows, _ = gate.table(table_text)
-    defs, _ = gate.models(models_text)
+    rows, twice = gate.table(table_text)
+    if twice:
+        raise SystemExit(f"expand_lean: {twice[0]}: the table has this row twice, and the second one wins")
+    defs, proved = gate.models(models_text)
     imp = importer(table_text)
     text, names = [HEAD], []
     for cell, (_, outs) in rows.items():
@@ -93,6 +96,8 @@ def generate(table_text, models_text):
             if not mine:
                 raise SystemExit(f"expand_lean: {cell}: no model of this name in Sky130.lean")
             for model in mine:
+                if model not in proved:
+                    raise SystemExit(f"expand_lean: model {model}: no theorem {model}_liberty in Sky130.lean")
                 args = defs[model][0]
                 name = f"{cell}_{pin}" if many else cell
                 if len(mine) > 1:
@@ -133,12 +138,20 @@ def self_test():
          "def and2_0 : Netlist := [.inp 0, .inp 1, .or 0 1]" in wrong and "def and2_0 : Netlist := [.inp 0, .inp 1, .and 0 1]" in good
          and "value and2_0 2 [A, B] = Cells.and2_0 A B" in wrong)
     seen("a row that is left out changes the file", generate(t.replace(row, ""), m)[0] != good)
-    try:
-        generate(t.replace(row, row + '\n    "zz9_1": ([("t", "buf", "A", None)], ("X", "t")),'), m)
-        seen("a row with no model", False)
-    except SystemExit as e:
-        seen("a row with no model", "zz9_1: no model" in str(e))
-    print(f"expand_lean --self-test: {'OK' if ok else 'FAIL'}, 3 plants")
+    double = row + "\n    " + row
+    model = "theorem and2_0_liberty"
+    assert m.count(model) == 1
+    for what, table, models, want in [
+            ("a row with no model", t.replace(row, row + '\n    "zz9_1": ([("t", "buf", "A", None)], ("X", "t")),'), m, "zz9_1: no model"),
+            ("a row written twice", t.replace(row, double), m, "and2_0: the table has this row twice"),
+            ("a wrong row before the right one", t.replace(row, double.replace('"and"', '"or"', 1)), m, "and2_0: the table has this row twice"),
+            ("a model with no theorem", t, m.replace(model, "theorem and2_0_librty"), "and2_0: no theorem and2_0_liberty")]:
+        try:
+            generate(table, models)
+            seen(what, False)
+        except SystemExit as e:
+            seen(what, want in str(e))
+    print(f"expand_lean --self-test: {'OK' if ok else 'FAIL'}, 6 plants")
     return 0 if ok else 1
 
 
