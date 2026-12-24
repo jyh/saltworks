@@ -108,6 +108,10 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo:ro" "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/rules.py | tee "$RUNNER_TEMP/rules.log"
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/rules.log"
+      - name: No wire of the submitted tile gathers more charge than its gates may bear, and without its diode cells some do
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/antennas.py | tee "$RUNNER_TEMP/antennas.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/antennas.log"
   chip:
     name: the Lean models of the CPU and of its memory host equal their Verilog, and the chip's Verilog its netlist, by SAT
     runs-on: ubuntu-latest

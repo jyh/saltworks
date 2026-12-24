@@ -57,8 +57,10 @@ Three of the seven steps are not plain equalities.
 - **The drawing rules** (widths, distances) say whether the shapes can be made, not what they compute, so they are no step of the chain.
   [`rules.py`](../SaltWorks/Silicon/Formal/lvs/rules.py) (Links, `layout`; 1 to 2 min) asks the submitted file 268 of them, the public ones that Tiny Tapeout's own check asks of every tile, and it keeps
   them all. Not all of them have something to measure here: they read 88 layers, and this tile draws on 20; high voltage, plate capacitors and metal 5 are among those it does not use. Among others,
-  how far poly reaches past a transistor, how far an n-well reaches round a diffusion, how much charge a long wire gathers while it is made, latch-up, and how even the metal is are not among the 268:
+  how far poly reaches past a transistor, how far an n-well reaches round a diffusion, latch-up, and how even the metal is are not among the 268:
   for these there is the word of the flow, and for the foundry's own rules, which are not public, the word of the foundry.
+  How much charge a long wire gathers while it is made is not among them either. [`antennas.py`](../SaltWorks/Silicon/Formal/lvs/antennas.py) (Links, `layout`; half a minute) asks that by the foundry's public table:
+  no net of the tile is above its limit, and the nearest is at 0.90 of it. Without the 129 diode cells that the flow put in, 14 nets would be. The wires at the tile's pins go on in the chip, and that part is not counted.
 - **The rest of the chip.** Nobody has looked here inside the cells of the pads, which come from the foundry and from Efabless, the maker of the ring, nor at which leg of the package a pad is tied
   to. Of the other projects' tiles only the wires that end at them are seen, and of the filler shapes, which only even out the metal, no more than what lies at our tile.
 - **The rest of our tile.** Step 1 is about the CPU. The switch fabric, the MAC cells and their sequencer are in steps 3 to 7 only, which say that they are on the chip as we wrote them.

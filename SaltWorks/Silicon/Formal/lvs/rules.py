@@ -17,7 +17,7 @@ usage: rules.py      klayout and python3 with klayout: both are in the flow's ow
 fetched. Both are held to their hashes. Two minutes. OUT: keep the reports there.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
 WHAT IT IS NOT: all rules of the process. Among others the deck has none on how far poly reaches past a transistor, a diffusion past a gate, or an n-well or an implant round a diffusion; on
-how far a well or poly stands from a diffusion, or how much diffusion or poly lies round a contact; on antennas, on latch-up, on how even the metal is. Five of its names stay unasked, as they do at the
+how far a well or poly stands from a diffusion, or how much diffusion or poly lies round a contact; on antennas (antennas.py asks for those), on latch-up, on how even the metal is. Five of its names stay unasked, as they do at the
 shuttle: metal that is tied to nothing. The foundry's own deck is not public. Nor is it the chip round the tile."""
 import collections, os, pathlib, re, sys, tempfile, urllib.request
 from concurrent.futures import ThreadPoolExecutor
