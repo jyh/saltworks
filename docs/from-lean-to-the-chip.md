@@ -55,7 +55,7 @@ Three of the seven steps are not plain equalities.
 - **The made chip.** Nothing here looks at silicon. The shuttle expects its chips on 2027-03-11.
 - **Time.** Each step takes it that a signal reaches its flip-flop before the next clock. Whether it does is added up beside the chain, in the next section, by delays that a tool worked out.
 - **The drawing rules** (widths, distances) say whether the shapes can be made, not what they compute, so they are no step of the chain.
-  [`rules.py`](../SaltWorks/Silicon/Formal/lvs/rules.py) (Links, `layout`; 2 min) asks the submitted file 268 of them, the public ones that Tiny Tapeout's own check asks of every tile, and it keeps
+  [`rules.py`](../SaltWorks/Silicon/Formal/lvs/rules.py) (Links, `layout`; 1 to 2 min) asks the submitted file 268 of them, the public ones that Tiny Tapeout's own check asks of every tile, and it keeps
   them all. Not all of them have something to measure here: they read 88 layers, and this tile draws on 20; high voltage, plate capacitors and metal 5 are among those it does not use. Among others,
   how far poly reaches past a transistor, how far an n-well reaches round a diffusion, how much charge a long wire gathers while it is made, latch-up, and how even the metal is are not among the 268:
   for these there is the word of the flow, and for the foundry's own rules, which are not public, the word of the foundry.
@@ -71,7 +71,7 @@ Three of the seven steps are not plain equalities.
 
 ## Beside the chain: when the pins change, when a host may read them, and whether the tile is in time
 
-[`times.py`](../SaltWorks/Silicon/Formal/lvs/times.py) (Links, job `layout`; 1 to 2 min) adds up the delays from the clock's pad through the chip and our tile to each pad, and from
+[`times.py`](../SaltWorks/Silicon/Formal/lvs/times.py) (Links, job `layout`; under 1 min) adds up the delays from the clock's pad through the chip and our tile to each pad, and from
 each input's pad to the flip-flops, in the nine corners that the chip's flow asks: how fast the transistors came out, how hot, what supply, what wires. Three of the nine, in ns, at the pads:
 
 | | slowest (100 C, 1.60 V) | typical (25 C, 1.80 V) | fastest (-40 C, 1.95 V) |
