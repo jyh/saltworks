@@ -5,7 +5,8 @@ lvs.py proves that the shapes are the netlist's; it says nothing of a wire that 
 deck that Tiny Tapeout's own check of every tile runs (sky130A_mr.drc, release 2026.03.30), with the switches and the one thread that it uses. The shuttle took this release two months
 after our tile was submitted; it asks more than the one before.
 A run of a deck that marks no place proves little by itself: with none of its switches on it ends just as well, and on an empty layout too. So the rules that were asked are counted, and
-the shapes that the deck read are held, layer by layer, against the shapes of the file. And a wire at a slant passes the deck, which looks at the corners of a shape and not at its
+the shapes that the deck read are held, layer by layer, against the shapes of the file: for the contacts and vias the very number, for the others no fewer, since KLayout cuts a shape with
+many corners into several. The layers of the file that the deck never reads are named in the output. And a wire at a slant passes the deck, which looks at the corners of a shape and not at its
 direction: the direction of every edge is looked at here.
 CONTROLS: a window of the tile, 30 um wide, as it is, and once more with ten faults at ten places: a wire too thin, two wires too close, a via with too little metal round it, a via too long,
 a contact on no wire, a piece of metal too small, a filler cell gone, a strip of poly too thin, a shape off the grid and a wire at a slant. Each must be marked at its place by the rule of
@@ -14,8 +15,9 @@ its own name and by no other, and nothing may be marked elsewhere.
 usage: rules.py      klayout and python3 with klayout: both are in the flow's own container, see .github/workflows/links.yml. OAS, DECK: the layout and the deck; without them they are
 fetched. Both are held to their hashes. Two minutes. OUT: keep the reports there.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
-WHAT IT IS NOT: all rules of the process. The deck has no rule on how far poly reaches past a transistor, on antennas, on latch-up or on how even the metal is; 17 of its names stay unasked,
-as they do at the shuttle: contacts in the shape of a ring, which the tile does not draw, and metal that is tied to nothing. The foundry's own deck is not public. Nor is it the chip round the tile."""
+WHAT IT IS NOT: all rules of the process. Among others the deck has none on how far poly reaches past a transistor, a diffusion past a gate, or an n-well or an implant round a diffusion; on
+how far a well or poly stands from a diffusion, or how much diffusion or poly lies round a contact; on antennas, on latch-up, on how even the metal is. Five of its names stay unasked, as they do at the
+shuttle: metal that is tied to nothing. The foundry's own deck is not public. Nor is it the chip round the tile."""
 import collections, os, pathlib, re, sys, tempfile, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 try: import klayout.db as db, klayout.rdb as rdb
@@ -24,8 +26,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent)); import lvs
 from lvs import TOP, Blind, put, take
 DECK_URL = "https://raw.githubusercontent.com/TinyTapeout/tt-support-tools/99c4347235617ea2d093e1cb466e703728c198ad/precheck/tech-files/sky130A_mr.drc"
 DECK = "86e259de63a31934e59f6eebfdb201ad039ab63ae80ad88282d63db5621d1969"
-ASKED = {"feol": 101, "beol": 80, "offgrid": 75}       # the parts of the deck, and how many rules each asks with the shuttle's switches
-UNASKED = {"m%d.x" % n for n in range(1, 6)} | {"MR_mcon.CON.1", "MR_mcon.WID.2", "MR_mcon.WID.3"} | {v + e for v in ("via.3", "via2.3", "via4.3") for e in ("", "_a", "_b")}
+ASKED = {"feol": 101, "beol": 92, "offgrid": 75}       # the parts of the deck, and how many rules each asks with the shuttle's switches. The shuttle sets no `seal`, and the deck takes that for yes
+UNASKED = {"m%d.x" % n for n in range(1, 6)}
 CUTS = {(m, 44) for m in range(66, 71)}                # the contacts and the vias; KLayout cuts a shape with many corners into several, and never one of these
 POLY, MCON, M1, VIA, M2 = (66, 20), (67, 44), (68, 20), (68, 44), (69, 20)
 WINDOW = db.Box(60000, 60000, 90000, 90000)
@@ -75,9 +77,10 @@ def window(ly):
         for x in [x for x in s.each() if not x.bbox().touches(WINDOW)]: s.erase(x)
     y.delete_cells([c.cell_index() for c in y.top_cells() if c.cell_index() != top.cell_index()]); return y
 def slants(ly):
-    """how many edges of shapes are neither level nor upright nor halfway between"""
+    """how many edges of shapes are neither level nor upright nor halfway between; a cell may be turned by right angles only, and not scaled"""
     n = 0
     for c in ly.each_cell():
+        if any(i.is_complex() for i in c.each_inst()): raise Blind("%s holds a cell at a slant or to another scale" % c.name)
         for l in ly.layer_indexes():
             r = db.Region(); r.insert(c.shapes(l)); n += r.edges().with_angle(db.Edges.OrthoDiagonalEdges, True).count()
     return n
@@ -109,6 +112,13 @@ def other(read, ly):
         i = ly.find_layer(*l); mine = 0 if i is None else sum(not s.shape().is_text() for s in top.begin_shapes_rec(i))
         if (n != mine) if l in CUTS or not mine else n < mine: out.append("%d/%d: %d of %d" % (*l, n, mine))
     return ", ".join(out)
+def never(read, ly):
+    """the layers of the file, with their count of shapes, that no part of the deck reads"""
+    out = []
+    for i in ly.layer_indexes():
+        k = ly.get_info(i); n = sum(not s.shape().is_text() for s in ly.top_cell().begin_shapes_rec(i))
+        if n and (k.layer, k.datatype) not in read: out.append("%d/%d: %d" % (k.layer, k.datatype, n))
+    return ", ".join(sorted(out, key=lambda s: tuple(map(int, s.split(":")[0].split("/")))))
 def main(w):
     good = True
     def tell(ok, title, what):
@@ -131,6 +141,7 @@ def main(w):
         said = [asked(n), *("%s read other shapes than the file has: %s" % (p, other(got[n, p][2], y)) for p in ASKED if other(got[n, p][2], y)), places(marks[n])]; read = got[n, "beol"][2]
         fine = "%d rules asked, no place marked; %d shapes read on %d layers" % (sum(ASKED.values()), sum(read.values()), sum(v > 0 for v in read.values()))
         tell(not any(said), title, "; ".join(s for s in said if s) or fine)
+    print("    the layers of the file that the deck never reads, with their shapes: %s" % (never({l for p in ASKED for l in got["chip", p][2]}, ly) or "none"))
     tell(slants(ly) == 0, "every edge is level, upright or halfway between", "%d edges are not" % slants(ly))
     near = [db.Box(*box).enlarged(1000, 1000) for _, box, _, _ in FAULTS]; seen = collections.defaultdict(set); stray = []
     if any(a.touches(b) for k, a in enumerate(near) for b in near[:k]): raise Blind("two faults are at one place")
