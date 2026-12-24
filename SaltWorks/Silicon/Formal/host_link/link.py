@@ -3,11 +3,13 @@
 
 WHAT IS PROVED: from equal registers and equal inputs, the next value of each of the eleven registers and the seven outputs of the Verilog
 EQUAL those of port_lean.v, the module that PortPrint.lean prints (emit.lean writes it). That holds for EVERY state and input, with rst_n 1. The kernel has checked
-that what is printed means HostPort.lean's design (`prints`). Two machines with equal transitions and outputs, started from one state, agree in
+that the printed module means HostPort.lean's design (`printed_design`), by Verilog's rules as PortPrint.lean says them; rules.py tests those. Two machines with equal transitions and outputs, started from one state, agree in
 every clock. yosys cuts the registers open (`expose -evert-dff`) and builds the miter, ABC's `iprove` decides it. Every register, output and
 input is placed or the script refuses, and the free bits of the miter are its inputs and nothing else.
 A second question, with rst_n 0: the design goes to LOOK, clock 0, with no request, and `mem_valid` is low in that clock.
-CONTROLS: 20 faults put into the Verilog, 2 into the printed Lean, 2 for the reset: each must be found NOT equal.
+The proof in PortPrint.lean speaks of wires by number, so the text must not give one name to two: yosys takes a name that is declared twice for one
+wire and says nothing. The script refuses such a text first.
+CONTROLS: 20 faults put into the Verilog, 2 into the printed Lean, 2 for the reset: each must be found NOT equal. And one name given to two wires must be seen.
 usage: link.py PORT_LEAN.v SCRATCH      a few seconds; the questions run side by side"""
 import os, re, subprocess, sys
 from multiprocessing import Pool
@@ -28,6 +30,10 @@ def sh(*a):
     p = subprocess.run(a, capture_output=True, text=True, timeout=60)
     if p.returncode: raise RuntimeError("FAILED: %s\n%s" % (" ".join(a)[:300], (p.stdout + p.stderr)[-1500:]))
     return p.stdout
+def twice(text):
+    """-> the names that a printed module declares or assigns more than once"""
+    lists = re.findall(r"\bwire \[\d+:0\] (\w+)", text), re.findall(r"^  assign (\w+) =", text, re.M)
+    return sorted({n for l in lists for n in l if l.count(n) > 1})
 def ask(job):
     """-> (name, verdict, what was compared). `kind` is run or reset"""
     k, name, gold, gate, kind = job; D = os.path.join(S, "q%d" % k); os.makedirs(D, exist_ok=True); open(D + "/gold.v", "w").write(gold); open(D + "/gate.v", "w").write(gate)
@@ -65,7 +71,10 @@ def ask(job):
     if (kind == "run" and len(free) != want) or not {f.split("[")[0] for f in free} <= names or not io or io.group(2) != "1" or int(io.group(1)) != want: v = "NO VERDICT (free bits %d, inputs %s, wanted %d)" % (len(free), io and io.group(1), want)
     return name, v, "%d comparisons, %d bits in" % (len(eq), want)
 if __name__ == "__main__":
-    os.makedirs(S, exist_ok=True); g = open(here + "/rv32i_port.v").read(); l = open(lean).read(); jobs = [("rv32i_port.v and HostPort.lean", g, l, "run"), ("in reset: to LOOK, clock 0, no request, mem_valid low", g, l, "reset")]; want = ["EQUAL", "EQUAL"]
+    os.makedirs(S, exist_ok=True); g = open(here + "/rv32i_port.v").read(); l = open(lean).read()
+    if twice(l): sys.exit("REFUSED: names given twice: %s" % twice(l))
+    assert l.count(" n6 =") == 1 and twice(l.replace(" n6 =", " n5 =")) == ["n5"], "the check of the names is blind"
+    jobs = [("rv32i_port.v and HostPort.lean", g, l, "run"), ("in reset: to LOOK, clock 0, no request, mem_valid low", g, l, "reset")]; want = ["EQUAL", "EQUAL"]
     for f, kind in (FAULT, "run"), (RESETFAULT, "reset"):
         for n, (a, b) in f.items(): assert g.count(a) == 1, a; jobs.append((n, g.replace(a, b), l, kind)); want.append("NOT EQUAL")
     for n, (a, b) in LEANFAULT.items(): assert l.count(a) >= 1, a; jobs.append((n, g, l.replace(a, b), "run")); want.append("NOT EQUAL")
