@@ -14,7 +14,7 @@ trap 'find "${W:?}" -delete' EXIT
 # there is a state for every input. These words are read BEFORE the first line of Miter.lean, so nothing that stands there (an instance, a notation) can
 # change what they mean; after it come only the names of what it proves, asked of a circuit put together from its gates and its output as `read` does it.
 # NOT SEEN, and nobody writes them by accident: a `variable` left open at the end of Miter.lean that brings a false assumption, and a macro there that
-# gives the word `example` another meaning.
+# gives a word of the two questions in `after`, below, another meaning.
 cat > "$W/before" <<'EOF'
 def Said.val (a : Nat → Bool) (x : Nat) : Bool := a (x / 2) == (x % 2 == 0)
 def Said.Runs (gates : List (Nat × Nat × Nat)) (a : Nat → Bool) : Prop := a 0 = false ∧ ∀ q ∈ gates, a q.1 = (Said.val a q.2.1 && Said.val a q.2.2)
