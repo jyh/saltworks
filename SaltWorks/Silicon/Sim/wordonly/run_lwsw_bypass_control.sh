@@ -27,8 +27,9 @@ echo "ARM A (shipped)  L-FAIL count = $A"; grep -E 'ALL PASS|RED:' "$T/a.out" ||
 echo "ARM B (mutated)  L-FAIL count = $B"; grep -E 'ALL PASS|RED:' "$T/b.out" || true
 grep -o 'st_data=[0-9a-fx]*' "$T/b.out" | head -1 | sed 's/^/ARM B store data: /'
 grep -o 'instr=[0-9a-fx]*'   "$T/b.out" | head -1 | sed 's/^/ARM B instr:      /'
-if [ "$A" -eq 0 ] && [ "$B" -gt 0 ]; then
+# No FAIL line is not a pass: a simulation that died has none. The shipped arm must end with the bench's own word.
+if [ "$A" -eq 0 ] && grep -qxF '==> ALL PASS (7/7)' "$T/a.out" && [ "$B" -gt 0 ]; then
   echo "BYPASS_CONTROL=PASS (shipped green, mutation RED — the bench discriminates)"; exit 0
 else
-  echo "BYPASS_CONTROL=FAIL (A=$A B=$B — a green here would be meaningless)"; exit 1
+  echo "BYPASS_CONTROL=FAIL (A=$A B=$B, or the shipped arm did not end with ALL PASS — a green here would be meaningless)"; exit 1
 fi

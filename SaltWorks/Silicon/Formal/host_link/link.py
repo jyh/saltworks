@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""The SAT link from HostPort.lean to rv32i_port.v.
+
+WHAT IS PROVED: from equal registers and equal inputs, the next value of each of the eleven registers and the seven outputs of the Verilog
+EQUAL those of port_lean.v, the module that PortPrint.lean prints (emit.lean writes it). That holds for EVERY state and input, with rst_n 1. The kernel has checked
+that what is printed means HostPort.lean's design (`prints`). Two machines with equal transitions and outputs, started from one state, agree in
+every clock. yosys cuts the registers open (`expose -evert-dff`) and builds the miter, ABC's `iprove` decides it. Every register, output and
+input is placed or the script refuses, and the free bits of the miter are its inputs and nothing else.
+A second question, with rst_n 0: the design goes to LOOK, clock 0, with no request, and `mem_valid` is low in that clock.
+CONTROLS: 20 faults put into the Verilog, 2 into the printed Lean, 2 for the reset: each must be found NOT equal.
+usage: link.py PORT_LEAN.v SCRATCH      a few seconds; the questions run side by side"""
+import os, re, subprocess, sys
+from multiprocessing import Pool
+here = os.path.dirname(os.path.abspath(__file__)); lean, S = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+REGS = dict(mode=4, t=2, job=2, req=1, we=4, fetch=1, a0=8, a1=8, a2=8, x=32, d=32); IN = dict(uo=8, uio=2, mem_ready=1, mem_rdata=32)
+OUT = dict(ui=8, mem_valid=1, mem_instr=1, mem_addr=32, mem_wdata=32, mem_wstrb=4, at_look=1)
+ALIAS = {"sx": ("x", "", 32), "mem_wdata": ("d", "", 32), "mem_wstrb": ("we", "", 4), "mem_valid": ("req", "", 1)}      # other names of a register in the cut-open module
+FAULT = {"lb as lbu": ("{24{sign & byt[7]}}", "{24{1'b0}}"), "lh as lhu": ("{16{sign & half[15]}}", "{16{1'b0}}"), "the lane of a byte from bit 1 alone": ("x[0] ? half[15:8]", "1'b0 ? half[15:8]"),
+    "a store writes the whole word": ("4'b0001 << x[1:0]", "4'b1111"), "a store's address from the load's field": ("store ? d[11:7] : d[24:20]", "d[24:20]"), "no jal x0,-4 after a store": ("mode <= BACK; job <= DONE;", "mode <= LOOK; job <= DONE;"),
+    "sra shifts in zeros": ("wire signed [31:0] sx", "wire [31:0] sx"), "rs1 and rs2 changed about": ("PK1:     word = {7'h00, d[19:15]", "PK1:     word = {7'h00, d[24:20]"), "the result to the wrong register": ("{20'h00002, d[11:7], 7'h03}", "{20'h00002, d[19:15], 7'h03}"),
+    "jal x0,-12 is -8": ("32'hFF5FF06F", "32'hFF9FF06F"), "every load is this host's": ("(d[6:0] == 7'h03 && d[13:12] != 2'd3 && d[14:12] != 3'd6)", "(d[6:0] == 7'h03)"), "srl is taken for sra": (" && d[31:25] == 7'h20)", ")"), "the halves of sh": ("{2{a1, a0}}", "{2{a0, a1}}"),
+    "a store takes a load's code": ("fetch <= uio == 2'd1", "fetch <= uio != 2'd0"), "a store does not wait for its answer": ("LOOK:  if (req) mode <= BACK;", "LOOK:  if (1'b0) mode <= BACK;"), "a load or a fetch does not wait": ("BACK:  if (req) mode <= AGAIN;", "BACK:  if (1'b0) mode <= AGAIN;"),
+    "a load is given in the clock of its request": ("mode <= req ? AGAIN : PUT;", "mode <= PUT;"), "the request stays up after the answer": ("if (go) begin\n      req <= 1'b0;", "if (go) begin\n      req <= job == RESULT && t == 2'd0;"),
+    "a load asks twice": ("if (shift) x <= sra;", "if (shift) x <= sra; else if (!req) begin req <= 1'b1; end"), "a load is called a fetch": ("job == WORD;", "job != DONE;")}
+LEANFAULT = {"Lean: sra shifts in zeros": ("$signed(", "("), "Lean: jal x0,-4 is -8": ("32'hffdff06f", "32'hff9ff06f")}
+RESETFAULT = {"the port asks in reset": ("assign mem_valid = rst_n && req;", "assign mem_valid = req;"), "a request outlives the reset": ("t <= 2'd0; req <= 1'b0; end", "t <= 2'd0; end")}
+def sh(*a):
+    p = subprocess.run(a, capture_output=True, text=True, timeout=60)
+    if p.returncode: raise RuntimeError("FAILED: %s\n%s" % (" ".join(a)[:300], (p.stdout + p.stderr)[-1500:]))
+    return p.stdout
+def ask(job):
+    """-> (name, verdict, what was compared). `kind` is run or reset"""
+    k, name, gold, gate, kind = job; D = os.path.join(S, "q%d" % k); os.makedirs(D, exist_ok=True); open(D + "/gold.v", "w").write(gold); open(D + "/gate.v", "w").write(gate)
+    sh("yosys", "-q", "-p", "read_verilog -sv %s/gold.v; hierarchy -top rv32i_port; proc; flatten; opt_clean -purge; dffunmap; expose -evert-dff; opt_clean -purge; rename -top gold_exp; write_verilog -noattr %s/exp.v" % (D, D))
+    exp = re.sub(r"(?s)\bfunction\b.*?\bendfunction\b", "", open(D + "/exp.v").read()); head = set(re.search(r"module gold_exp\((.*?)\);", exp, re.S).group(1).replace(",", " ").split())      # a `function` in the text has inputs of its own
+    ports = [q for q in re.findall(r"^\s*(input|output)\s*(?:\[(\d+):0\])?\s*(\\\S+|\w+)\s*;", exp, re.M) if q[2] in head]
+    if len(ports) != len(head) or len({q[2] for q in ports}) != len(head): raise RuntimeError("REFUSED: %d ports read of %d" % (len(ports), len(head)))
+    conn, eq, seen, wires, inner = [], [], set(), [], []
+    for way, hi, nm in ports:
+        b = nm.lstrip("\\"); f, _, kindp = b.rpartition(".")
+        if kindp == "c" and f: continue                                                                         # the clock of a flop, an output
+        if f:
+            f, bit, size = ALIAS.get(f, (f, "", REGS.get(f)))
+            if f not in REGS or int(hi or 0) + 1 != size: raise RuntimeError("REFUSED: cannot place the port %s" % b)
+            if kindp == "q": conn.append(".\\%s (s_%s%s)" % (b, f, bit)); seen.add(f) if not bit else None
+            elif kindp == "d": v = "g_" + b.replace(".", "_"); wires.append("wire [%s:0] %s;" % (hi or 0, v)); conn.append(".\\%s (%s)" % (b, v)); eq.append((v, "n_" + f + bit))
+            else: raise RuntimeError("REFUSED: port %s" % b)
+        elif b in OUT: v = "g_" + b; wires.append("wire [%s:0] %s;" % (hi or 0, v)); conn.append(".%s(%s)" % (b, v)); eq.append((v, "m_" + b))
+        elif b in IN: conn.append(".%s(%s)" % (b, b))
+        elif b == "rst_n": conn.append(".rst_n(1'b%d)" % (kind == "run"))
+        elif b == "clk": conn.append(".clk(1'b0)")
+        elif way == "output": inner.append(b)                                                                  # a wire inside, shown by `expose`; not compared
+        else: raise RuntimeError("REFUSED: unknown input %s" % b)
+    if seen != set(REGS) or {"n_" + r for r in REGS} | {"m_" + o for o in OUT} != {b.split("[")[0] for _, b in eq}: raise RuntimeError("REFUSED: a register or an output is not compared: %s" % sorted(eq))
+    at = {b: v for v, b in eq}
+    if kind == "reset": bad = "!(%s == 4'd0 && %s == 2'd0 && %s == 1'd0 && %s == 1'd0)" % tuple(at[k] for k in ("n_mode", "n_t", "n_req", "m_mem_valid"))
+    else: bad = "!(%s)" % " && ".join("(%s == %s)" % e for e in eq)
+    t = ["module miter(" + ", ".join(["input wire [%d:0] s_%s" % (n - 1, r) for r, n in REGS.items()] + ["input wire [%d:0] %s" % (n - 1, i) for i, n in IN.items()]) + ", output wire bad);"] + wires
+    t += ["wire [%d:0] n_%s;" % (n - 1, r) for r, n in REGS.items()] + ["wire [%d:0] m_%s;" % (n - 1, o) for o, n in OUT.items()] + ["gold_exp g(%s);" % ", ".join(conn)]
+    t += ["port_lean m(%s);" % ", ".join([".s_%s(s_%s), .n_%s(n_%s)" % (r, r, r, r) for r in REGS] + [".%s(%s)" % (i, i) for i in IN] + [".%s(m_%s)" % (o, o) for o in OUT]), "assign bad = %s;" % bad, "endmodule"]
+    open(D + "/miter.v", "w").write("\n".join(t) + "\n")
+    log = sh("yosys", "-p", "read_verilog %s/exp.v %s/gate.v %s/miter.v; hierarchy -check -top miter; proc; flatten; opt_clean; check -assert; techmap; opt -fast; aigmap; opt_clean; write_aiger %s/q.aig" % (D, D, D, D))
+    free = re.findall(r"Treating undriven bit miter\.\\?(\S+)", log); names = {"s_" + r for r in REGS} | set(IN); want = sum(REGS.values()) + sum(IN.values()); abc = sh("yosys-abc", "-c", "read %s/q.aig; print_stats; strash; iprove" % D); io = re.search(r"i/o =\s*(\d+)/\s*(\d+)", abc)
+    v = "EQUAL" if re.search(r"^UNSATISFIABLE", abc, re.M) else "NOT EQUAL" if re.search(r"^SATISFIABLE", abc, re.M) else "NO VERDICT"
+    if (kind == "run" and len(free) != want) or not {f.split("[")[0] for f in free} <= names or not io or io.group(2) != "1" or int(io.group(1)) != want: v = "NO VERDICT (free bits %d, inputs %s, wanted %d)" % (len(free), io and io.group(1), want)
+    return name, v, "%d comparisons, %d bits in" % (len(eq), want)
+if __name__ == "__main__":
+    os.makedirs(S, exist_ok=True); g = open(here + "/rv32i_port.v").read(); l = open(lean).read(); jobs = [("rv32i_port.v and HostPort.lean", g, l, "run"), ("in reset: to LOOK, clock 0, no request, mem_valid low", g, l, "reset")]; want = ["EQUAL", "EQUAL"]
+    for f, kind in (FAULT, "run"), (RESETFAULT, "reset"):
+        for n, (a, b) in f.items(): assert g.count(a) == 1, a; jobs.append((n, g.replace(a, b), l, kind)); want.append("NOT EQUAL")
+    for n, (a, b) in LEANFAULT.items(): assert l.count(a) >= 1, a; jobs.append((n, g, l.replace(a, b), "run")); want.append("NOT EQUAL")
+    with Pool(4) as pool: res = pool.map_async(ask, [(k, *j) for k, j in enumerate(jobs)], 1).get(100)
+    bad = 0
+    for (n, v, c), w, j in zip(res, want, jobs): ok = v == w; bad += not ok; print("%s %s %s: %s; %s" % ("ok  " if ok else "FAIL", "control," if w != "EQUAL" else "       ", n, "PROVED" if v == "EQUAL" and j[3] == "reset" else v, c))
+    print("%d questions, %d not as they should be; %s" % (len(jobs), bad, sh("yosys", "-V").split(" (")[0])); sys.exit(bad > 0)
