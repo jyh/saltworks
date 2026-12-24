@@ -4,7 +4,7 @@
 pads.py speaks of the chip's pads and means the ports of the frame, gpio_in[k] and so on; frame.py looks at the wires inside the frame. This is the way that is left: from the 887 ports
 to the pads' own cells, in the file that went to the foundry, against the ring's public netlist (Efabless, Caravel openframe).
 HOW: as in frame.py. The wires are the ring's own metal 1 to 5 with the vias between, the frame's own drawing at the chip's top, and the slices that carry the supplies from one pad to the
-next; the ends are the pins of the 116 macros: 44 pads, the reset pad and its buffer, 18 supply pads, 4 corners, 45 cells that give a constant, the power-on reset, the number of the project, and the
+next, none of which has a contact from metal 1 down; the ends are the pins of the 116 macros: 44 pads, the reset pad and its buffer, 18 supply pads, 4 corners, 45 cells that give a constant, the power-on reset, the number of the project, and the
 frame itself. Each macro has its one place in the netlist, no wire has two names, each net is whole and reaches each of its pins; and five pictures touch no wire.
 PADS: in that netlist each of the 44 pads serves one number k with all the pins that a user's chip has: IN is gpio_in[k], OUT is gpio_out[k], and so for the others, 26 in all, and PAD is gpio[k].
 CONTROLS: four faults in the drawing and three in the netlist; each must be refused in the words that belong to it.
@@ -21,6 +21,7 @@ from lvs import Blind
 METAL = (68, 69, 70, 71, 72); VIA = METAL[:-1]; FRAME = "openframe_project_wrapper"; RING = "chip_io_openframe"; TOP = "caravel_openframe"
 URL = "https://raw.githubusercontent.com/efabless/caravel/27cbe49c90ba5362ad52c9968dd98e035c30c74f/verilog/gl/"
 FILES = {RING + ".v": "5e23a082984e9c7585dee6ba291c687653f43359a93b9e63aa99f4b2fdf3a83e", TOP + ".v": "c3d7da48e31f67cf0afc0f47d86ded59aa8c4edf2381d14cb982edc517826ae3"}
+DOWN = (METAL[0] - 1, 44)      # the contacts from metal 1 down: the wires here have none, so nothing can join two of them below metal 1
 SLICE = re.compile(r"chip_io_gpio_connects_|sky130_ef_io__(com_bus|connect|disconnect)_\w*slice_")
 PAD = "sky130_ef_io__gpiov2_pad"; APART = ("the frame",); INNER = ("ring.xres_vss_loop", "ring.xresloop")       # two wires of the ring that have a label and are no port
 def fetch(name):
@@ -35,8 +36,12 @@ class Ring(frame.Drawing):
         top, ring = one(TOP), one(RING); at = {macros.plain(i.cell.name): i for i in top.each_inst()}
         if set(at) != {RING, FRAME} or any(i.is_regular_array() or i.is_complex() for i in at.values()): raise Blind("the chip's top holds %s" % sorted(at))
         self.ly = ly; self.w = w = ly.create_cell("the ring"); self.insts = []; self.kind = []; self.slices = [];  here = at[RING].trans; pictures = []
+        def bare(c, deep):
+            if not db.Region(c.begin_shapes_rec(ly.layer(*DOWN)) if deep else c.shapes(ly.layer(*DOWN))).is_empty(): raise Blind("%s has a contact from metal 1 down, and that is not asked" % c.name)
+        if db.Region(one(PAD).begin_shapes_rec(ly.layer(*DOWN))).is_empty(): raise Blind("the contacts from metal 1 down were not read")
         def put(c, t, own=None):
             """the metal and the vias of this cell are wires; OWN: without the cells in it, and its labels with this before the name, for the ring and the chip's top use one name for two nets"""
+            bare(c, own is None)
             for l in [(k, 20) for k in METAL] + [(k, 44) for k in VIA]:
                 l = ly.layer(*l)
                 for s in c.begin_shapes_rec(l) if own is None else (): w.shapes(l).insert(s.shape(), db.ICplxTrans(t) * s.trans())
@@ -58,7 +63,7 @@ class Ring(frame.Drawing):
                     if SLICE.match(n): put(i.cell, t); self.slices.append(i.cell.bbox().transformed(t))
                     elif named[n]: self.insts.append(w.insert(db.CellInstArray(i.cell.cell_index(), t))); self.kind.append(n)
                     else: pictures.append((n, db.CellInstArray(i.cell.cell_index(), t)))
-        f = at[FRAME].cell; inside = db.Region([i.bbox().transformed(at[FRAME].trans) for i in f.each_inst()]); f.clear_insts(); self.insts.append(w.insert(db.CellInstArray(f.cell_index(), at[FRAME].trans))); self.kind.append(FRAME)       # of the frame its own wires: those that reach its edge
+        f = at[FRAME].cell; bare(f, False); inside = db.Region([i.bbox().transformed(at[FRAME].trans) for i in f.each_inst()]); f.clear_insts(); self.insts.append(w.insert(db.CellInstArray(f.cell_index(), at[FRAME].trans))); self.kind.append(FRAME)       # of the frame its own wires: those that reach its edge
         self.pictures = sorted(n for n, _ in pictures); self.real = len(self.insts); self.insts += [w.insert(i) for _, i in pictures]; self.kind += [n for n, _ in pictures]
         near = db.Region([i.bbox() for i, k in zip(self.insts, self.kind) if k != FRAME]); wires = [db.Region(w.shapes(ly.layer(k, 20))) for k in METAL]
         if inside.is_empty() or not all(x.interacting(inside).is_empty() for x in [near] + wires): raise Blind("the ring reaches a macro inside the frame")
@@ -137,11 +142,11 @@ def fault(k):
 def main(w):
     global DRAWING, NET, OF
     texts = [fetch(n + ".v") for n in (RING, TOP)]; NET = netlist(*texts); good = True
-    c = DRAWING = Ring(macros.chip(w, [(k, d) for k in METAL for d in (20, 5, 16)] + [(k, 44) for k in (METAL[0] - 1,) + VIA]))
+    c = DRAWING = Ring(macros.chip(w, [(k, d) for k in METAL for d in (20, 5, 16)] + [(k, 44) for k in VIA] + [DOWN]))
     def tell(ok, title, what):
         nonlocal good; good &= ok; print("%s %-66s %s" % ("ok " if ok else "BAD", title, what), flush=True)
     def shown(bad): return "%d: %s" % (len(bad), "; ".join(bad[:2]))
-    first = c.look(); bad, what, OF = frame.compare(first, NET, APART); tell(not bad, "THE WIRES FROM THE FRAME TO THE PADS ARE THE NETLIST", shown(bad) if bad else what + "; %d slices are wires; %d pictures touch none" % (len(c.slices), len(c.pictures)))
+    first = c.look(); bad, what, OF = frame.compare(first, NET, APART); bad += [] if what.endswith(", 4 of them without a pin's label, for 1 pins") else ["the wires that end at a piece without a label are not the 4 that are known: " + what]; tell(not bad, "THE WIRES FROM THE FRAME TO THE PADS ARE THE NETLIST", shown(bad) if bad else what + "; %d slices are wires; %d pictures touch none" % (len(c.slices), len(c.pictures)))
     bad, what = numbers(*NET[:2]); tell(not bad, "EACH PAD SERVES ONE NUMBER WITH ALL ITS PINS", shown(bad) if bad else what)
     for change, title, want, rule in OTHER:
         cells, same, labels = netlist(*texts); change(cells, same); said, _, _ = frame.compare(first, (cells, same, labels), APART); tell(any(re.search(want, b) for b in said), "fault: " + title, shown(said))
