@@ -99,6 +99,8 @@ jobs:
         run: |
           python3 SaltWorks/Silicon/Formal/host_link/link.py SaltWorks/Silicon/Formal/host_link/port_lean.v "$RUNNER_TEMP/host" | tee "$RUNNER_TEMP/host.log"
           grep -q '^26 questions, 0 not as they should be' "$RUNNER_TEMP/host.log"
+      - name: A net with two drivers is refused by the script that every checker here asks
+        run: sh SaltWorks/Silicon/Formal/one_driver_test.sh
       - name: Lean
         uses: leanprover/lean-action@v1
         with:
@@ -118,7 +120,7 @@ jobs:
       - name: The MAC cell as submitted does what its specification says, and a cell with one fault does not
         run: |
           sh SaltWorks/Silicon/Formal/mac_cell/run_mac_cell.sh | tee "$RUNNER_TEMP/mac.log"
-          grep -qx 'MAC CELL PROVEN; 14 planted faults REFUSED' "$RUNNER_TEMP/mac.log"
+          grep -qx 'MAC CELL PROVEN; 20 planted faults REFUSED' "$RUNNER_TEMP/mac.log"
       - name: The MAC core that Lean printed computes the arithmetic, and a core with one fault does not
         run: |
           LIB=$(find "$HOME/.volare" -path '*sky130A*' -name sky130_fd_sc_hd__tt_025C_1v80.lib -print -quit); export LIB
@@ -128,11 +130,11 @@ jobs:
         run: |
           OUT="$RUNNER_TEMP/w5" sh SaltWorks/Silicon/Formal/refine_w5/run_w5.sh | tee "$RUNNER_TEMP/w5.log" | cut -c1-400
           grep -qx 'W5 PROVEN; mutant control REFUSED' "$RUNNER_TEMP/w5.log"
-      # Both runs above end with ABC's word UNSATISFIABLE. Here a second solver proves the same two miters and leaves a proof, and the
-      # checker of Lean's library, which has a theorem on what its yes means, takes it.
+      # The two runs above end with ABC's word UNSATISFIABLE, on two miters and on one clock question for each side of the second. Here a second
+      # solver proves the same four and leaves a proof, and the checker of Lean's library, which has a theorem on what its yes means, takes it.
       - name: The certificate's own test, faults among its arms
         run: SaltWorks/Silicon/Formal/certificate/run_certificate.sh --selftest
-      - name: Both verdicts again, each with a certificate that a proved checker takes
+      - name: The four verdicts again, each with a certificate that a proved checker takes
         run: |
-          SaltWorks/Silicon/Formal/certificate/run_certificate.sh "$RUNNER_TEMP/link/link.aig" "$RUNNER_TEMP/w5/w5.aig" | tee "$RUNNER_TEMP/certificate.log"
-          [ "$(grep -c ': CHECKED: ' "$RUNNER_TEMP/certificate.log")" = 2 ]
+          SaltWorks/Silicon/Formal/certificate/run_certificate.sh "$RUNNER_TEMP/link/link.aig" "$RUNNER_TEMP/w5/w5.aig" "$RUNNER_TEMP/w5/clk_net.aig" "$RUNNER_TEMP/w5/clk_rtl.aig" | tee "$RUNNER_TEMP/certificate.log"
+          [ "$(grep -c ': CHECKED: ' "$RUNNER_TEMP/certificate.log")" = 4 ]
