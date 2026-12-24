@@ -67,13 +67,15 @@ inputs by SAT (saltworks'
 `docs/ledger-tools/equiv_spec.sh`). **The shipped cell,
 `src/mac_cell_signed_shell.v`, adds clear and enable gating and 64 state flops around
 that core. The gating is proved on the Lean composition of the shell, `shCore` (saltworks'
-`SaltWorks/HDL/ShellRun.lean`), not on that file, and no SAT run compares that file with a specification.** A separate SAT
+`SaltWorks/HDL/ShellRun.lean`), not on that file. Since 2026-12-23, after submission, a SAT run compares that file, its
+flip-flops included, with one page of Verilog that says what the cell does (saltworks'
+`SaltWorks/Silicon/Formal/mac_cell/run_mac_cell.sh`): from equal states, the same outputs and the same next state.** A separate SAT
 miter checks that the whole tile's RTL at `01e19f7`, that file included, equals the
 signed-off gate netlist (saltworks'
 `SaltWorks/Silicon/Formal/refine_w5/run_w5.sh`).
 The signed accumulation is proved
 for the drive schedule the design specifies. **The sequencer that produces that
-schedule, the pin wrapper, and the fabric glue are agent-written RTL: neither proof of the
+schedule, the pin wrapper, and the fabric glue are agent-written RTL: none of these proofs of the
 cell covers them, and the tile's miter compares them with the netlist, not with a
 specification.** A layout of this composition measures area, timing, DRC, LVS and
 antenna — it is not a functional demo and not a proof of the whole.

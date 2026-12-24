@@ -11,8 +11,17 @@ their absence: *"a trace where the FSM deadlocks mid-transaction and every curre
 green."* `busadapt8.v` implements the machine; **nothing modelled it**, so no such trace could
 be refused by anything but simulation.
 
-⭐ **THE MACHINE, READ OFF THE RTL** (`busadapt8.v:184-186`, re-read 2026-09-04 AFTER option (2)
-landed at PR #14), state `(kind, beat)`:
+⚠️ **TWO ADAPTERS EXIST, AND `next` IS ONE OF THEM (read 2026-12-22).** `RTL/busadapt8.v` is
+master's: a load takes two loops after its fetch. `Fabricated/01e19f7/src/busadapt8.v` is the one
+SUBMITTED for the chip: its load retires on the address loop, one loop after its fetch. With
+comments stripped the two files differ in that and in nothing else. `retire`, `next` and every
+theorem on them are about MASTER's. So are the files that build on `next` (`AdapterStateOrgan`,
+`StallsAtWidened`, `BusCycle`). The section "THE SUBMITTED ADAPTER" at the end says which of them
+hold of the chip and which do not: `load_takes_three` does not.
+
+⭐ **THE MACHINE, READ OFF THE RTL** (the `assign retire` line and the `loop_end` arm of master's
+`busadapt8.v`, re-read 2026-09-04 after option (2) landed at PR #14 and again 2026-12-22), state
+`(kind, beat)`:
 ```
 retire  = kind = FETCH → ¬req  |  kind = LOAD → beat  |  kind = STORE → beat  |  IDLE → true
 next    = retire            → (FETCH, false)
@@ -30,7 +39,7 @@ cannot notice that its source moved. Re-read the source before trusting the bloc
 which is why the confession above stood for two days while being perfectly true. The check is
 `docs/ledger-tools/rtl_transcription_drift.sh`, and this is the pin it reads:
 
-    RTL-PIN busadapt8.v logic-sha256/16 = c93b1f1098a34745
+    RTL-PIN busadapt8.v logic-sha256/16 = 7a5e6cae8b006534
 
 It hashes `busadapt8.v` with COMMENTS STRIPPED, so a comment-only RTL commit does NOT fire it
 (measured: silicon's `1916ea0..afa8a2e` touched that file with a 47-line raw diff and an EMPTY
@@ -38,8 +47,10 @@ non-comment delta) while a logic commit DOES (measured: `9769fa1..035241f`, 13 n
 lines, **0** `.lean` files -- the event this whole paragraph is about).
 ⛔ **IF THE PIN AND THE RTL DISAGREE, RE-READ THE SOURCE AND FIX THE TRANSCRIPTION FIRST.
 RE-PINNING IS THE LAST STEP, BECAUSE THE PIN IS THE RECORD THAT A HUMAN LOOKED.**
-⚠️ It certifies only that the SOURCE HAS NOT MOVED. That the transcription was ever CORRECT is
-still the load-bearing reading, and no check in this repo carries it.
+⚠️ It certifies only that the SOURCE HAS NOT MOVED. That the transcription is CORRECT is a second
+question, and until 2026-12-22 no check in this repo carried it. The answer was no: at three states
+that can occur, `stepB` and the RTL disagreed under every decode. `BusClockTable.lean` and
+`SaltWorks/Silicon/Sim/busclock/run_one_clock.sh` ask it now, for both adapters, at every state.
 ✅ **NAME DEBT PAID 2026-09-06 — THE FIELD WAS `storeBeat` AND IS NOW `beat`.** It carries the
 data beat of EITHER memory loop; the RTL keeps two registers (`store_beat`, `load_beat`) and
 `kind` already discriminates them, so one field was always faithful to `retire` while the NAME
@@ -84,7 +95,9 @@ having no fourth path, and `only_three_costs` below is the reason rather than th
 `instr_r` is written on the phase-3 edge and `kind`/`beat` update on that SAME edge, so the
 decision reads a `c_dmem_req` derived from the PREVIOUS instruction. **Whether that is off-by-one
 or exactly right is NOT settled here.** This file models the state graph as written; the
-req-timing question is a different obligation and stays open.
+req-timing question is a different obligation and stays open. [2026-12-22: the RTL has since struck
+that paragraph and answers it FOR THE RTL: the instruction bypass shows the new word at the last
+phase of a fetch. No theorem here says so.]
 -/
 import SaltWorks.HDL.Sem
 
@@ -153,7 +166,9 @@ bucket EMPTIES. Under option (2) the count `2` is unreachable from an instructio
 `8`-cycle CPI is gone, and this theorem went on passing at 0 axioms throughout.
 ⇒ **A PERMISSIVE BOUND CANNOT DATE ITS OWN PROSE.** `reachable_costs_are_exactly_one_and_three`
 below is the cure: it pins the set from BOTH sides, so the next change to the machine makes it
-RED instead of letting the sentence rot. -/
+RED instead of letting the sentence rot.
+[2026-12-22: "unreachable" is of master's `retire`. On the submitted chip a load IS the count `2`:
+`submitted_costs_are_one_two_and_three`.] -/
 theorem only_three_costs :
     allStates.all (fun s => [false, true].all fun req => [false, true].all fun we =>
       let n := loopsToRetire s req we
@@ -250,7 +265,8 @@ def outWord (s : BusState) : OutWord :=
   match s.kind with
   | .fetch => .imemAddr
   | .store => if s.beat then .dmemWdata else .dmemAddr
-  | _      => .dmemAddr
+  | .load  => .dmemAddr
+  | .idle  => .dmemAddr
 
 /-- ⛔⛔ **THE TWO STORE BEATS ARE INDISTINGUISHABLE ON THE TYPE PINS.** `kind` is deliberately
 NOT reassigned between them (`busadapt8.v:149-155`, "the type code stays T_STORE so the host
@@ -297,6 +313,11 @@ theorem type_pins_are_insufficient_for_the_store_path :
 
 /-! ## T3-SCOPE — THE `sof` ARM: THE TRANSITION NO THEOREM ABOVE CAN SEE
 
+⚠️ **THIS SECTION IS ABOUT A MACHINE THAT IS GONE (noted 2026-12-22).** `sofNext`, `step` and the two
+`stepA` shapes are the adapter BEFORE shape (B). Master's adapter and the submitted one both carry
+shape (B) since 2026-09-06. The arm that they have is `stepB` and `stepSubmitted`, further down. The
+section stays because it states the defect that shape (B) repairs.
+
 ⭐⭐ **EVERY THEOREM ABOVE THIS LINE IS ABOUT `next`, AND `next` IS ONE ARM OF A THREE-ARM STATE
 UPDATE.** `busadapt8.v:192-207` is a priority chain:
 
@@ -337,6 +358,12 @@ for an unrelated defect — happens to put a freshly assembled word in front of 
 of that is expressible here**, and a theorem below that looks like it covers the defect covers
 only its loop-level shadow. The cycle-level statement needs a phase counter this file does not
 have; that is a NEW obligation, not a discharged one.
+[2026-12-22: one half of it is less than it looked. `Ctrl.loopEnd` IS phase 3, so a step of `stepB`
+is one clock, and what the adapter does in the window can be stated for EVERY decode, a stale one
+included: `an_owed_fetch_ignores_every_decode`. What still needs an instruction register is the
+other half, WHEN `fetch_owed` is high: while the word held is a load or a store that has retired. That
+is less than "while the decode is stale": after a plain instruction the decode is stale and the bit
+is low, and no harm is done, for such a word asks for no transaction.]
 -/
 
 /-- The REALIGN arm, `busadapt8.v:193-197`. **Note what is absent: `s`.** The arm re-derives
@@ -351,7 +378,8 @@ structure Ctrl where
   loopEnd : Bool
   deriving Repr, DecidableEq, Inhabited
 
-/-- ⭐ **THE WHOLE STATE UPDATE**, reset aside — the object `next` is one arm of. -/
+/-- ⭐ **THE WHOLE STATE UPDATE OF THE MACHINE BEFORE SHAPE (B)**, reset aside — the object `next` is
+one arm of. For the adapters that exist, see `stepB` and `stepSubmitted`. -/
 def step (s : BusState) (c : Ctrl) (req we : Bool) : BusState :=
   if c.sof then sofNext req we
   else if c.loopEnd then next s req we
@@ -414,7 +442,9 @@ def sofReissues (l : List BusState) (req we : Bool) : List BusState :=
 
 /-- ⭐ **THE EXHIBIT, PINNED BY ITS MEMBERS AND NOT BY ITS COUNT.** Raw four over all eight
 states; exactly two once `idle` is cut. Printing the list rather than the length is deliberate —
-a count cannot be checked against the machine, and a membership can. -/
+a count cannot be checked against the machine, and a membership can.
+[2026-12-22: `retire` here is master's. With `retireSubmitted` the list has one more, `⟨load, false⟩`:
+there a load ends with its address loop.] -/
 theorem sof_reissues_exactly_two_reachable_cells :
     sofReissues allStates true true
       = [⟨.idle, false⟩, ⟨.idle, true⟩, ⟨.load, true⟩, ⟨.store, true⟩]
@@ -524,6 +554,32 @@ def proj (s : BusStateB) : BusState := ⟨s.kind, s.beat⟩
 
 def retireB (s : BusStateB) (req : Bool) : Bool := retire (proj s) req
 
+/-! **THE THREE TERMS OF THE RTL'S GUARD, one definition each (2026-12-22).** Until that date this
+file had the first and not the other two, and with `sof` high at the end of a loop it disagreed with
+BOTH adapters at three states that can occur: a load and a store in the clock in which they retire,
+and an owed fetch. The definitions below agree with both RTL files at every state and input, 512
+cases of one clock each (`BusClockTable.lean`).
+
+`r` is the retire rule: `retire` for master's adapter, `retireSubmitted` for the submitted one. -/
+
+/-- `wire instr_avail = (kind == T_FETCH) && (phase == 2'd3);` The bypass shows the NEW instruction
+here. Phase 3 is the end of the loop. -/
+def instrAvailB (s : BusStateB) (loopEnd : Bool) : Bool := s.kind == .fetch && loopEnd
+
+/-- `wire mem_retire_now = loop_end && retire && (kind == T_STORE || kind == T_LOAD);` A load or a
+store ends at THIS edge, so `fetch_owed` is not high yet. -/
+def memRetireB (r : BusState → Bool → Bool) (s : BusStateB) (loopEnd req : Bool) : Bool :=
+  loopEnd && r (proj s) req && (s.kind == .store || s.kind == .load)
+
+/-- The `fetch_owed` register: cleared by `instr_avail`, set by `mem_retire_now`, else held. It does
+not look at `sof`. -/
+def owedB (r : BusState → Bool → Bool) (s : BusStateB) (loopEnd req : Bool) : Bool :=
+  if instrAvailB s loopEnd then false else if memRetireB r s loopEnd req then true else s.fetchOwed
+
+/-- `wire stale_decode = (fetch_owed || mem_retire_now) && !instr_avail;` -/
+def staleB (r : BusState → Bool → Bool) (s : BusStateB) (loopEnd req : Bool) : Bool :=
+  (s.fetchOwed || memRetireB r s loopEnd req) && !instrAvailB s loopEnd
+
 /-- The loop-end arm under (B).
 
 ⛔⛔ **CORRECTED 2026-09-06 AGAINST THE LANDED RTL, AND THE CORRECTION IS THE WHOLE VALUE OF THE
@@ -541,24 +597,44 @@ because `rtl_transcription_drift.sh` fired on (B) and forced a re-read of the so
 With the guard corrected, all three arms of the RTL register agree at loop level:
 `instr_avail` is `kind == T_FETCH && phase == 2'd3`, and phase 3 IS loop end, so
 CLEAR = loop end with a fetch kind (both branches below give `false`), SET = a memory retire,
-and HOLD is the mid-loop branch, which keeps the field via `{ s with … }`. -/
-def nextB (s : BusStateB) (req we : Bool) : BusStateB :=
-  if retireB s req then
-    { kind := .fetch, beat := false, fetchOwed := (s.kind == .load || s.kind == .store) }
+and HOLD is the mid-loop branch, which keeps the field via `{ s with … }`. [2026-12-22: the field
+is `owedB` now, the register's own three arms.] -/
+def nextBR (r : BusState → Bool → Bool) (s : BusStateB) (req we : Bool) : BusStateB :=
+  if r (proj s) req then
+    { kind := .fetch, beat := false, fetchOwed := owedB r s true req }
   else if s.kind = .fetch then
-    { kind := if we then .store else .load, beat := false, fetchOwed := false }
+    { kind := if we then .store else .load, beat := false, fetchOwed := owedB r s true req }
   else { s with beat := true }
 
-/-- The realign arm under (B): while a fetch is owed, a realign HOLDS the fetch. -/
-def sofNextB (s : BusStateB) (req we : Bool) : BusStateB :=
-  if s.fetchOwed then { kind := .fetch, beat := false, fetchOwed := true }
-  else { kind := if req then (if we then .store else .load) else .fetch
-       , beat := false, fetchOwed := false }
+/-- The realign arm under (B), at any phase:
+`kind <= (!stale_decode && c_dmem_req) ? (c_dmem_we ? T_STORE : T_LOAD) : T_FETCH;` -/
+def sofNextBR (r : BusState → Bool → Bool) (s : BusStateB) (loopEnd req we : Bool) : BusStateB :=
+  { kind := if !staleB r s loopEnd req && req then (if we then .store else .load) else .fetch
+  , beat := false, fetchOwed := owedB r s loopEnd req }
 
-def stepB (s : BusStateB) (c : Ctrl) (req we : Bool) : BusStateB :=
-  if c.sof then sofNextB s req we
-  else if c.loopEnd then nextB s req we
+/-- **ONE CLOCK OF THE ADAPTER**, reset aside: `loopEnd` is phase 3, and `req`/`we` are what the
+decode shows in that clock. -/
+def stepBR (r : BusState → Bool → Bool) (s : BusStateB) (c : Ctrl) (req we : Bool) : BusStateB :=
+  if c.sof then sofNextBR r s c.loopEnd req we
+  else if c.loopEnd then nextBR r s req we
   else s
+
+/-- Master's adapter. -/
+def nextB : BusStateB → Bool → Bool → BusStateB := nextBR retire
+def sofNextB : BusStateB → Bool → Bool → Bool → BusStateB := sofNextBR retire
+def stepB : BusStateB → Ctrl → Bool → Bool → BusStateB := stepBR retire
+
+/-- The submitted adapter's rule: a load retires at the end of its ADDRESS loop.
+`Fabricated/01e19f7/src/busadapt8.v`: `(kind == T_LOAD) ? 1'b1`. -/
+def retireSubmitted (s : BusState) (req : Bool) : Bool :=
+  match s.kind with
+  | .fetch => !req
+  | .load  => true
+  | .store => s.beat
+  | .idle  => true
+
+/-- The adapter submitted for the chip. -/
+def stepSubmitted : BusStateB → Ctrl → Bool → Bool → BusStateB := stepBR retireSubmitted
 
 /-- The sixteen states of (B). -/
 def allStatesB : List BusStateB :=
@@ -595,9 +671,12 @@ theorem shapeB_holds_the_fetch_at_the_measured_cell :
     stepB ⟨.fetch, false, true⟩ ⟨true, false⟩ true true = ⟨.fetch, false, true⟩ := by
   decide +kernel
 
-/-- ⭐⭐ **AND IT CLOSES MY 09-04 CELLS TOO — the ones `stepA_permit` re-issued.** A completed
-store, then a realign: the machine stays at a fetch instead of re-entering `T_STORE`. **Neither
-reading of (A) covered both; (B) covers both.** -/
+/-- ⭐⭐ **THE MEASURED CELL, AND THE BIT THAT A STORE'S RETIRE SETS.**
+⚠️ **ITS LAST PART IS AT A STATE THAT CANNOT OCCUR (2026-12-22):** a fetch is owed only in a fetch
+loop (`a_fetch_is_owed_only_in_a_fetch_loop`), so `⟨.store, true, true⟩` is no witness that the 09-04
+cells are closed. Until that date the model gave the opposite answer at the state that does occur,
+`⟨.store, true, false⟩` at the end of its loop. `shapeB_closes_the_retiring_edge` is the claim that
+this one was read as. -/
 theorem shapeB_closes_both_cells :
     stepB ⟨.fetch, false, true⟩ ⟨true, false⟩ true true = ⟨.fetch, false, true⟩
   ∧ (stepB ⟨.store, true, false⟩ ⟨false, true⟩ true true).fetchOwed = true
@@ -632,7 +711,9 @@ theorem shapeB_bit_is_set_only_by_a_memory_retire :
   ∧ (nextB ⟨.fetch, false, true⟩  false false).fetchOwed = false := by
   decide +kernel
 
-#audit_axioms BusStateB proj retireB nextB sofNextB stepB allStatesB allStatesB_card
+#audit_axioms BusStateB proj retireB allStatesB allStatesB_card
+#audit_axioms instrAvailB memRetireB owedB staleB nextBR sofNextBR stepBR
+#audit_axioms nextB sofNextB stepB retireSubmitted stepSubmitted
 #audit_axioms shapeB_leaves_the_loop_end_arm_alone shapeB_does_not_move_retire
 #audit_axioms shapeB_holds_the_fetch_at_the_measured_cell shapeB_closes_both_cells
 #audit_axioms shapeB_still_realigns_when_no_fetch_is_owed
@@ -650,16 +731,16 @@ produced them, because a measurement in a scratch file protects nothing.
 -/
 
 /-- WRONG (B) #1: the realign arm does nothing — the "freeze" repair. -/
-def sofNextB_noop (s : BusStateB) (_req _we : Bool) : BusStateB := s
+def sofNextB_noop (s : BusStateB) (_loopEnd _req _we : Bool) : BusStateB := s
 
 /-- WRONG (B) #2: the realign arm ALWAYS holds fetch — over-restriction. This is the dangerous
 one: it repairs the defect and quietly deletes the realign protocol. -/
-def sofNextB_always (s : BusStateB) (_req _we : Bool) : BusStateB :=
+def sofNextB_always (s : BusStateB) (_loopEnd _req _we : Bool) : BusStateB :=
   { kind := .fetch, beat := false, fetchOwed := s.fetchOwed }
 
-def stepB_with (f : BusStateB → Bool → Bool → BusStateB)
+def stepB_with (f : BusStateB → Bool → Bool → Bool → BusStateB)
     (s : BusStateB) (c : Ctrl) (req we : Bool) : BusStateB :=
-  if c.sof then f s req we else if c.loopEnd then nextB s req we else s
+  if c.sof then f s c.loopEnd req we else if c.loopEnd then nextB s req we else s
 
 /-- ⛔⛔ **THE CONTROLS' SCOPE, AS A TABLE THE KERNEL CHECKED.** `true` = the wrong shape SATISFIES
 that claim, i.e. the claim is BLIND to it.
@@ -705,5 +786,174 @@ theorem the_projection_theorem_cannot_see_the_realign_arm :
 #audit_axioms sofNextB_noop sofNextB_always stepB_with
 #audit_axioms which_control_catches_which_wrong_B
 #audit_axioms the_projection_theorem_cannot_see_the_realign_arm
+
+/-! #### THE TWO TERMS THIS FILE DID NOT HAVE, AND THE SUBMITTED ADAPTER (2026-12-22)
+
+Everything here is stated for both retire rules. `req` and `we` are free, so each claim holds for
+every decode, a stale one included.
+-/
+
+def allCtrl : List Ctrl := [⟨false, false⟩, ⟨false, true⟩, ⟨true, false⟩, ⟨true, true⟩]
+
+/-- The states that occur: never `idle`; a fetch is owed only in a fetch loop; a beat only in a
+memory loop. -/
+def occursB (s : BusStateB) : Bool :=
+  s.kind != .idle && (!s.fetchOwed || s.kind == .fetch)
+    && (!s.beat || s.kind == .load || s.kind == .store)
+
+/-- `p` holds at every state that occurs, under every decode. -/
+def everywhere (p : BusStateB → Bool → Bool → Bool) : Bool :=
+  (allStatesB.filter occursB).all fun s =>
+    [false, true].all fun req => [false, true].all fun we => p s req we
+
+theorem occursB_card : (allStatesB.filter occursB).length = 6 := by decide +kernel
+
+/-- **`occursB` IS AN INVARIANT**, not a guess about what occurs: it holds at reset, and every clock
+keeps it, on both adapters. -/
+theorem a_fetch_is_owed_only_in_a_fetch_loop :
+    occursB ⟨.fetch, false, false⟩ = true
+  ∧ everywhere (fun s req we => allCtrl.all fun c => occursB (stepB s c req we)) = true
+  ∧ everywhere (fun s req we => allCtrl.all fun c => occursB (stepSubmitted s c req we)) = true := by
+  decide +kernel
+
+/-- **THE WINDOW, FOR EVERY DECODE.** While a fetch is owed, a realign before the last phase changes
+nothing, whatever the decode shows. The decode in that window is the retired instruction's. -/
+theorem an_owed_fetch_ignores_every_decode :
+    everywhere (fun s req we => !s.fetchOwed || stepB s ⟨true, false⟩ req we == s) = true
+  ∧ everywhere (fun s req we => !s.fetchOwed || stepSubmitted s ⟨true, false⟩ req we == s) = true := by
+  decide +kernel
+
+/-- ⛔ **THE RETIRING EDGE: A FINISHED LOAD OR STORE IS NOT ISSUED AGAIN.** `sof` arrives in the very
+clock in which it retires; the next loop is a fetch, and the fetch is owed. This is `mem_retire_now`
+(`a7b7381a`: 4 of 121 arrivals were corrupt without it). The last three parts are the cells
+themselves, so the first two are not vacuous. -/
+theorem shapeB_closes_the_retiring_edge :
+    everywhere (fun s req we => !memRetireB retire s true req
+      || stepB s ⟨true, true⟩ req we == ⟨.fetch, false, true⟩) = true
+  ∧ everywhere (fun s req we => !memRetireB retireSubmitted s true req
+      || stepSubmitted s ⟨true, true⟩ req we == ⟨.fetch, false, true⟩) = true
+  ∧ stepB ⟨.store, true, false⟩ ⟨true, true⟩ true true = ⟨.fetch, false, true⟩
+  ∧ stepB ⟨.load, true, false⟩ ⟨true, true⟩ true false = ⟨.fetch, false, true⟩
+  ∧ stepSubmitted ⟨.load, false, false⟩ ⟨true, true⟩ true false = ⟨.fetch, false, true⟩ := by
+  decide +kernel
+
+/-- **THE LAST PHASE OF AN OWED FETCH: THE NEW INSTRUCTION IS READ.** The bypass shows it there, and
+holding the fetch would lose it. This is `!instr_avail`. -/
+theorem shapeB_reads_the_new_instruction_at_the_last_phase :
+    stepB ⟨.fetch, false, true⟩ ⟨true, true⟩ true true = ⟨.store, false, false⟩
+  ∧ stepB ⟨.fetch, false, true⟩ ⟨true, true⟩ true false = ⟨.load, false, false⟩
+  ∧ stepB ⟨.fetch, false, true⟩ ⟨true, true⟩ false false = ⟨.fetch, false, false⟩ := by
+  decide +kernel
+
+/-- The states that occur and at whose loop end `sof` changes what comes next. -/
+def sofMattersAtLoopEnd (r : BusState → Bool → Bool) : List BusStateB :=
+  (allStatesB.filter occursB).filter fun s =>
+    [false, true].any fun req => [false, true].any fun we =>
+      stepBR r s ⟨true, true⟩ req we != stepBR r s ⟨false, true⟩ req we
+
+/-- ⭐ **AT THE END OF A LOOP, `sof` MATTERS ONLY AFTER AN ADDRESS LOOP THAT HAS A DATA LOOP BEHIND
+IT.** There it starts the transaction again. At every other loop end the state that follows is the
+same with `sof` and without. The members are listed, not counted. -/
+theorem sof_at_a_loop_end_only_restarts_a_transaction :
+    sofMattersAtLoopEnd retire = [⟨.load, false, false⟩, ⟨.store, false, false⟩]
+  ∧ sofMattersAtLoopEnd retireSubmitted = [⟨.store, false, false⟩] := by
+  decide +kernel
+
+/-- WRONG (B) #3: no `mem_retire_now`. This was the RTL at `23b1cab`. -/
+def sofNextB_noRetireTerm (s : BusStateB) (loopEnd req we : Bool) : BusStateB :=
+  { kind := if !(s.fetchOwed && !instrAvailB s loopEnd) && req
+      then (if we then .store else .load) else .fetch
+  , beat := false, fetchOwed := owedB retire s loopEnd req }
+
+/-- WRONG (B) #4: no `!instr_avail`, so an owed fetch is held at its last phase too. -/
+def sofNextB_noPhaseTerm (s : BusStateB) (loopEnd req we : Bool) : BusStateB :=
+  { kind := if !(s.fetchOwed || memRetireB retire s loopEnd req) && req
+      then (if we then .store else .load) else .fetch
+  , beat := false, fetchOwed := owedB retire s loopEnd req }
+
+/-- The five claims on the realign arm, as one list of answers: fetch held · `closes_both`'s last
+part · still realigns · retiring edge · last phase. -/
+def realignClaims (f : BusStateB → Bool → Bool → Bool → BusStateB) : List Bool :=
+  [ stepB_with f ⟨.fetch, false, true⟩ ⟨true, false⟩ true true == ⟨.fetch, false, true⟩
+  , stepB_with f ⟨.store, true, true⟩ ⟨true, false⟩ true true == ⟨.fetch, false, true⟩
+  , stepB_with f ⟨.fetch, false, false⟩ ⟨true, false⟩ true true == ⟨.store, false, false⟩
+  , stepB_with f ⟨.store, true, false⟩ ⟨true, true⟩ true true == ⟨.fetch, false, true⟩
+  , stepB_with f ⟨.fetch, false, true⟩ ⟨true, true⟩ true true == ⟨.store, false, false⟩ ]
+
+/-- ⛔ **EACH NEW CLAIM CATCHES A WRONG SHAPE THAT ALL THE OTHERS PASS.** #3 fails at the retiring
+edge and nowhere else; #4 fails at the last phase and nowhere else. The three claims that this file
+had before pass both. The first line is the control: the real arm passes all five. -/
+theorem each_new_claim_catches_a_shape_the_others_pass :
+    realignClaims sofNextB              = [true, true, true, true, true]
+  ∧ realignClaims sofNextB_noRetireTerm = [true, true, true, false, true]
+  ∧ realignClaims sofNextB_noPhaseTerm  = [true, true, true, true, false] := by
+  decide +kernel
+
+/-! ##### THE SUBMITTED ADAPTER: WHAT CARRIES OVER, AND WHAT DOES NOT -/
+
+/-- `next` with the retire rule as a parameter. -/
+def nextR (r : BusState → Bool → Bool) (s : BusState) (req we : Bool) : BusState :=
+  if r s req then { kind := .fetch, beat := false }
+  else if s.kind = .fetch then { kind := if we then .store else .load, beat := false }
+  else { s with beat := true }
+
+theorem nextR_retire_is_next (s : BusState) (req we : Bool) :
+    nextR retire s req we = next s req we := rfl
+
+def nextSubmitted : BusState → Bool → Bool → BusState := nextR retireSubmitted
+
+/-- `stepSubmitted` at a loop end IS `nextSubmitted`, on all sixteen states. -/
+theorem stepSubmitted_at_a_loop_end :
+    allStatesB.all (fun s => [false, true].all fun req => [false, true].all fun we =>
+      proj (stepSubmitted s ⟨false, true⟩ req we) == nextSubmitted (proj s) req we) = true := by
+  decide +kernel
+
+/-- **THE TWO ADAPTERS DIFFER AT ONE STATE:** the end of a load's address loop. -/
+theorem submitted_differs_only_at_a_loads_address_loop :
+    (allStates.filter fun s => [false, true].any fun req => [false, true].any fun we =>
+      nextSubmitted s req we != next s req we || retireSubmitted s req != retire s req)
+      = [⟨.load, false⟩] := by
+  decide +kernel
+
+/-- `loopsToRetire`, for the submitted adapter. `0` marks "not within three". -/
+def loopsToRetireSubmitted (s : BusState) (req we : Bool) : Nat :=
+  if retireSubmitted s req then 1
+  else if retireSubmitted (nextSubmitted s req we) req then 2
+  else if retireSubmitted (nextSubmitted (nextSubmitted s req we) req we) req then 3
+  else 0
+
+/-- ⛔ **ON THE CHIP A LOAD TAKES TWO LOOPS, NOT THREE:** 4, 8 and 12 cycles for a plain instruction,
+a load and a store. So `load_takes_three`, `reachable_costs_are_exactly_one_and_three`,
+`load_and_store_now_cost_the_same` and the first half of `the_bound_is_attained` are true of master's
+adapter and FALSE of the submitted one. -/
+theorem submitted_costs_are_one_two_and_three :
+    loopsToRetireSubmitted ⟨.fetch, false⟩ false false = 1
+  ∧ loopsToRetireSubmitted ⟨.fetch, false⟩ true  false = 2
+  ∧ loopsToRetireSubmitted ⟨.fetch, false⟩ true  true  = 3 := by
+  decide +kernel
+
+/-- **WHAT CARRIES OVER TO THE CHIP:** no deadlock and at most three loops, from every state under
+every fixed decode; every retire returns to a fetch with the beat cleared; and `retire` separates
+every two loops that share a type code and carry different words. -/
+theorem what_carries_over_to_the_submitted_adapter :
+    allStates.all (fun s => [false, true].all fun req => [false, true].all fun we =>
+      loopsToRetireSubmitted s req we != 0 && decide (loopsToRetireSubmitted s req we ≤ 3)) = true
+  ∧ allStates.all (fun s => [false, true].all fun req => [false, true].all fun we =>
+      !(retireSubmitted s req) || (nextSubmitted s req we == ⟨.fetch, false⟩)) = true
+  ∧ allStates.all (fun a => allStates.all fun b =>
+      !(typeAtPhase0 a == typeAtPhase0 b && outWord a != outWord b)
+      || (retireSubmitted a true != retireSubmitted b true)) = true := by
+  decide +kernel
+
+#audit_axioms allCtrl occursB everywhere occursB_card a_fetch_is_owed_only_in_a_fetch_loop
+#audit_axioms an_owed_fetch_ignores_every_decode shapeB_closes_the_retiring_edge
+#audit_axioms shapeB_reads_the_new_instruction_at_the_last_phase
+#audit_axioms sofMattersAtLoopEnd sof_at_a_loop_end_only_restarts_a_transaction
+#audit_axioms sofNextB_noRetireTerm sofNextB_noPhaseTerm realignClaims
+#audit_axioms each_new_claim_catches_a_shape_the_others_pass
+#audit_axioms nextR nextR_retire_is_next nextSubmitted stepSubmitted_at_a_loop_end
+#audit_axioms submitted_differs_only_at_a_loads_address_loop
+#audit_axioms loopsToRetireSubmitted submitted_costs_are_one_two_and_three
+#audit_axioms what_carries_over_to_the_submitted_adapter
 
 end SaltWorks.HDL.BusFSM

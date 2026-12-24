@@ -40,6 +40,11 @@ to the word source itself, and then proves three things the identity could not:
 lane and is still unproved. What changes is that the Lean side can now SEE the difference, and the
 surface silicon's successor must settle has shrunk from "the `req` correspondence" to "the `req`
 correspondence *in the fetch state*".
+
+(Since 2026-12-23, for the submitted chip: `Silicon/Refine/Sof.lean` says which word it is, of the
+chip's Lean model. `word_shown`: in the last clock of a fetch the word that has just come in, else the
+one that is held; `req_wire`: `req` is the decode of that word. That the model is the RTL is a SAT
+run's word, `Silicon/Formal/refine_link/run_link.sh`, not the kernel's.)
 -/
 
 namespace SaltWorks.HDL.ReqWordSource

@@ -8,6 +8,7 @@ on:
     branches: [master]
     paths: &inputs
       - '**.lean'
+      - SaltWorks/Silicon/Formal/host_link/port_lean.v
       - lakefile.toml
       - lake-manifest.json
       - lean-toolchain
@@ -61,8 +62,10 @@ jobs:
           build: false
           use-mathlib-cache: true
           use-github-cache: false
-      - name: The walk for axioms, on planted faults
-        run: python3 scripts/check_lean_build.py --self-test-walk
+      - name: The walk for axioms and the kernel's second reading, on planted faults
+        run: |
+          python3 scripts/check_lean_build.py --self-test-walk
+          python3 scripts/check_lean_build.py --self-test-kernel
       # `lake build` runs one module per thread. The two heaviest and what they import are built first, on one thread; the rest on two.
       # Each module of this repository is printed with its time as it ends, so that a build that is stopped shows where it stood.
       - name: The heaviest modules, one at a time
@@ -84,6 +87,21 @@ jobs:
         run: |
           echo $$ | sudo tee "$LIMIT/cgroup.procs" > /dev/null
           python3 scripts/check_lean_build.py "$RUNNER_TEMP/build.log"
+      # The Links job compares this file with the host's Verilog by SAT and does not build the Lean design; here the design prints it.
+      - name: The host's Lean design prints the Verilog that the Links job reads
+        run: |
+          mkdir "$RUNNER_TEMP/host"
+          OUT_DIR="$RUNNER_TEMP/host" lake env lean SaltWorks/Silicon/Formal/host_link/emit.lean
+          cmp "$RUNNER_TEMP/host/port_lean.v" SaltWorks/Silicon/Formal/host_link/port_lean.v
+      # One module at a time: each is loaded with all that it imports. It took 67 minutes where the build itself takes 50, so it runs once a
+      # week and when it is started by hand, not on a push or a pull request: a proof that the kernel never saw can stand for up to a week.
+      - name: Every compiled declaration through the kernel again
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          LEAN_NUM_THREADS: 1
+        run: |
+          echo $$ | sudo tee "$LIMIT/cgroup.procs" > /dev/null
+          python3 scripts/check_lean_build.py --kernel
       - name: Memory and disk at the end
         if: always()
         run: |

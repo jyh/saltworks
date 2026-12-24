@@ -1,0 +1,150 @@
+name: Links
+
+# The submitted chip: a Lean model of its CPU (SaltWorks/Silicon/Refine/Model.lean), its Verilog and its signed-off netlist.
+# Two SAT runs, each for every state and every input: the model equals the Verilog of the CPU (`plane32bus`, the core and its bus adapter),
+# and the Verilog of the whole chip equals the netlist. The switch fabric and the MAC cells are in the second run only: the model has neither.
+# Lean's kernel sees neither run, and the theorems on the submitted CPU reach the chip only through them.
+# A third run compares the memory host that stands beside the chip (Formal/host_link/rv32i_port.v) with the print of its Lean design.
+# The job `layout` goes on from the netlist to the layout file, by LVS.
+# The chip's MAC cell has two more SAT runs: the cell as it was submitted against a page of Verilog that says what it does (Formal/mac_cell/spec.v),
+# and the core that Lean printed for it against the arithmetic (docs/ledger-tools/equiv_spec.sh).
+# And one test, not a proof: the rules of Verilog that give that print its meaning in Lean are those of Icarus and yosys.
+# They were run by hand; here a reader can see them run. The scripts are those of the repository, not changed.
+# The solvers and the cell library are held to a sha256, the chip's repository to the commit that the scripts name, and Lean to
+# lean-toolchain; the two actions stand at their major tags. What cannot be fetched is red. It is not a required check.
+on:
+  push:
+    branches: [master]
+    paths: &inputs
+      - 'SaltWorks/Silicon/Refine/**' # Emit, Model and Statement today; a file of another folder that they import goes on this list
+      - 'SaltWorks/Silicon/Formal/**'
+      - 'SaltWorks/Silicon/RTL/mac_cell_signed*.v'
+      - 'docs/ledger-tools/equiv_spec*.sh'
+      - lakefile.toml
+      - lake-manifest.json
+      - lean-toolchain
+      - .github/workflows/links.yml
+  pull_request:
+    paths: *inputs
+  schedule:
+    - cron: '47 11 * * 1' # weekly, so that a file that is no longer served is seen without a push
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: links-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash # with -eo pipefail
+
+jobs:
+  # The last step before the shuttle: the layout file that it took holds the transistors and the wires of the netlist, read back from its shapes by magic and
+  # compared by netgen, both from the container of the flow that made the chip. The script holds each file that it reads to a sha256, the container is held to its digest.
+  layout:
+    name: the submitted layout is the netlist, by LVS
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE: ghcr.io/librelane/librelane@sha256:4ac5959653f073f88690fd6ae6f69e6c01217bd21e8c4c60cbe26e52875f4333 # 3.0.5, amd64
+      PDK: 8afc8346a57fe1ab7934ba5a6056ea8b43078e71
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: The process's files, and the tools
+        run: |
+          mkdir "$RUNNER_TEMP/pdk"
+          for f in common sky130_fd_sc_hd; do
+            curl -fsSL --retry 3 "https://github.com/chipfoundry/volare/releases/download/sky130-$PDK/$f.tar.zst" | tar --zstd -xf - -C "$RUNNER_TEMP/pdk"
+          done
+          docker pull -q "$IMAGE"
+      - name: The submitted layout is the netlist, and six with one fault are not
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/pdk:/pdk:ro" -e PDK=/pdk/sky130A "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/lvs.py | tee "$RUNNER_TEMP/lvs.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/lvs.log"
+  chip:
+    name: the Lean model of the CPU equals its Verilog, and the chip's Verilog its netlist, by SAT
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SUITE: https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-12-22/oss-cad-suite-linux-x64-20261222.tgz
+      SUITE_SHA256: 6a023ae68253755925c649da558f60a2ec11c975f95d70f2430b51f2aae6cf07
+      PDK: 8afc8346a57fe1ab7934ba5a6056ea8b43078e71 # the version that the chip's own build names
+      CELLS_SHA256: c23904a5adb6f4a416591121122dbca83d826b748aca2267526691743972523a
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Yosys and ABC
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/suite.tgz" "$SUITE"
+          echo "$SUITE_SHA256  $RUNNER_TEMP/suite.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/suite.tgz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/oss-cad-suite/bin" >> "$GITHUB_PATH"
+      - name: The submitted Verilog, and the functions of the netlist's cells
+        run: |
+          git clone -q https://github.com/jyh/tt-neural-dataflow-fabric "$RUNNER_TEMP/tapeout"
+          echo "TTDIR=$RUNNER_TEMP/tapeout" >> "$GITHUB_ENV"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/cells.tar.zst" "https://github.com/chipfoundry/volare/releases/download/sky130-$PDK/sky130_fd_sc_hd.tar.zst"
+          echo "$CELLS_SHA256  $RUNNER_TEMP/cells.tar.zst" | sha256sum -c -
+          mkdir -p "$HOME/.volare/$PDK"
+          tar --zstd -xf "$RUNNER_TEMP/cells.tar.zst" -C "$HOME/.volare/$PDK" --wildcards '*sky130_fd_sc_hd__tt_025C_1v80.lib'
+          find "$HOME/.volare" -name '*.lib'
+      # host_link/port_lean.v is what the Lean design of the memory host prints; the Lean workflow holds the file to the design, and it ends
+      # hours after this one: a green run here speaks of the design only together with a green Lean run of the same commit.
+      - name: The memory host's Verilog equals the print of its Lean design, and a text with one fault does not
+        run: |
+          python3 SaltWorks/Silicon/Formal/host_link/link.py SaltWorks/Silicon/Formal/host_link/port_lean.v "$RUNNER_TEMP/host" | tee "$RUNNER_TEMP/host.log"
+          grep -q '^37 questions, 0 not as they should be' "$RUNNER_TEMP/host.log"
+      - name: A net with two drivers is refused by the script that every checker here asks
+        run: sh SaltWorks/Silicon/Formal/one_driver_test.sh
+      - name: Lean
+        uses: leanprover/lean-action@v1
+        with:
+          auto-config: false
+          build: false
+          use-mathlib-cache: false # nothing here imports mathlib
+          use-github-cache: false
+      # `printed_design` (Refine/PortPrint.lean) says what the printed text means by Verilog's rules for width and sign, as Lean states them.
+      # That a reader of Verilog has the same rules is tested here on random expressions, not proved. Lean's core is enough: no build.
+      - name: Verilog's rules as the Lean printer states them, against Icarus and yosys, and each of 18 faults in them found
+        run: |
+          R=SaltWorks/Silicon/Formal/host_link/rules.py
+          python3 $R "$RUNNER_TEMP/rules" | tee "$RUNNER_TEMP/rules.log"
+          grep -qx '3 of 3 as wanted' "$RUNNER_TEMP/rules.log"
+          python3 $R "$RUNNER_TEMP/rules" --mutants | tee "$RUNNER_TEMP/rules2.log"
+          grep -qx '19 of 19 as wanted' "$RUNNER_TEMP/rules2.log"
+      - name: The Lean model, built
+        run: lake build SaltWorks.Silicon.Refine.Emit
+      # The script writes the model through `../saltbuild.sh`, the build command of the author's machine; here that is Lean itself.
+      - name: The Lean model of the CPU equals its submitted Verilog, and a model with one fault does not
+        run: |
+          printf '#!/bin/sh\nexec lake env lean "$@"\n' > ../saltbuild.sh
+          chmod +x ../saltbuild.sh
+          OUT="$RUNNER_TEMP/link" sh SaltWorks/Silicon/Formal/refine_link/run_link.sh | tee "$RUNNER_TEMP/link.log"
+          grep -qx 'LINK PROVEN; mutant control REFUSED' "$RUNNER_TEMP/link.log"
+      - name: The MAC cell as submitted does what its specification says, and a cell with one fault does not
+        run: |
+          sh SaltWorks/Silicon/Formal/mac_cell/run_mac_cell.sh | tee "$RUNNER_TEMP/mac.log"
+          grep -qx 'MAC CELL PROVEN; 20 planted faults REFUSED' "$RUNNER_TEMP/mac.log"
+      - name: The MAC core that Lean printed computes the arithmetic, and a core with one fault does not
+        run: |
+          LIB=$(find "$HOME/.volare" -path '*sky130A*' -name sky130_fd_sc_hd__tt_025C_1v80.lib -print -quit); export LIB
+          sh docs/ledger-tools/equiv_spec_test.sh
+          sh docs/ledger-tools/equiv_spec.sh --selftest SaltWorks/Silicon/RTL/mac_cell_signed.v
+      - name: The chip's submitted Verilog equals the signed-off netlist, and a netlist with one fault does not
+        run: |
+          OUT="$RUNNER_TEMP/w5" sh SaltWorks/Silicon/Formal/refine_w5/run_w5.sh | tee "$RUNNER_TEMP/w5.log" | cut -c1-400
+          grep -qx 'W5 PROVEN; mutant control REFUSED' "$RUNNER_TEMP/w5.log"
+      # The two runs above end with ABC's word UNSATISFIABLE, on two miters and on one clock question for each side of the second. Here a second
+      # solver proves the same four and leaves a proof, and the checker of Lean's library, which has a theorem on what its yes means, takes it.
+      - name: The certificate's own test, faults among its arms
+        run: SaltWorks/Silicon/Formal/certificate/run_certificate.sh --selftest
+      - name: The four verdicts again, each with a certificate that a proved checker takes
+        run: |
+          SaltWorks/Silicon/Formal/certificate/run_certificate.sh "$RUNNER_TEMP/link/link.aig" "$RUNNER_TEMP/w5/w5.aig" "$RUNNER_TEMP/w5/clk_net.aig" "$RUNNER_TEMP/w5/clk_rtl.aig" | tee "$RUNNER_TEMP/certificate.log"
+          [ "$(grep -c ': CHECKED: ' "$RUNNER_TEMP/certificate.log")" = 4 ]
