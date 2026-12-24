@@ -1,0 +1,70 @@
+gates: sof stays low
+  image of 256 bytes; 20 programs: 723 fetches, 78 loads, 121 stores; highest address 0xfc
+    plain host                                 right 20 of 20   4172 cycles, 4.00 for a fetch or load, 8.00 for a store; sof high in 0, low for at most 292 in a row
+    host with its own copy of the processor    right 20 of 20   4172 cycles, 4.00 for a fetch or load, 8.00 for a store; sof high in 0, low for at most 292 in a row
+gates: sof stays low
+  image of 512 bytes; 20 programs: 687 fetches, 86 loads, 108 stores; highest address 0x1fc
+    plain host                                 right  0 of 20   the first wrong word is that of the first fetch or load at or above 0x100 in 20
+    host with its own copy of the processor    right 20 of 20   3956 cycles, 4.00 for a fetch or load, 8.00 for a store; sof high in 0, low for at most 256 in a row
+gates: sof stays low
+  image of 4096 bytes; 20 programs: 6025 fetches, 754 loads, 640 stores; highest address 0xffc
+    plain host                                 right  0 of 20   the first wrong word is that of the first fetch or load at or above 0x100 in 18
+    host with its own copy of the processor    right 20 of 20   32236 cycles, 4.00 for a fetch or load, 8.00 for a store; sof high in 0, low for at most 1832 in a row
+gates: sof stays low
+  image of 65536 bytes; 20 programs: 6549 fetches, 806 loads, 631 stores; highest address 0xfe90
+    plain host                                 right  0 of 20   the first wrong word is that of the first fetch or load at or above 0x100 in 20
+    host with its own copy of the processor    right 20 of 20   34468 cycles, 4.00 for a fetch or load, 8.00 for a store; sof high in 0, low for at most 1964 in a row
+gates: sof stays low
+  image of 16777216 bytes; 20 programs: 6544 fetches, 848 loads, 616 stores; highest address 0xfff608
+    plain host                                 right  0 of 20   the first wrong word is that of the first fetch or load at or above 0x100 in 20
+    host with its own copy of the processor    right 20 of 20   34496 cycles, 4.00 for a fetch or load, 8.00 for a store; sof high in 0, low for at most 1880 in a row
+gates: one cycle of sof in phase 2 of each fetch and load loop
+  image of 256 bytes; 20 programs: 723 fetches, 78 loads, 121 stores; highest address 0xfc
+    answers in the same cycle                  right 20 of 20   6575 cycles, 7.00 for a fetch or load, 8.00 for a store; sof high in 801, low for at most 14 in a row
+    clocked host                               right 20 of 20   6575 cycles, 7.00 for a fetch or load, 8.00 for a store; sof high in 801, low for at most 14 in a row
+    only after a wrong guess                   right  5 of  5   1004 cycles, 4.00 for a fetch or load, 8.00 for a store; sof high in 0, low for at most 268 in a row
+    sof held 0 to 9 cycles more                right  5 of  5   2291 cycles, 11.44 for a fetch or load, 8.00 for a store; sof high in 941, low for at most 14 in a row
+    the same, clocked host                     right  5 of  5   2291 cycles, 11.44 for a fetch or load, 8.00 for a store; sof high in 941, low for at most 14 in a row
+    and sof at random, 1 cycle in 16           right  5 of  5   1675 cycles, 7.61 for a fetch or load, 9.21 for a store; sof high in 263, low for at most 14 in a row
+    the same, held, clocked host               right  5 of  5   2876 cycles, 13.82 for a fetch or load, 12.46 for a store; sof high in 1420, low for at most 14 in a row
+gates: one cycle of sof in phase 2 of each fetch and load loop
+  image of 4096 bytes; 20 programs: 6025 fetches, 754 loads, 640 stores; highest address 0xffc
+    answers in the same cycle                  right 20 of 20   52573 cycles, 7.00 for a fetch or load, 8.00 for a store; sof high in 6779, low for at most 14 in a row
+    clocked host                               right 20 of 20   52573 cycles, 7.00 for a fetch or load, 8.00 for a store; sof high in 6779, low for at most 14 in a row
+    only after a wrong guess                   right  5 of  5   8386 cycles, 4.24 for a fetch or load, 8.00 for a store; sof high in 130, low for at most 232 in a row
+    sof held 0 to 9 cycles more                right  5 of  5   20354 cycles, 11.49 for a fetch or load, 8.00 for a store; sof high in 9060, low for at most 14 in a row
+    the same, clocked host                     right  5 of  5   20354 cycles, 11.49 for a fetch or load, 8.00 for a store; sof high in 9060, low for at most 14 in a row
+    and sof at random, 1 cycle in 16           right  5 of  5   14274 cycles, 7.59 for a fetch or load, 10.02 for a store; sof high in 2394, low for at most 14 in a row
+    the same, held, clocked host               right  5 of  5   24794 cycles, 13.76 for a fetch or load, 11.99 for a store; sof high in 12909, low for at most 14 in a row
+gates: one cycle of sof in phase 2 of each fetch and load loop
+  image of 65536 bytes; 20 programs: 6549 fetches, 806 loads, 631 stores; highest address 0xfe90
+    answers in the same cycle                  right 20 of 20   56533 cycles, 7.00 for a fetch or load, 8.00 for a store; sof high in 7355, low for at most 14 in a row
+    clocked host                               right 20 of 20   56533 cycles, 7.00 for a fetch or load, 8.00 for a store; sof high in 7355, low for at most 14 in a row
+    only after a wrong guess                   right  5 of  5   9380 cycles, 4.26 for a fetch or load, 8.00 for a store; sof high in 164, low for at most 244 in a row
+    sof held 0 to 9 cycles more                right  5 of  5   23113 cycles, 11.50 for a fetch or load, 8.00 for a store; sof high in 10433, low for at most 14 in a row
+    the same, clocked host                     right  5 of  5   23113 cycles, 11.50 for a fetch or load, 8.00 for a store; sof high in 10433, low for at most 14 in a row
+    and sof at random, 1 cycle in 16           right  5 of  5   16018 cycles, 7.61 for a fetch or load, 9.70 for a store; sof high in 2727, low for at most 14 in a row
+    the same, held, clocked host               right  5 of  5   27963 cycles, 13.76 for a fetch or load, 11.53 for a store; sof high in 14694, low for at most 14 in a row
+gates: one cycle of sof in phase 2 of each fetch and load loop
+  image of 16777216 bytes; 20 programs: 6544 fetches, 848 loads, 616 stores; highest address 0xfff608
+    answers in the same cycle                  right 20 of 20   56672 cycles, 7.00 for a fetch or load, 8.00 for a store; sof high in 7392, low for at most 14 in a row
+    clocked host                               right 20 of 20   56672 cycles, 7.00 for a fetch or load, 8.00 for a store; sof high in 7392, low for at most 14 in a row
+    only after a wrong guess                   right  5 of  5   8836 cycles, 4.25 for a fetch or load, 8.00 for a store; sof high in 148, low for at most 244 in a row
+    sof held 0 to 9 cycles more                right  5 of  5   21751 cycles, 11.49 for a fetch or load, 8.00 for a store; sof high in 9791, low for at most 14 in a row
+    the same, clocked host                     right  5 of  5   21751 cycles, 11.49 for a fetch or load, 8.00 for a store; sof high in 9791, low for at most 14 in a row
+    and sof at random, 1 cycle in 16           right  5 of  5   15116 cycles, 7.61 for a fetch or load, 9.80 for a store; sof high in 2572, low for at most 14 in a row
+    the same, held, clocked host               right  5 of  5   26677 cycles, 13.81 for a fetch or load, 13.02 for a store; sof high in 14057, low for at most 14 in a row
+gates: its limit: addresses that differ above bit 23
+  image of 65536 bytes, and another at 0x1000000; 5 programs: 1585 fetches, 206 loads, 157 stores; highest address 0x100f9d8
+    one cycle of sof in phase 2                right  0 of  5   the first wrong word is that of the first fetch or load at or above 0x1000000 in 5
+    host with its own copy of the processor    right  5 of  5   8420 cycles, 4.00 for a fetch or load, 8.00 for a store; sof high in 0, low for at most 1820 in a row
+gates: sof blindly, one cycle in every T; the host has its own copy of the processor
+  image of 65536 bytes; 5 programs: 1688 fetches, 208 loads, 163 stores; highest address 0xfd0c
+    T = 3                                      right  0 of  5   no wrong word; no end to a fetch
+    T = 4                                      right  0 of  5   no wrong word; no end to a store
+    T = 7                                      right  0 of  5   no wrong word; no end to a store
+    T = 8                                      right  5 of  5   9044 cycles, 4.00 for a fetch or load, 8.96 for a store; sof high in 1128, low for at most 7 in a row
+    T = 9                                      right  5 of  5   10172 cycles, 4.51 for a fetch or load, 9.96 for a store; sof high in 1128, low for at most 8 in a row
+    T = 13                                     right  5 of  5   9919 cycles, 4.35 for a fetch or load, 10.23 for a store; sof high in 759, low for at most 12 in a row
+    T = 14                                     right  5 of  5   10678 cycles, 4.70 for a fetch or load, 10.80 for a store; sof high in 759, low for at most 13 in a row
+    T = 28                                     right  5 of  5   8992 cycles, 4.00 for a fetch or load, 8.64 for a store; sof high in 318, low for at most 27 in a row
