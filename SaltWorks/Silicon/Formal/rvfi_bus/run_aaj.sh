@@ -30,11 +30,13 @@ if [ "$DUT" = ctl_all ]; then python3 "$CONF/patch_variants.py" "$OUT/fab" all >
 # ---- taps, and the proof that they changed nothing ---------------------------------------------
 python3 "$HERE/tap.py" "$OUT/fab" "$OUT/tap"
 # busadapt8.v is tapped too (tap.py writes it)
+# one_driver.ys, before anything is cleaned up: with a second driver on a net of the tapped files (`retire = sof` beside the right one)
+# all cells were "proven" too, until 2026-12-23
 cat > "$OUT/equiv.ys" <<YS
 read_verilog $OUT/fab/core32.v $OUT/fab/busadapt8.v $OUT/fab/plane32bus.v
-hierarchy -top plane32bus; proc; flatten; memory; opt_clean; rename plane32bus gold; design -stash gold
+hierarchy -top plane32bus; proc -noopt; flatten; script $HERE/../one_driver.ys; opt_expr -keepdc; memory; opt_clean; rename plane32bus gold; design -stash gold
 read_verilog $OUT/tap/core32.v $OUT/tap/busadapt8.v $OUT/tap/plane32bus.v
-hierarchy -top plane32bus; proc; flatten; memory; opt_clean; rename plane32bus gate
+hierarchy -top plane32bus; proc -noopt; flatten; script $HERE/../one_driver.ys; opt_expr -keepdc; memory; opt_clean; rename plane32bus gate
 delete -port gate/t_*
 opt_clean; design -stash gate
 design -copy-from gold -as gold gold

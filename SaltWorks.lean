@@ -87,6 +87,18 @@ import SaltWorks.Silicon.Refine.Mem
 import SaltWorks.Silicon.Refine.Run
 import SaltWorks.Silicon.Refine.Inst
 import SaltWorks.Silicon.Refine.Main
+import SaltWorks.Silicon.Refine.Sof
+import SaltWorks.Silicon.Refine.SofSpec
+import SaltWorks.Silicon.Refine.PinBytes
+import SaltWorks.Silicon.Refine.Flat
+import SaltWorks.Silicon.Refine.LowHost
+import SaltWorks.Silicon.Refine.BytesSpec
+import SaltWorks.Silicon.Refine.LowBytes
+import SaltWorks.Silicon.Refine.HostDesign
+import SaltWorks.Silicon.Refine.HostPort
+import SaltWorks.Silicon.Refine.PortPrint
+import SaltWorks.Silicon.Refine.HostPortRam
+import SaltWorks.Silicon.Refine.HostPortClocks
 import SaltWorks.HDL.PayloadL0
 import SaltWorks.HDL.PayloadL1
 import SaltWorks.HDL.PayloadL2
@@ -109,6 +121,7 @@ import SaltWorks.HDL.TrapOrgan
 import SaltWorks.HDL.BusFSM
 import SaltWorks.HDL.BusCycle
 import SaltWorks.HDL.BusClockTable
+import SaltWorks.HDL.BusSof
 import SaltWorks.HDL.AdapterStateOrgan
 import SaltWorks.HDL.RegFieldSchema
 import SaltWorks.HDL.RegNextUniform

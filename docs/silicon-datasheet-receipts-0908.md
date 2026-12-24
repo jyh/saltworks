@@ -97,3 +97,4 @@ predicate in the same breath as the number is the whole of the fix, and it costs
 - **§④ of the 09/06 signature doc is unchanged and open:** `BusState` has no phase and no
   instruction register, so no green kernel run covers `fetch_owed`. **The RTL census is still its
   only witness.** A reproducible census is a better witness than an asserted one and is not a proof.
+  [2026-12-22: `SaltWorks/HDL/BusSof.lean` has the phase and the decode, and a proof; see the note in that §④.]
