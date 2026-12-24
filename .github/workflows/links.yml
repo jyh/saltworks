@@ -5,7 +5,7 @@ name: Links
 # and the Verilog of the whole chip equals the netlist. The switch fabric and the MAC cells are in the second run only: the model has neither.
 # Lean's kernel sees neither run, and the theorems on the submitted CPU reach the chip only through them.
 # A third run compares the memory host that stands beside the chip (Formal/host_link/rv32i_port.v) with the print of its Lean design.
-# The job `layout` goes on from the netlist to the layout file, by LVS.
+# The job `layout` goes on from the netlist to the layout file, by LVS, and from there to the file of the shuttle's chip and to its pads.
 # The chip's MAC cell has two more SAT runs: the cell as it was submitted against a page of Verilog that says what it does (Formal/mac_cell/spec.v),
 # and the core that Lean printed for it against the arithmetic (docs/ledger-tools/equiv_spec.sh).
 # And one test, not a proof: the rules of Verilog that give that print its meaning in Lean are those of Icarus and yosys.
@@ -44,7 +44,7 @@ defaults:
     shell: bash # with -eo pipefail
 
 jobs:
-  # The last step before the shuttle: the layout file that it took holds the transistors and the wires of the netlist, read back from its shapes by magic and
+  # From the netlist to the shuttle's chip, step by step. First: the layout file that the shuttle took holds the transistors and the wires of the netlist, read back from its shapes by magic and
   # compared by netgen, both from the container of the flow that made the chip. The script holds each file that it reads to a sha256, the container is held to its digest.
   layout:
     name: the submitted layout is the netlist, by LVS
@@ -72,6 +72,30 @@ jobs:
         run: |
           PDK="$RUNNER_TEMP/pdk/sky130A" python3 SaltWorks/Silicon/Formal/lvs/cells.py | tee "$RUNNER_TEMP/cells.log"
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/cells.log"
+      - name: The tile in the shuttle's chip is the submitted one but for decoupling cells, and stands at its address
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/shuttle.py | tee "$RUNNER_TEMP/shuttle.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/shuttle.log"
+      - name: At that address the chip's pads are the tile's pins, by the netlists of the chip and its multiplexer
+        run: |
+          PDK="$RUNNER_TEMP/pdk/sky130A" python3 SaltWorks/Silicon/Formal/lvs/pads.py | tee "$RUNNER_TEMP/pads.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/pads.log"
+      - name: The multiplexer and the controller of the chip are drawn as their netlists say
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/pdk:/pdk:ro" -e PDK=/pdk/sky130A "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/macros.py | tee "$RUNNER_TEMP/macros.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/macros.log"
+      - name: The wires between the macros of the chip are drawn as its netlist says
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/frame.py | tee "$RUNNER_TEMP/frame.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/frame.log"
+      - name: The wires from the frame of the chip to the cells of its pads are drawn as the ring's netlist says
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/ring.py | tee "$RUNNER_TEMP/ring.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/ring.log"
+      - name: The switches of the supplies and of the analog pins of the chip are drawn as their schematics say, and they switch
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/pdk:/pdk:ro" -e PDK=/pdk/sky130A "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/switches.py | tee "$RUNNER_TEMP/switches.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/switches.log"
   chip:
     name: the Lean model of the CPU equals its Verilog, and the chip's Verilog its netlist, by SAT
     runs-on: ubuntu-latest
