@@ -54,7 +54,16 @@ Three of the seven steps are not plain equalities.
 
 - **The made chip.** Nothing here looks at silicon. The shuttle expects its chips on 2027-03-11.
 - **Time.** Each step takes it that a signal reaches its flip-flop before the next clock. Whether it does is added up beside the chain, in the next section, by delays that a tool worked out.
-- **The drawing rules** (widths, distances): checked by the flow and by the foundry, not here.
+- **The drawing rules** (widths, distances) say whether the shapes can be made, not what they compute, so they are no step of the chain.
+  [`rules.py`](../SaltWorks/Silicon/Formal/lvs/rules.py) (Links, `layout`; 1 to 2 min) asks the submitted file the 268 rules of the KLayout deck that Tiny Tapeout's own check runs on every tile, and it
+  keeps them all. That check runs magic's rules too, which nothing here asks. Not all of the 268 have something to measure here: they read 88 layers, and this tile draws on 20;
+  high voltage, plate capacitors and metal 5 are among those it does not use. Among others, how far poly reaches past a transistor, how far an n-well reaches round a diffusion, latch-up, and how even the metal is are not among the 268,
+  and nothing here asks them. The foundry's own rules are not public; for those there is the word of the foundry.
+  How much charge a long wire gathers while it is made is not among the 268 either. [`antennas.py`](../SaltWorks/Silicon/Formal/lvs/antennas.py) (Links, `layout`; a minute) asks that by the foundry's public table:
+  no net of the tile is above its limit, and the nearest is at 0.90 of it. Without the diffusions of the 129 diode cells that the flow put in, 12 nets would be. The wires at the tile's pins go on in the chip, to one multiplexer.
+  [`pins.py`](../SaltWorks/Silicon/Formal/lvs/pins.py) (Links, `layout`; a minute or less) follows the 43 signal wires and asks the layer on which the two are joined, metal 4:
+  on metal 4 no net is above its limit, and the nearest is at 0.37 of it. This asks our tile and the wires at its pins, on metal 4 alone.
+  The multiplexer behind the pins is not part of the claim: we have read it separately, and that reading is not published yet.
 - **The rest of the chip.** Nobody has looked here inside the cells of the pads, which come from the foundry and from Efabless, the maker of the ring, nor at which leg of the package a pad is tied
   to. Of the other projects' tiles only the wires that end at them are seen, and of the filler shapes, which only even out the metal, no more than what lies at our tile.
 - **The rest of our tile.** Step 1 is about the CPU. The switch fabric, the MAC cells and their sequencer are in steps 3 to 7 only, which say that they are on the chip as we wrote them.
@@ -67,7 +76,7 @@ Three of the seven steps are not plain equalities.
 
 ## Beside the chain: when the pins change, when a host may read them, and whether the tile is in time
 
-[`times.py`](../SaltWorks/Silicon/Formal/lvs/times.py) (Links, job `layout`; 1 to 2 min) adds up the delays from the clock's pad through the chip and our tile to each pad, and from
+[`times.py`](../SaltWorks/Silicon/Formal/lvs/times.py) (Links, job `layout`; under 1 min) adds up the delays from the clock's pad through the chip and our tile to each pad, and from
 each input's pad to the flip-flops, in the nine corners that the chip's flow asks: how fast the transistors came out, how hot, what supply, what wires. Three of the nine, in ns, at the pads:
 
 | | slowest (100 C, 1.60 V) | typical (25 C, 1.80 V) | fastest (-40 C, 1.95 V) |
