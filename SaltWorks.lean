@@ -56,6 +56,7 @@ import SaltWorks.Stack.Perm
 import SaltWorks.Stack.Program
 import SaltWorks.Stack.ZeroOne
 import SaltWorks.Silicon.Cells.Sky130
+import SaltWorks.Silicon.Cells.ExpandRows
 import SaltWorks.Silicon.Imported.Comparator
 import SaltWorks.Silicon.Imported.RefComparator
 import SaltWorks.Silicon.Imported.CompareExchange
