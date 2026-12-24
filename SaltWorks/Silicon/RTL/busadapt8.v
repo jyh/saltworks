@@ -113,7 +113,7 @@ module busadapt8(clk, rst_n, sof,
     // shape 08/18 rejected, and which this is not.
     //
     // ⛔ SCOPE: `BusState` has no phase and no instruction register, so this 3-cycle window is not
-    // expressible there. `HDL/BusSof.lean` has both since 2026-12-22, and proves the law of this guard
+    // expressible there. `HDL/BusSof.lean` has the phase and the register's two-bit decode since 2026-12-22, and proves the law of this guard
     // for its model. No kernel run reads this file: Sim/busclock/run_sof_clock.sh compares the two.
     reg       fetch_owed;
     wire      instr_avail = (kind == T_FETCH) && (phase == 2'd3);
