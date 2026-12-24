@@ -54,7 +54,10 @@ Three of the seven steps are not plain equalities.
 
 - **The made chip.** Nothing here looks at silicon. The shuttle expects its chips on 2027-03-11.
 - **Time.** Each step takes it that a signal reaches its flip-flop before the next clock. Whether it does is added up beside the chain, in the next section, by delays that a tool worked out.
-- **The drawing rules** (widths, distances): checked by the flow and by the foundry, not here.
+- **The drawing rules** (widths, distances) say whether the shapes can be made, not what they compute, so they are no step of the chain.
+  [`rules.py`](../SaltWorks/Silicon/Formal/lvs/rules.py) (Links, `layout`; 2 min) asks the submitted file 256 of them, the public ones that Tiny Tapeout's own check asks of every tile, and it keeps
+  them all. How far poly reaches past a transistor, how much charge a long wire gathers while it is made, latch-up, and how even the metal is are not among the 256: for these there is the word of
+  the flow, and for the foundry's own rules, which are not public, the word of the foundry.
 - **The rest of the chip.** Nobody has looked here inside the cells of the pads, which come from the foundry and from Efabless, the maker of the ring, nor at which leg of the package a pad is tied
   to. Of the other projects' tiles only the wires that end at them are seen, and of the filler shapes, which only even out the metal, no more than what lies at our tile.
 - **The rest of our tile.** Step 1 is about the CPU. The switch fabric, the MAC cells and their sequencer are in steps 3 to 7 only, which say that they are on the chip as we wrote them.
