@@ -3,7 +3,8 @@
 > **📌 2026-12-23.** The checker of this run could end with `ALL 96 OUTPUTS` and exit 0 after its first arm had found a counterexample: the
 > second arm's exit code was the only one kept. It also took outputs 0..31 to be the same nets as 64..95 and did not look. The run below is not
 > touched by the first fault, for it prints SUCCESS for both arms; the second is a fact about the file that anyone can read in its last lines.
-> Both are cured, [`equiv_spec_test.sh`](ledger-tools/equiv_spec_test.sh) plants such faults, and the cured checker passes the same netlist, with
+> And it did not ask whether a net has two drivers: with two, the solver finds no state and says SUCCESS. The cured checker refuses such a file, and
+> does not refuse this one. All three are cured, [`equiv_spec_test.sh`](ledger-tools/equiv_spec_test.sh) plants such faults, and the cured checker passes the same netlist, with
 > an arm for outputs 0..31. The shipped cell has a run of its own now:
 > [`run_mac_cell.sh`](../SaltWorks/Silicon/Formal/mac_cell/run_mac_cell.sh). The text below is left as it was.
 

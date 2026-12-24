@@ -332,6 +332,8 @@ theorem what_retires_is_what_was_read (l : List In) :
 def noGuard : Guard := fun _ _ _ _ => false
 /-- The first version of the repair, without `mem_retire_now`. -/
 def noRetireTerm : Guard := fun _ s e _ => s.fetchOwed && !instrAvailB s e
+/-- Without `fetch_owed`: only the clock in which a load or a store retires is guarded. -/
+def noOwedTerm : Guard := fun r s e req => memRetireB r s e req && !instrAvailB s e
 /-- Without `!instr_avail`: the owed fetch is held in its last phase too. -/
 def noPhaseTerm : Guard := fun r s e req => s.fetchOwed || memRetireB r s e req
 /-- It never trusts the decode: `sof` always starts a fetch. -/
@@ -350,22 +352,25 @@ def lawful (g : Guard) (r : RetireRule) (l : List In) : Bool :=
 Columns: `sof` one clock after the load retires · in the clock in which it retires · in the last
 phase of the owed fetch, where a store is being read · in the load's first loop.
 Rows: no guard (the finished load runs again) · no `mem_retire_now` (the same, at the retiring edge) ·
-no `!instr_avail` (the store is lost) · never trust the decode (the load or the store is lost) · the
-RTL's. Master's load retires 8 clocks after it is read, the submitted one's 4. -/
+no `fetch_owed` (the same, one clock later) · no `!instr_avail` (the store is lost) · never trust the
+decode (the load or the store is lost) · the RTL's. Master's load retires 8 clocks after it is read,
+the submitted one's 4. -/
 theorem each_term_of_the_guard_is_needed :
-    ([noGuard, noRetireTerm, noPhaseTerm, neverTrust, staleB].map fun g =>
+    ([noGuard, noRetireTerm, noOwedTerm, noPhaseTerm, neverTrust, staleB].map fun g =>
       [pulse 8 ⟨false, false⟩, pulse 7 ⟨false, false⟩, pulse 11 ⟨true, true⟩, pulse 0 ⟨false, false⟩].map
         (lawful g retire))
       = [ [false, false, true,  true]
         , [true,  false, true,  true]
+        , [false, true,  true,  true]
         , [true,  true,  false, true]
         , [true,  true,  false, false]
         , [true,  true,  true,  true] ]
-  ∧ ([noGuard, noRetireTerm, noPhaseTerm, neverTrust, staleB].map fun g =>
+  ∧ ([noGuard, noRetireTerm, noOwedTerm, noPhaseTerm, neverTrust, staleB].map fun g =>
       [pulse 4 ⟨false, false⟩, pulse 3 ⟨false, false⟩, pulse 7 ⟨true, true⟩, pulse 0 ⟨false, false⟩].map
         (lawful g retireSubmitted))
       = [ [false, false, true,  true]
         , [true,  false, true,  true]
+        , [false, true,  true,  true]
         , [true,  true,  false, true]
         , [true,  true,  false, false]
         , [true,  true,  true,  true] ] := by
