@@ -68,8 +68,10 @@ to the signed-off netlist
 reading of the Verilog, the model's printer, the cell library and the SAT solver of ABC,
 and neither reaches the layout. A third check, of 2026-12-23, does:
 [`lvs.py`](SaltWorks/Silicon/Formal/lvs/lvs.py) reads the submitted layout file back into
-transistors and wires, with magic, and finds that netlist, with netgen. It says nothing of
-timing or of the fabricated part. The control `core32bus_not_refinesRV32I` shows that
+transistors and wires, with magic, and finds that netlist, with netgen; and
+[`cells.py`](SaltWorks/Silicon/Formal/lvs/cells.py) finds that the transistors of each kind of
+cell, taken as switches, compute the function that the netlist run takes the cell for. They say
+nothing of timing or of the fabricated part. The control `core32bus_not_refinesRV32I` shows that
 the same machine does not refine plain RV32I. The scope and the limits are in the first of
 these two pages; the second is about the statement, which an AI agent that had not written it read
 before the proof:
