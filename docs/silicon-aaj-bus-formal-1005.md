@@ -64,7 +64,8 @@ bypass, both results flip.
    the bound limits the HISTORY, not the operand values.
 5. **What links this to silicon.** This is the fabricated RTL. Its link to the die is the signoff flow (LVS)
    and step 0's gate-level simulation, which agreed with the RTL cycle for cycle on every rv32ui test [2026-12-22: the same result after the same total number of cycles, on the 32 scored]. No
-   formal equivalence between the RTL and the signed-off netlist was run here.
+   formal equivalence between the RTL and the signed-off netlist was run here. [2026-12-23: both are checked in this repository since:
+   `run_w5.sh` holds the RTL against the netlist, and `lvs.py` the netlist against the submitted layout; see [the steps](from-lean-to-the-chip.md).]
 
 ## Deep run (insn checks at cycle 48)
 
