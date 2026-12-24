@@ -7,9 +7,14 @@ SAT ties the models to the Verilog. Here the two Verilog texts themselves stand 
 so an access made twice is seen as well as a wrong value. If no answer takes more than 3 clocks, the clocks from fetch to fetch must be `price` of Refine/HostPortClocks.lean.
 CONTROLS: the two conditions of the theorem, each broken (`sof` low; the chip and the host leave reset in one clock), and faults in the host and in the chip.
 
-usage: bench.py      python3, iverilog and vvp on the path; a minute. CHIP: a clone of jyh/tt-neural-dataflow-fabric; without it the sources are fetched.
+`bench.py gates` does the same, with half of the programs and 0 to 2 waits, on the signed-off netlist in the chip's place, and the PDK's own Verilog for its cells. That the netlist is the Verilog is
+proved by SAT (Formal/refine_w5/run_w5.sh), by yosys's reading of both, the liberty file and ABC: none of the three is in this run. Its faults are single
+gates, a NAND made a NOR: of 16 taken at random the first two programs saw 12 (2026-12-23), and six of the 12 are the controls here.
+
+usage: bench.py [gates]      python3, iverilog and vvp on the path; a minute. CHIP: a clone of jyh/tt-neural-dataflow-fabric; NETLIST: the netlist; without
+them the files are fetched, each held to its hash. `gates` needs sky130A of open_pdks 8afc8346 under ~/.volare, or PDK: the folder with its verilog files.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
-WHAT IT IS NOT: a proof (random programs), nor a run of the netlist, nor of a chip. FENCE, ECALL, EBREAK, traps and misaligned accesses are not in it."""
+WHAT IT IS NOT: a proof (random programs), nor a run of a chip; the netlist runs without delays. FENCE, ECALL, EBREAK, traps and misaligned accesses are not in it."""
 import collections, hashlib, os, pathlib, random, subprocess, sys, tempfile, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 HERE = pathlib.Path(__file__).resolve().parent; HOST = HERE.parents[1] / "Formal/host_link/rv32i_port.v"
@@ -23,6 +28,9 @@ d13825ee1314230ee2a9a36302bbf7b4ba0c9749 src/plane32bus.v
 8ac5bc0ebbfa95fd79a6a551bf1944d6b1307c86 src/ser_organ.v
 cfcc4b126114d5c40c5cbc5f3c98c9afa92b4c9f src/tt_um_saltworks_ndf_c32.v
 631b369575b93e5b10b11844a2a1d801707919cc test/sky130_models.v"""
+NETLIST = """38a4686f264fe8143f2a1e6939bd2058c14c28abd5d77a05f9f85fd3aede209c
+https://raw.githubusercontent.com/TinyTapeout/tinytapeout-sky-26c/17b56199e6b77b35e2da9fd6bbbd2fe21506d846/projects/tt_um_saltworks_ndf_c32/tt_um_saltworks_ndf_c32.v"""
+CELLS = ".volare/**/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_sc_hd/verilog"
 M = 0xffffffff; DATA = 0x2000; END = 0x3ffc
 def sx(v, b): v &= (1 << b) - 1; return v - (1 << b) if v >> (b - 1) else v
 
@@ -111,10 +119,17 @@ def run(vvp, prog, late=0, sof=-1, waits=0):
     if len(out) - 1 != len(T): return "%d transfers of %d, then none" % (len(out) - 1, len(T))
     if out[-1][2] != "0": return "a request that did not stand until its answer"
     if waits <= 2 and [b - a for a, b in zip(at, at[1:])] != prices: return "clocks between two fetches that are not the price"
-def main():
-    global W
-    src = W / "src"; src.mkdir()
-    for line in PINS.splitlines():
+def main(gates):
+    src = W / "src"; src.mkdir(); cells = []; words = []
+    if gates:
+        sha, url = NETLIST.split(); own = os.environ.get("NETLIST")
+        text = pathlib.Path(own).read_bytes() if own else urllib.request.urlopen(url, timeout=60).read()
+        if hashlib.sha256(text).hexdigest() != sha: raise Blind("the netlist is not sha256 " + sha)
+        (src / "netlist.v").write_bytes(text)
+        pdk = [pathlib.Path(os.environ["PDK"])] if os.environ.get("PDK") else sorted(pathlib.Path.home().glob(CELLS))
+        if not pdk: raise Blind("no Verilog of the cells: " + CELLS)
+        cells = [pdk[0] / "primitives.v", pdk[0] / "sky130_fd_sc_hd.v"]; words = ["-DGATES", "-DFUNCTIONAL", "-DUSE_POWER_PINS", "-DUNIT_DELAY=#1"]
+    for line in [] if gates else PINS.splitlines():
         blob, path = line.split()
         if os.environ.get("CHIP"): text = subprocess.run(["git", "-C", os.environ["CHIP"], "show", COMMIT + ":" + path], capture_output=True, check=True).stdout
         else: text = urllib.request.urlopen(RAW + COMMIT + "/" + path, timeout=60).read()
@@ -129,12 +144,12 @@ def main():
                 if text.count(fault[1]) != 1: raise Blind("%s: the text to change stands %d times in %s" % (fault[1], text.count(fault[1]), f.name))
                 text = text.replace(fault[1], fault[2])
             (d / f.name).write_text(text, encoding="utf-8"); files.append(d / f.name)
-        sh("iverilog", "-g2012", "-s", "tb", "-o", d / "tb.vvp", HERE / "tb_host_port.v", *files); return d / "tb.vvp"
+        sh("iverilog", "-g2012", *words, "-s", "tb", "-o", d / "tb.vvp", HERE / "tb_host_port.v", *files, *cells); return d / "tb.vvp"
     progs = []
-    for seed in range(60):
+    for seed in range(30 if gates else 60):
         m = program(seed); f = W / ("%d.hex" % seed); f.write_text("\n".join("%08x" % w for w in m)); progs.append({"seed": seed, "file": f, "ran": interpret(m)})
     c = collections.Counter(n for p in progs for n in p["ran"][1]); least = min(c, key=c.get)
-    print("60 programs, %d instructions run, %d kinds, each at least %d times (%s)" % (sum(c.values()), len(c), c[least], least)); good = len(c) == 37
+    print("%d programs, %d instructions run, %d kinds, each at least %d times (%s)" % (len(progs), sum(c.values()), len(c), c[least], least)); good = len(c) == 37
     P = "rv32i_port.v"
     FAULTS = [("the host does no instruction itself: the chip's own errors show", P, "mode <= own ? PK1 : GIVE", "mode <= GIVE"),
               ("lb without its sign", P, "{24{sign & byt[7]}}", "{24{1'b0}}"), ("the wrong half of a word is loaded", P, "x[1] ? mem_rdata[31:16]", "!x[1] ? mem_rdata[31:16]"),
@@ -148,7 +163,13 @@ def main():
     parts = [("no wait, and each instruction takes its price in clocks", "all", ok, progs, {}), ("0 to 2 waits, and the same prices", "all", ok, progs, {"waits": 2}), ("0 to 25 waits", "all", ok, progs, {"waits": 25})]
     parts += [("the host leaves reset %d clock%s %s the chip" % (abs(k), "s" * (abs(k) > 1), "after" if k > 0 else "before"), "none", ok, some, {"late": k}) for k in (-3, -2, -1, 1, 2, 3)]
     parts += [("one clock of `sof`, clock %d" % k, "none", ok, some, {"sof": k}) for k in (40, 41, 42)]
-    parts += [("fault: " + f[0], "not all", build("f%d" % i, f[1:4]), some, {"waits": (f[4:] or (2,))[0]}) for i, f in enumerate(FAULTS)]
+    parts += [] if gates else [("fault: " + f[0], "not all", build("f%d" % i, f[1:4]), some, {"waits": (f[4:] or (2,))[0]}) for i, f in enumerate(FAULTS)]
+    if gates:
+        nand = "sky130_fd_sc_hd__nand2_2 %s ("; nor = "sky130_fd_sc_hd__nor2_2 %s ("
+        parts = [("the netlist, 0 to 2 waits, and each instruction takes its price in clocks", "all", ok, progs, {"waits": 2}),
+                 ("the host leaves reset 1 clock after the chip", "none", ok, progs[:2], {"late": 1}), ("one clock of `sof`, clock 41", "none", ok, progs[:2], {"sof": 41})]
+        parts += [("fault: the gate %s is a NOR" % g, "not all", build(g, ("netlist.v", nand % g, nor % g)), progs[:2], {"waits": 2})
+                  for g in "_06661_ _07956_ _08024_ _08256_ _08404_ _09046_".split()]
     with ThreadPoolExecutor(os.cpu_count() or 4) as e:
         jobs = [[e.submit(run, vvp, p, **k) for p in ps] for _, _, vvp, ps, k in parts]
         for (title, want, _, ps, _), js in zip(parts, jobs):
@@ -158,7 +179,7 @@ def main():
 if __name__ == "__main__":
     sys.stdout.reconfigure(errors="backslashreplace"); rc = 2
     try:
-        if len(sys.argv) > 1: raise Blind("usage: bench.py")
-        with tempfile.TemporaryDirectory() as d: W = pathlib.Path(d); rc = main()
+        if sys.argv[1:] not in ([], ["gates"]): raise Blind("usage: bench.py [gates]")
+        with tempfile.TemporaryDirectory() as d: W = pathlib.Path(d); rc = main(len(sys.argv) > 1)
     except (Blind, OSError, subprocess.SubprocessError, AssertionError, UnicodeError) as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); rc = 2
     sys.exit(rc)

@@ -1,4 +1,4 @@
-// The submitted chip, its memory host (Formal/host_link/rv32i_port.v) and a memory of 16 KiB. bench.py makes the programs and judges what is printed:
+// The submitted chip (its Verilog, or with GATES its signed-off netlist), its memory host (Formal/host_link/rv32i_port.v) and a memory of 16 KiB. bench.py makes the programs and judges what is printed:
 // one line for each transfer on the port, `T <clock> <mem_instr> <address> <strobes> <data>`, with the clock in which its request began, and
 // `E <clock> <broken>` at the end, where `broken` counts the clocks in which a request did not stand until its answer.
 `default_nettype none
@@ -12,7 +12,14 @@ module tb;
   wire [3:0] ws;
   reg rdy = 0;
   reg [31:0] q = 0;
-  tt_um_saltworks_ndf_c32 chip (.ui_in(ui), .uo_out(uo), .uio_in({1'b0, sof, 6'b0}), .uio_out(uio), .uio_oe(oe), .ena(1'b1), .clk(clk), .rst_n(rst_chip));
+`ifdef GATES                                               // the netlist has power pins
+  wire vpwr = 1'b1, vgnd = 1'b0;
+`endif
+  tt_um_saltworks_ndf_c32 chip (
+`ifdef GATES
+    .VPWR(vpwr), .VGND(vgnd),
+`endif
+    .ui_in(ui), .uo_out(uo), .uio_in({1'b0, sof, 6'b0}), .uio_out(uio), .uio_oe(oe), .ena(1'b1), .clk(clk), .rst_n(rst_chip));
   rv32i_port host (.clk(clk), .rst_n(rst_host), .uo(uo), .uio(uio[1:0]), .ui(ui), .mem_valid(v), .mem_instr(ins), .mem_ready(rdy),
                    .mem_addr(a), .mem_wdata(wd), .mem_wstrb(ws), .mem_rdata(q), .at_look(look));
 

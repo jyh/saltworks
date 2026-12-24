@@ -6,7 +6,7 @@ name: Links
 # Lean's kernel sees neither run, and the theorems on the submitted CPU reach the chip only through them.
 # A third run compares the memory host that stands beside the chip (Formal/host_link/rv32i_port.v) with the print of its Lean design.
 # And one test, not a proof: the rules of Verilog that give that print its meaning in Lean are those of Icarus and yosys.
-# And one simulation: the chip's Verilog with the host's beside it, no Lean between them, runs random programs as an interpreter of RV32I does.
+# And one simulation: the chip's Verilog, and then its netlist, with the host's Verilog beside it runs random programs as an interpreter of RV32I does.
 # They were run by hand; here a reader can see them run. The scripts are those of the repository, not changed.
 # The solvers and the cell library are held to a sha256, the chip's repository to the commit that the scripts name, and Lean to
 # lean-toolchain; the two actions stand at their major tags. What cannot be fetched is red. It is not a required check.
@@ -65,7 +65,7 @@ jobs:
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/cells.tar.zst" "https://github.com/chipfoundry/volare/releases/download/sky130-$PDK/sky130_fd_sc_hd.tar.zst"
           echo "$CELLS_SHA256  $RUNNER_TEMP/cells.tar.zst" | sha256sum -c -
           mkdir -p "$HOME/.volare/$PDK"
-          tar --zstd -xf "$RUNNER_TEMP/cells.tar.zst" -C "$HOME/.volare/$PDK" --wildcards '*sky130_fd_sc_hd__tt_025C_1v80.lib'
+          tar --zstd -xf "$RUNNER_TEMP/cells.tar.zst" -C "$HOME/.volare/$PDK" --wildcards '*sky130_fd_sc_hd__tt_025C_1v80.lib' '*/verilog/primitives.v' '*/verilog/sky130_fd_sc_hd.v'
           find "$HOME/.volare" -name '*.lib'
       # host_link/port_lean.v is what the Lean design of the memory host prints; the Lean workflow holds the file to the design, and it ends
       # hours after this one: a green run here speaks of the design only together with a green Lean run of the same commit.
@@ -78,6 +78,11 @@ jobs:
         run: |
           CHIP="$TTDIR" python3 SaltWorks/Silicon/Sim/host_port/bench.py | tee "$RUNNER_TEMP/bench.log" | cut -c1-240
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/bench.log"
+      # The same on the netlist, by the library's own Verilog of the cells: neither yosys nor ABC is in it, on which the SAT run below stands.
+      - name: The signed-off netlist with the memory host runs the same programs, and each of 6 wrong gates is seen
+        run: |
+          python3 SaltWorks/Silicon/Sim/host_port/bench.py gates | tee "$RUNNER_TEMP/gates.log" | cut -c1-240
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/gates.log"
       - name: Lean
         uses: leanprover/lean-action@v1
         with:
