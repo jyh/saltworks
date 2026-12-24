@@ -10,12 +10,12 @@ for a contact or via its cut. The limit is ratio + K x (area of the diffusion in
 substrate; here no net is let off.
 CONTROLS, at the numbers of the table itself: it gives the greatest length of a wire and the greatest number of contacts for a gate of 1 um2, with no diode and with one of 1 um2. For each
 rule such a net is drawn: at the table's number it must pass, and a little beyond it must break the rule of its own name and no other. A diode that is joined one layer too late must not
-help. And the tile without the diode cells that the flow put in must break the rules.
+help. And the tile without the diffusions of the diode cells that the flow put in must break the rules (their metal stays, because some wires run through it).
 
 usage: antennas.py     python3 with klayout: it is in the flow's own container, see .github/workflows/links.yml. OAS, TABLE: the layout and the table; without them they are fetched. Both are held
-to their hashes. Half a minute.
+to their hashes. A minute on a hosted runner.
 exit 0: as it should be · 1: something came out otherwise · 2: it could not look
-WHAT IT IS NOT: the chip round the tile. The wires at the tile's pins go on there, and what they gather is not counted here. Nor does it say that a wire within the rules did no harm."""
+WHAT IT IS NOT: the chip round the tile. The wires at the tile's pins go on there, and what they gather is not counted here; of it pins.py counts metal 4 alone. Nor does it say that a wire within the rules did no harm."""
 import csv, hashlib, io, os, pathlib, re, sys, urllib.request
 try: import klayout.db as db
 except ImportError as e: print("COULD NOT LOOK: %s: %s" % (type(e).__name__, e)); sys.exit(2)
@@ -107,8 +107,7 @@ def job(a):
     ly = lvs.read(path); top = ly.top_cell(); note = [n for n, l in ABSENT.items() if ly.find_layer(*l) is not None and not lvs.shapes(top, l).is_empty()]
     if kind == "bare":
         gone = [i for i in top.each_inst() if i.cell.name == DIODE]; note = len(gone)
-        for i in gone: i.delete()
-        ly.delete_cells([c.cell_index() for c in ly.top_cells() if c.name == DIODE])
+        for c in {i.cell.cell_index() for i in gone}: ly.cell(c).shapes(ly.layer(*DIFF)).clear()
     return ask(ly, rules), note
 def main():
     good = True
@@ -126,7 +125,7 @@ def main():
     for name in ("poly", "li"):
         seen = sum(r[1] for r in tile[name]); tell(abs(seen - area) < 1e-6 * area, "%s: every gate of the file is in a net that was asked" % name, "%.1f of %.1f um2, %d nets with a diffusion" % (seen, area, sum(r[3] > 0 for r in tile[name])))
     tell(not extra, "the tile has nothing on the layers of the table's two other rules", ", ".join(extra) or ", ".join(sorted(ABSENT)))
-    broke = over(bare); tell(gone > 0 and bool(broke), "fault: the tile without its diode cells", "%d cells taken out; %s" % (gone, ", ".join("%s: %d nets above, up to %.1f times" % (n, len(v), max(r[0] for r in v)) for n, v in broke.items()) or "nothing breaks"))
+    broke = over(bare); tell(gone > 0 and bool(broke), "fault: the tile without the diffusions of its diode cells", "%d cells; %s" % (gone, ", ".join("%s: %d nets above, up to %.1f times" % (n, len(v), max(r[0] for r in v)) for n, v in broke.items()) or "nothing breaks"))
     broken = {}
     for n, v in over(nets).items():
         for r in v: broken.setdefault(round(r[4].y / 40000 - 0.01), set()).add(n)

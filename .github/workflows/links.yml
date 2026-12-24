@@ -112,6 +112,10 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo:ro" "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/antennas.py | tee "$RUNNER_TEMP/antennas.log"
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/antennas.log"
+      - name: Nor does a wire of metal 4 at the tile's pins, where it goes on in the shuttle's chip, and with a loop of metal hung on it one does
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/pins.py | tee "$RUNNER_TEMP/pins.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/pins.log"
   chip:
     name: the Lean models of the CPU and of its memory host equal their Verilog, and the chip's Verilog its netlist, by SAT
     runs-on: ubuntu-latest
