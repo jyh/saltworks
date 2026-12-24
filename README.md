@@ -70,7 +70,7 @@ reading of the Verilog, the model's printer, the cell library and the SAT solver
 and neither reaches the layout. Since 2026-12-23 other checks go on from there, through the submitted
 layout and the file of the whole shuttle chip, to the cells of its pads. One page has each step, what checks
 it and what it believes: [`docs/from-lean-to-the-chip.md`](docs/from-lean-to-the-chip.md). They say
-nothing of timing or of the fabricated part. The control `core32bus_not_refinesRV32I` shows that
+nothing of the fabricated part, and of time only when the chip's pins change and when a host may read them. The control `core32bus_not_refinesRV32I` shows that
 the same machine does not refine plain RV32I. The scope and the limits are in the first of
 these two pages; the second is about the statement, which an AI agent that had not written it read
 before the proof:

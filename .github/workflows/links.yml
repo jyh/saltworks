@@ -5,7 +5,7 @@ name: Links
 # and the Verilog of the whole chip equals the netlist. The switch fabric and the MAC cells are in the second run only: the model has neither.
 # Lean's kernel sees neither run, and the theorems on the submitted CPU reach the chip only through them.
 # A third run compares the memory host that stands beside the chip (Formal/host_link/rv32i_port.v) with the print of its Lean design.
-# The job `layout` goes on from the netlist to the layout file, by LVS, and from there to the file of the shuttle's chip and to its pads.
+# The job `layout` goes on from the netlist to the layout file, by LVS, and from there to the file of the shuttle's chip and to its pads; and it adds up the delays from pad to pad.
 # The chip's MAC cell has two more SAT runs: the cell as it was submitted against a page of Verilog that says what it does (Formal/mac_cell/spec.v),
 # and the core that Lean printed for it against the arithmetic (docs/ledger-tools/equiv_spec.sh).
 # And one test, not a proof: the rules of Verilog that give that print its meaning in Lean are those of Icarus and yosys.
@@ -80,6 +80,13 @@ jobs:
         run: |
           PDK="$RUNNER_TEMP/pdk/sky130A" python3 SaltWorks/Silicon/Formal/lvs/pads.py | tee "$RUNNER_TEMP/pads.log"
           grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/pads.log"
+      # The tables of the pads' cells are three files of an archive of 112 MB, which no other step needs; the script holds each to its sha256.
+      - name: When the chip's pins change and when a host may read them, by the delay files of the tile and of the chip, are the times on the page
+        run: |
+          curl -fsSL --retry 3 "https://github.com/chipfoundry/volare/releases/download/sky130-$PDK/sky130_fd_io.tar.zst" | tar --zstd -xf - -C "$RUNNER_TEMP/pdk" \
+            sky130A/libs.ref/sky130_fd_io/lib/sky130_ef_io__gpiov2_pad_wrapped_{ss_ss_100C_1v60_3v00,tt_tt_025C_1v80_3v30,ff_ff_n40C_1v95_5v50}.lib
+          PDK="$RUNNER_TEMP/pdk/sky130A" python3 SaltWorks/Silicon/Formal/lvs/times.py | tee "$RUNNER_TEMP/times.log"
+          grep -qx 'AS IT SHOULD BE' "$RUNNER_TEMP/times.log"
       - name: The multiplexer and the controller of the chip are drawn as their netlists say
         run: |
           docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/pdk:/pdk:ro" -e PDK=/pdk/sky130A "$IMAGE" python3 /repo/SaltWorks/Silicon/Formal/lvs/macros.py | tee "$RUNNER_TEMP/macros.log"

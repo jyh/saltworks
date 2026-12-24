@@ -37,6 +37,15 @@ CORNERS = {
 }
 WIRES = {"max": "1ae576537ce58e0f6ae13fb57e6f562d9deb883833576cd5c320f0cda97b484d", "min": "fc3991b0330fbba9eec0b3c793ba1454fed2b401b60e17da59418c132e912da3", "nom": "4c2decf45376e195cfd25dffd64e7c48800b746fa133a1b81c4e81e4d2f06e35"}
 REPORT = "8310641d52963dc55e48bbbb04eb5c3a79183c842490f41f4b29fe81bdbd7010"        # the long report of max_ss
+# the process's files: the cells' tables and the pads', by corner
+LIBS = {
+    "sky130_ef_io__gpiov2_pad_wrapped_ff_ff_n40C_1v95_5v50.lib": "fc539a69f93bea1f6483ff2dc94d70f44ad1a45990618af2ca3237e20f5d0fdc",
+    "sky130_ef_io__gpiov2_pad_wrapped_ss_ss_100C_1v60_3v00.lib": "372b1ff44fe9469cf45096c4e31ad1912af0ab03bcd6ef42188a6aaa494b9481",
+    "sky130_ef_io__gpiov2_pad_wrapped_tt_tt_025C_1v80_3v30.lib": "be133676ee51e3bf700d92ccda91d0fc29b9548a02e3f08a5dde2351affee263",
+    "sky130_fd_sc_hd__ff_n40C_1v95.lib": "fb61d91c55a7f85b1989e8149d040b13ba5e7f5478f5bf0c3c16c5da30720139",
+    "sky130_fd_sc_hd__ss_100C_1v60.lib": "9b24f0db3967ac67b4cae1f74bb480fd47922d18d0ed577e3c121739b412c361",
+    "sky130_fd_sc_hd__tt_025C_1v80.lib": "8e78e14442062dba34d414fca6490b2f6b96038d4510d1438ca44fee31487135",
+}
 CLOCK = {"max": .102, "min": .084, "nom": .092}        # pF: the tile's whole clock net at its pin, from the flow's report
 SHOWN = ("max_ss_100C_1v60", "nom_tt_025C_1v80", "min_ff_n40C_1v95"); PERIOD = 55.
 # the page's table: in the slowest corner, a typical one, the fastest
@@ -289,7 +298,9 @@ def tiles():
     return dict(zip(sorted(CORNERS), t))
 def paths(c):
     p = pathlib.Path(os.environ.get("PDK") or "") / "libs.ref"; h = p / "sky130_fd_sc_hd/lib"
-    return h / "sky130_fd_sc_hd__tt_025C_1v80.lib", h / ("sky130_fd_sc_hd__%s.lib" % c.split("_", 1)[1]), p / "sky130_fd_io/lib" / ("sky130_ef_io__gpiov2_pad_wrapped_%s.lib" % PADLIB[c.split("_")[1]])
+    r = h / "sky130_fd_sc_hd__tt_025C_1v80.lib", h / ("sky130_fd_sc_hd__%s.lib" % c.split("_", 1)[1]), p / "sky130_fd_io/lib" / ("sky130_ef_io__gpiov2_pad_wrapped_%s.lib" % PADLIB[c.split("_")[1]])
+    for f in r: cells.held(f.read_bytes(), LIBS[f.name], f.name)
+    return r
 # --- the questions
 def plain(x): return x.replace("\\", "").replace("/", ".")
 def same(tile, net):
