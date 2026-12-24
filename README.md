@@ -15,7 +15,7 @@ The working discipline — the Salt
 method — rests on a proof kernel no hallucinated proof can pass: proved results
 travel between agents as kernel-checked artifacts, and human attention is meant for
 statements, designs, and rulings. Each check names what it covers, from the Lean 4
-kernel to SAT-checked equivalence at the silicon boundary; no chain of proof runs
+kernel to SAT-checked equivalence with the signed-off netlist; no chain of proof runs
 from application to silicon.
 We include the accounting: theorem provenance; a token meter, whose counting rules
 were written down on the campaign's first morning, after the work that it counts had
@@ -93,6 +93,29 @@ the correction of 2026-10-05 need a narrower reading:
   [`run_step0.sh`](SaltWorks/Silicon/Sim/conformance/run_step0.sh), which first checks
   the hashes of the core's source file and of the signed-off netlist.
 
+### Addendum, 2026-12-23: a host that makes up for the core's errors
+
+The three errors stay on the submitted chip. A design beside the chip, the host, can make up for them, and this repository has one,
+written after submission: [`rv32i_port.v`](SaltWorks/Silicon/Formal/host_link/rv32i_port.v), which stands between the chip's pins
+and a memory. It works out SRA, SRAI and LW itself, and the byte and half-word loads and stores, which the core does not have.
+
+`chip_runs_on_a_ram`, in [`HostPortRam.lean`](SaltWorks/Silicon/Refine/HostPortRam.lean), says what the two do together. Take any
+contents of a 4 GiB memory, the program among them, and any registers at reset. Hold the chip's pin `sof` (`uio[6]`) low, and let
+the chip and the host leave reset in the same clock. Let the memory take any time for each answer, as long as it answers. Then for
+each instruction of the program, from address 0 on, there is a clock at which the program counter, the registers and the memory
+are what RV32I says they are after it (the memory with its last store counted, which may still wait for its answer). The program
+may use every RV32I instruction but FENCE, ECALL and EBREAK. The theorem follows it up to the first instruction outside that set,
+the first word load or store at, or jump or taken branch to, an address that is no multiple of 4, or the first half-word load or
+store at an odd address. The specification is in two files: [`Statement.lean`](SaltWorks/Silicon/Refine/Statement.lean) has 31
+instructions, and [`BytesSpec.lean`](SaltWorks/Silicon/Refine/BytesSpec.lean) has the six for bytes and half-words.
+
+The theorem is about Lean models of both parts. The two SAT checks named above tie the core's model to the chip's signed-off
+netlist. A third, [`link.py`](SaltWorks/Silicon/Formal/host_link/link.py), ties the host's model to `rv32i_port.v`; it was run by
+hand, and it trusts yosys, the solver ABC and the printer that writes the model out as Verilog. An instruction takes 12 to 52
+clocks when the memory gives each answer in one of the first three clocks (`price_le` for one, `chip_clocks` for a run of them, in
+[`HostPortClocks.lean`](SaltWorks/Silicon/Refine/HostPortClocks.lean)). Nothing here was measured on a chip or a board, and
+nothing above changes: the core was not verified before submission.
+
 ## Correction, 2026-12-23: the MAC cells
 
 The neural half of the submitted chip does not compute the 2-2-1 network that its timetable was built for. Of the 256
@@ -125,7 +148,7 @@ Silicon-lane readers can start at the `silicon-*` documents under
 - [`SaltWorks/`](SaltWorks/) — a Lean 4 library: the machine-checked artifacts
   of the program (definitions, theorems, and the audit stanzas that certify
   them). `SaltWorks/Silicon/` also holds Verilog, synthesis output and test benches.
-  `lake build` replays the kernel's check of every module except the two
+  `lake build` replays the kernel's check of every module except the three
   generator scripts under `SaltWorks/Silicon/Formal/`, which write Verilog and
   test vectors when run and so build only by name.
 - [`docs/`](docs/) — the program's registers and records: preregistrations,
