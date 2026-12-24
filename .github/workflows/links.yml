@@ -36,7 +36,7 @@ defaults:
     shell: bash # with -eo pipefail
 
 jobs:
-  # The last step before the shuttle: the layout file that it took holds the transistors and the wires of the netlist, read back from its shapes by magic and
+  # From the netlist to the shuttle's chip, step by step. First: the layout file that the shuttle took holds the transistors and the wires of the netlist, read back from its shapes by magic and
   # compared by netgen, both from the container of the flow that made the chip. The script holds each file that it reads to a sha256, the container is held to its digest.
   layout:
     name: the submitted layout is the netlist, by LVS
