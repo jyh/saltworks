@@ -467,11 +467,11 @@ def _encoding_arm() -> list[str]:
         with tempfile.TemporaryDirectory() as td:
             ROOT = pathlib.Path(td)
             g = lambda *a: subprocess.run(["git", "-C", td, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a],
-                                          check=True, capture_output=True, text=True).stdout.strip()
+                                          check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
             g("init", "-q", "-b", "main")
-            (ROOT / "a").write_text("1\n", encoding="utf-8")
+            (ROOT / "a").write_bytes(b"1\n")
             g("add", "a"); g("commit", "-qm", "base"); b = g("rev-parse", "HEAD")
-            (ROOT / "a").write_text("2\n", encoding="utf-8")
+            (ROOT / "a").write_bytes(b"2\n")
             g("add", "a"); g("-c", "i18n.commitEncoding=IBM037", "commit", "-qm", "encoded")
             g("config", "i18n.logOutputEncoding", "UTF-16")
             import contextlib, io

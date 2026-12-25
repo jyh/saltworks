@@ -2592,15 +2592,15 @@ def _hidden_lines_arm(failures: list) -> None:
                 eg = lambda *a: subprocess.run(["git", "-C", er, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
                                                 "-c", "core.autocrlf=false", "-c", f"core.hooksPath={os.devnull}", *a],
                                                check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
-                eg("init", "-q"); open(os.path.join(er, "ok.txt"), "w", encoding="utf-8").write("clean\n")
+                eg("init", "-q"); open(os.path.join(er, "ok.txt"), "w", encoding="utf-8", newline="").write("clean\n")
                 eg("add", "-A"); eg("commit", "-q", "-m", "clean"); eb = eg("rev-parse", "HEAD")
                 eg("-c", "i18n.commitEncoding=IBM037", "commit", "-q", "--allow-empty", "-m", "enc")
                 eg("config", "i18n.logOutputEncoding", "UTF-16")
                 me = os.path.abspath(__file__)
                 for mode_lbl, argv in (("--range", ["--range", f"{eb}..HEAD"]), ("--messages", ["--messages"]), ("--history", ["--history"])):
-                    r_enc = subprocess.run([sys.executable, me, *argv], cwd=er, capture_output=True, text=True, encoding="utf-8", errors="replace")
-                    if r_enc.returncode != 1:
-                        failures.append(f"{mode_lbl} must refuse IBM037 commit encoding (got {r_enc.returncode})")
+                    r_enc = subprocess.run([sys.executable, me, *argv], cwd=er, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, capture_output=True, text=True, encoding="utf-8", errors="replace")
+                    if r_enc.returncode != 1 or "encoding header" not in r_enc.stdout:   # a crash is rc 1 too
+                        failures.append(f"{mode_lbl} must refuse IBM037 commit encoding in its own words (got {r_enc.returncode})")
                     if "IBM037" in (r_enc.stdout + r_enc.stderr):
                         failures.append(f"{mode_lbl} must withhold the encoding header name (free text)")
                 eg("config", "--unset", "i18n.logOutputEncoding"); eg("reset", "-q", "--soft", "HEAD~1")
@@ -2685,7 +2685,7 @@ def commit_introduced(sha: str, parents: list[str], empty: str, keep=None) -> li
 def history_findings() -> list[tuple[str, str, str, str]]:
     """(sha, file, what, line) for every commit reachable from HEAD."""
     empty = empty_tree_sha()
-    out = subprocess.run(["git", "log", "--no-show-signature", "--format=%H %P", "HEAD"],
+    out = subprocess.run(["git", "log", "--no-show-signature", "--encoding=UTF-8", "--format=%H %P", "HEAD"],
                          env=_git_env(), capture_output=True, text=True, encoding="utf-8", errors="replace",
                          check=True).stdout
     found: list[tuple[str, str, str, str]] = []

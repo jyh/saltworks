@@ -509,7 +509,7 @@ def _self_test_inner() -> int:
         import tempfile as _tf
         with _tf.TemporaryDirectory() as _td:
             _bp = os.path.join(_td, "b.tsv")
-            with open(_bp, "w", encoding="utf-8") as fh:
+            with open(_bp, "w", encoding="utf-8", newline="") as fh:
                 fh.write(("d.md\t%s\tx\n" % line_sha(base_line)) * 2)
             new, paid, _u = tree_verdict(twice, load_tree_baseline(_bp))
             if new or paid:
@@ -1001,7 +1001,7 @@ def _self_test_hidden_lines(failures, tmp) -> None:
     enc_repo.mkdir()
     egit = lambda *a: _fixture_git(enc_repo, tmp / "no-hooks-hidden", *a)
     egit("init", "-q")
-    (enc_repo / "clean.txt").write_text("clean\n", encoding="utf-8")
+    (enc_repo / "clean.txt").write_bytes(b"clean\n")
     egit("add", "-A"); egit("commit", "-q", "--no-verify", "-m", "base"); ebase = egit("rev-parse", "HEAD")
     egit("-c", "i18n.commitEncoding=IBM037", "commit", "-q", "--allow-empty", "--no-verify", "-m", "enc")
     egit("config", "i18n.logOutputEncoding", "UTF-16")
@@ -1009,7 +1009,7 @@ def _self_test_hidden_lines(failures, tmp) -> None:
     if len(non_utf8_encodings(ebase, ehi, cwd=str(enc_repo))) != 1:
         failures.append("non_utf8_encodings must flag IBM037 commit encoding header")
     ebase_tsv = tmp / "hidden-enc-base.tsv"
-    ebase_tsv.write_text("# empty\n", encoding="utf-8")
+    ebase_tsv.write_bytes(b"# empty\n")
     buf_r, buf_h = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(buf_r):
         rc_r = range_mode(f"{ebase}..{ehi}", cwd=str(enc_repo), baseline=str(ebase_tsv))
