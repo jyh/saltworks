@@ -145,7 +145,9 @@ if git ls-remote --heads origin < /dev/null > "$TIPS" 2>/dev/null; then
     fi
   fi
 elif [ -n "$BRNOTE" ]; then
-  git for-each-ref --format='%(objectname)%09%(refname)' refs/remotes/origin/ > "$TIPS"
+  # ORIGIN's copies are the names ONE level below refs/remotes/origin/: a remote named `origin/sub` keeps its branches one level
+  # further down, and git keeps them there even after `git remote remove origin/sub` (ARM 30o, 30t).
+  git for-each-ref --format='%(objectname)%09%(refname)' 'refs/remotes/origin/*' > "$TIPS"
   BRNOTE="$BRNOTE [origin could not be asked what it has now: this clone's copy of its refs was believed, and no list accepted a finding]"
   LISTS=/dev/null
 else

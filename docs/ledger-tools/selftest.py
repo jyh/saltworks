@@ -1290,10 +1290,18 @@ if True:
               f"bus_snapshot after remote returns must push pending commit: rc={_rc5} same={_s5} out={_o5!r}")
         _rc6, _o6, _s6 = _snap()
         check(_rc6 == 0 and "already current" in _o6 and _s6, f"bus_snapshot after recovery repeat: rc={_rc6} same={_s6}")
-        # another clone moves the remote on and nobody has fetched here: the remote still holds the bus, so nothing is owed
-        _b = lambda *a: _sp.run(["git", "--git-dir", str(_bare), "-c", "user.name=t", "-c", "user.email=t@t", *a],
-                                env=_env, check=True, capture_output=True, text=True).stdout.strip()
-        _b("update-ref", "refs/heads/master", _b("commit-tree", "-p", "master", "-m", "another clone", "master^{tree}"))
+        # nothing is owed, and the remote is away: the run fails, and does not say that the archive is missing there
+        _bare.rename(_bare2)
+        _rc8, _o8, _ = _snap()
+        check(_rc8 != 0 and "could not be asked" in _o8 and "not at the remote" not in _o8 and "already current" not in _o8,
+              f"bus_snapshot nothing owed and the remote away must say that it could not ask: rc={_rc8} out={_o8!r}")
+        _bare2.rename(_bare)
+        # another clone pushes ANOTHER file and nobody has fetched here: the remote still holds the bus, so nothing is owed
+        _oth = _tp / "other"
+        _g("clone", "-q", "-b", "master", str(_bare), str(_oth), cwd=_tp)
+        (_oth / "t").write_text("t\n")
+        _g("add", "t", cwd=_oth); _g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "another clone", cwd=_oth)
+        _g("push", "-q", "origin", "master", cwd=_oth)
         _rc7, _o7, _s7 = _snap()
         check(_rc7 == 0 and "already current" in _o7 and _s7,
               f"bus_snapshot remote moved on by another clone must read current: rc={_rc7} same={_s7} out={_o7!r}")

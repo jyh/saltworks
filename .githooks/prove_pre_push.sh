@@ -1327,6 +1327,33 @@ PATHS_GATE=$SAVEDGATE27; unset SAYS_PATH WANT_CWD
 expect_out said-27e "withheld: the gate cannot be loaded"
 if grep -qF "a planted reason" "$OUT"; then bad "said-27e: an unscanned line was printed"; fi
 
+# ── ARM 30o, 30t ── A REMOTE NAMED `origin/sub` KEEPS ITS BRANCHES BELOW refs/remotes/origin/ TOO.
+#   Taken for origin's when origin is out of reach, a leak fetched from `origin/sub` passed unread to a third remote (30o),
+#   and STILL passed after `git remote remove origin/sub` because git keeps its refs while origin's refspec covers them (30t).
+#   Written into the configuration, and the ref set by hand once the remote is gone: `git remote add` of a newer git refuses such a
+#   name beside `origin` (2.56.1 does, 2.48.1 does not), and a clone that an older one made has it all the same.
+R30SUB="$SBX/r30sub.git"; R30THIRD="$SBX/r30third.git"
+git init -q --bare "$R30SUB" && git init -q --bare "$R30THIRD"
+H30=$(git -C "$W" rev-parse HEAD)
+K30O=$(git -C "$W" commit-tree -m "the record is at $PRIVATE_PATH" "$H30^{tree}")
+git -C "$W" update-ref refs/heads/leak30o "$K30O"
+git -C "$W" config remote.origin/sub.url "$R30SUB"
+git -C "$W" config remote.origin/sub.fetch '+refs/heads/*:refs/remotes/origin/sub/*'
+git -C "$W" push -q --no-verify "$R30SUB" "$K30O:refs/heads/leak" 2>/dev/null && git -C "$W" fetch -q origin/sub \
+  && git -C "$W" rev-parse --verify --quiet refs/remotes/origin/sub/leak >/dev/null || bad "ARM 30o fixture: origin/sub fetch failed"
+git -C "$W" remote set-url origin "$SBX/nowhere30.git"
+note "ARM 30o origin out of reach, leak from origin/sub to a third remote expect 1"
+run_push 1 red-30o-origin-sub "$R30THIRD" refs/heads/leak30o
+expect_out red-30o-origin-sub "carries a forbidden shape"
+note "ARM 30t the same leak after origin/sub is removed, its refs stay    expect 1"
+git -C "$W" remote remove origin/sub 2>/dev/null; git -C "$W" update-ref refs/remotes/origin/sub/leak "$K30O"
+[ -z "$(git -C "$W" remote | grep sub)" ] && git -C "$W" rev-parse --verify --quiet refs/remotes/origin/sub/leak >/dev/null || bad "ARM 30t fixture: a removed remote with its refs still present was wanted"
+run_push 1 red-30t-removed-sub "$R30THIRD" refs/heads/leak30o
+expect_out red-30t-removed-sub "carries a forbidden shape"
+git -C "$W" remote set-url origin "$REMOTE"
+git -C "$W" update-ref -d refs/remotes/origin/sub/leak
+git -C "$W" update-ref -d refs/heads/leak30o
+
 # The victim planted beside the sandbox must be untouched (see "the prover's git environment").
 [ "$(victim_sum)" = "$VICTIM_BEFORE" ] \
   || bad "the prover WROTE to the repository GIT_DIR named (the planted victim changed): a git call inherited the caller's GIT_* variables"

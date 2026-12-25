@@ -212,9 +212,11 @@ if [ "${ARCHIVE:-0}" = "1" ]; then
   if [ -n "$remote" ] && (cd "$SEAT" && git diff --quiet "$remote" HEAD -- "$REL"); then
     echo "bus_snapshot: archive already current at $REL — nothing to commit"
   elif [ "$clean" = 1 ]; then
+    owed="it is committed in $SEAT and not at the remote"
+    [ -n "$remote" ] || owed="the remote could not be asked whether it has the archive that is committed in $SEAT"
     (cd "$SEAT" && git push -q origin master) \
       && echo "bus_snapshot: archive pushed — $REL ($vis)" \
-      || { echo "bus_snapshot: ⛔ ARCHIVE PUSH FAILED — it is committed in $SEAT and not at the remote; the local snapshot stands" >&2; exit 1; }
+      || { echo "bus_snapshot: ⛔ ARCHIVE PUSH FAILED — $owed; the local snapshot stands" >&2; exit 1; }
   else
     (cd "$SEAT" \
       && git add "$REL" \

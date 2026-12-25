@@ -175,6 +175,11 @@ import sys
 import tempfile
 import time
 
+# `git replace` and .git/info/grafts show another object, or other parents, than the public ones. For every git call of this program, the
+# ones of a program that it starts too: one call that is written without them walks past a commit. (A path that can not be there: git
+# prints a hint about grafts for every file that it can open.)
+os.environ.update(GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE=os.path.join(os.devnull, "none"))
+
 def self_id() -> str:
     """This file's own content hash, printed in every verdict.
 
@@ -727,16 +732,11 @@ def finding_lines(rows) -> list[str]:
     return out
 
 
-def _git_env() -> dict[str, str]:
-    """Subprocess env with replace refs disabled (matches .githooks/pre-push)."""
-    return {**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"}
-
-
 def _commits_with_encoding(rev_range: str) -> list[tuple[str, str, str]]:
     """(sha, encoding, message) for every commit in `rev_range`, newest first."""
     out = subprocess.run(
         ["git", "log", "--no-show-signature", "--encoding=UTF-8", "--format=%H%x00%e%x00%B%x00", rev_range],
-        env=_git_env(), capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
     ).stdout
     toks = out.split("\0")
     return [(sha.strip(), enc.strip(), body.strip("\n")) for sha, enc, body in zip(toks[0::3], toks[1::3], toks[2::3]) if sha.strip()]
@@ -819,7 +819,7 @@ def only_new(hits: list, trees: list) -> list:
     if not want or not trees:
         return hits
     p = subprocess.run(["git", "grep", "-a", "-h", "--no-line-number", "--no-column", "--no-color", "-F", "-f", "-", *trees, "--", ":/"],
-                       input="\n".join(want) + "\n", capture_output=True, text=True, encoding="utf-8", errors="replace")
+                       input="\n".join(max(re.split("[\0\ufffd]", l), key=len) for l in want) + "\n", capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode > 1:                # 1 is "no match"; anything else is "could not look"
         raise subprocess.CalledProcessError(p.returncode, p.args, stderr=p.stderr)
     held = {l.strip() for l in p.stdout.splitlines()}
@@ -851,11 +851,12 @@ def is_shallow() -> bool:
 # bound as a default argument, is outside it: a git call handed one acts on the caller's GIT_DIR, the victim stays
 # byte-identical, and the self-test can stay green. (This block is the same text in every script that carries it.)
 _GIT_IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",
-                 "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE")
+                 "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE",
+                 "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE")      # a gate that reads history sets these two where it begins
 
 
 def _git_free_self_test(body):
-    """Run `body()` (a self-test) with no caller GIT_* variable but the identity ones; red if the planted victim changed."""
+    """Run `body()` (a self-test) with no caller GIT_* variable but the identity ones and the two that a gate sets itself; red if the planted victim changed."""
     import hashlib
     import os
     import shutil
@@ -975,6 +976,13 @@ def _self_test_inner() -> int:
                     failures.append(f"{what1b}: {' and '.join(f'{t:.2f}' for t in t1b)} CPU seconds on a line of 32,000 characters and of twice as many "
                                     f"({unit1b.replace(root1b, '<root>')!r} again and again); a push waits for it")
                     break
+    for pat1b, what1b in NEW_ONLY:
+        t1b = []
+        for n1b in (4000, 8000):
+            t1b.append(-time.process_time()); pat1b.search(_LIST + "a" + "_" * n1b); t1b[-1] += time.process_time()
+            if t1b[-1] > 0.5 or (n1b > 4000 and t1b[1] > max(0.05, 3 * t1b[0])):
+                failures.append(f"{what1b}: {' and '.join(f'{t:.2f}' for t in t1b)} CPU seconds on 4,000 and 8,000 underscores behind the list's name")
+                break
     # 1c. THE LINE THAT A FINDING NAMES is the one the match stands in. The matched text can stand in a clean line above it.
     if [h[2] for h in scan([("x", f"docs: x\n\nsee a/b/{root1b}s here\nand a/b/{root1b}\n")])] != [f"and a/b/{root1b}"]:
         failures.append("scan() must name the line that holds the finding, not a clean one above it that holds the matched text too")
@@ -2071,6 +2079,26 @@ def _self_test_inner() -> int:
             if key:
                 subprocess.run(["git", "config", "--unset", key], check=True)
         subprocess.run(["git", "reset", "-q", "--hard", "HEAD~1"], check=True)
+        # an old line that carries a NUL or an invalid UTF-8 byte is held too, and a new line beside it is still left
+        with open(os.path.join(tmp17, "raw17"), "wb") as fh17:
+            fh17.write(b"\0 see " + q17.encode() + b" row 7\n" + b"\xff see " + q17.encode() + b" row 7\n")
+        subprocess.run(["git", "add", "raw17"], check=True)
+        subprocess.run(g17 + ["commit", "-q", "-m", "raw17"], check=True)
+        raw17_want = [f"q\0 see {q17} row 7", f"\ufffd but see {q17} row 7"]
+        raw17_in = [f"\0 see {q17} row 7", f"\ufffd see {q17} row 7", *raw17_want]
+        try:
+            raw17_left = [h[2] for h in only_new([("x", "w", l) for l in raw17_in], ["HEAD"])]
+            if raw17_left != raw17_want:
+                failures.append(f"only_new must hold old NUL/non-UTF-8 lines and leave new ones beside them: got {len(raw17_left)} left, not 2")
+        except subprocess.CalledProcessError:
+            failures.append("only_new must not fail git grep when a line carries a NUL byte")
+        with open(os.path.join(tmp17, "raw17_copy"), "wb") as fh17:
+            fh17.write(b"one\n\xff see " + q17.encode() + b" row 7\n")
+        subprocess.run(["git", "add", "raw17_copy"], check=True)
+        subprocess.run(g17 + ["commit", "-q", "-m", "raw17_copy"], check=True)
+        if range17("HEAD~1..HEAD")[0] != 0:
+            failures.append("--range over a copied old line with a non-UTF-8 byte must exit 0")
+        subprocess.run(["git", "reset", "-q", "--hard", "HEAD~2"], check=True)
         # what the default branch has already is not charged to a branch that takes it in; and the default branch's own push is asked
         commit17("branch work", c="c")
         subprocess.run(["git", "checkout", "-q", "-b", "side", "HEAD~1"], check=True)
@@ -2436,11 +2464,6 @@ def messages_mode(write: bool) -> int:
         raw_rows = _commits_with_encoding("HEAD")
         rows = [(sha, body) for sha, _, body in raw_rows]
         bad_enc = [(sha, enc) for sha, enc, _ in raw_rows if enc and enc.lower() not in ("utf-8", "utf8")]
-        if bad_enc and not write:
-            print(f"FAIL [gate {self_id()}] MESSAGE RATCHET: {len(bad_enc)} commit(s) declare a non-UTF-8 encoding header:")
-            for sha, _ in bad_enc[:20]:
-                print(f"  {sha[:12]}  (its encoding header is not UTF-8)")
-            return 1
     except subprocess.CalledProcessError as e:
         print(f"FAIL: could not read history from HEAD: {e}")
         return 1
@@ -2473,24 +2496,35 @@ def messages_mode(write: bool) -> int:
               f"{added} appended; every # line kept)")
         return 0
     base = load_msg_baseline()
+    failed = False
     if _msg_unarmed_fatal(base, len(per_sha)):
         print(f"FAIL [gate {self_id()}]: --messages has NO BASELINE and history carries "
               f"{len(per_sha)} violating message(s), NAMED below. Arm it deliberately "
               f"with --messages --write-baseline (a reviewed act, not a fix).\n")
         print("\n".join(finding_lines(
             [(sha, per_sha[sha][0], per_sha[sha][1]) for sha in sorted(per_sha)])))
-        return 1
-    new, absent = msg_ratchet_verdict(list(per_sha), base or set())
-    if new:
-        print(f"FAIL [gate {self_id()}] MESSAGE RATCHET: {len(new)} commit message(s) "
-              f"citing the private record that the baseline does not accept.\n")
-        print("The delta gate charges a push once; this arm makes sure a fired-and-")
-        print("unrepaired message cannot launder into the next scan's base. A pushed")
-        print("message cannot be edited without a force-push — which is why the ONLY")
-        print("acceptable fix is catching it BEFORE the push, and why growing the")
-        print("baseline needs a council word, not a green build.\n")
-        print("\n".join(finding_lines(
-            [(sha, per_sha[sha][0], per_sha[sha][1]) for sha in new])))
+        failed = True
+        absent = []
+    else:
+        new, absent = msg_ratchet_verdict(list(per_sha), base or set())
+        if new:
+            print(f"FAIL [gate {self_id()}] MESSAGE RATCHET: {len(new)} commit message(s) "
+                  f"citing the private record that the baseline does not accept.\n")
+            print("The delta gate charges a push once; this arm makes sure a fired-and-")
+            print("unrepaired message cannot launder into the next scan's base. A pushed")
+            print("message cannot be edited without a force-push — which is why the ONLY")
+            print("acceptable fix is catching it BEFORE the push, and why growing the")
+            print("baseline needs a council word, not a green build.\n")
+            print("\n".join(finding_lines(
+                [(sha, per_sha[sha][0], per_sha[sha][1]) for sha in new])))
+            failed = True
+    if bad_enc:
+        print(f"FAIL [gate {self_id()}] MESSAGE RATCHET: {len(bad_enc)} commit(s) declare a non-UTF-8 encoding header:")
+        for sha, _ in bad_enc[:20]:
+            print(f"  {sha[:12]}  (its encoding header is not UTF-8)")
+        print("To fix: git config --unset i18n.commitEncoding, then amend or rebase the commit(s) before pushing.")
+        failed = True
+    if failed:
         return 1
     print(f"check_private_paths --messages [gate {self_id()}]: OK ({len(rows)} messages "
           f"scanned from HEAD; {len(per_sha)} accepted historical commit(s), all in the "
@@ -2594,16 +2628,43 @@ def _hidden_lines_arm(failures: list) -> None:
                                                check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
                 eg("init", "-q"); open(os.path.join(er, "ok.txt"), "w", encoding="utf-8", newline="").write("clean\n")
                 eg("add", "-A"); eg("commit", "-q", "-m", "clean"); eb = eg("rev-parse", "HEAD")
+                leak_str = f"cited at {_SEAT}/briefs/enc-sibling.md"
                 eg("-c", "i18n.commitEncoding=IBM037", "commit", "-q", "--allow-empty", "-m", "enc")
+                open(os.path.join(er, "leak.txt"), "w", encoding="utf-8", newline="").write(leak_str + "\n")
+                eg("add", "leak.txt"); eg("commit", "-q", "-m", leak_str); leak_sha = eg("rev-parse", "HEAD")
                 eg("config", "i18n.logOutputEncoding", "UTF-16")
                 me = os.path.abspath(__file__)
-                for mode_lbl, argv in (("--range", ["--range", f"{eb}..HEAD"]), ("--messages", ["--messages"]), ("--history", ["--history"])):
-                    r_enc = subprocess.run([sys.executable, me, *argv], cwd=er, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, capture_output=True, text=True, encoding="utf-8", errors="replace")
-                    if r_enc.returncode != 1 or "encoding header" not in r_enc.stdout:   # a crash is rc 1 too
+                sub_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+                sub_env["PYTHONIOENCODING"] = "utf-8"
+                for mode_lbl, argv, also in (
+                    ("--range", ["--range", f"{eb}..HEAD"], "private-record path"),
+                    ("--messages", ["--messages"], leak_sha[:12]),
+                    ("--history", ["--history"], f"{leak_sha[:8]} leak.txt"),
+                ):
+                    r_enc = subprocess.run([sys.executable, me, *argv], cwd=er, env=sub_env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+                    if r_enc.returncode != 1 or "encoding header" not in r_enc.stdout:
                         failures.append(f"{mode_lbl} must refuse IBM037 commit encoding in its own words (got {r_enc.returncode})")
+                    if "git config --unset i18n.commitEncoding" not in r_enc.stdout or "amend" not in r_enc.stdout:
+                        failures.append(f"{mode_lbl} encoding finding must name git config --unset i18n.commitEncoding and amend")
+                    if also not in r_enc.stdout:
+                        failures.append(f"{mode_lbl} must continue past encoding header and report other leaks ({also})")
                     if "IBM037" in (r_enc.stdout + r_enc.stderr):
                         failures.append(f"{mode_lbl} must withhold the encoding header name (free text)")
-                eg("config", "--unset", "i18n.logOutputEncoding"); eg("reset", "-q", "--soft", "HEAD~1")
+                # Arm: --encoding=UTF-8 in message reader under logOutputEncoding=UTF-16 (plain UTF-8 commit, message leak only)
+                eg("reset", "-q", "--hard", eb)
+                eg("commit", "-q", "--allow-empty", "-m", leak_str); msg_sha = eg("rev-parse", "HEAD")
+                for mode_lbl, argv in (("--range", ["--range", f"{eb}..{msg_sha}"]), ("--messages", ["--messages"])):
+                    r_u16 = subprocess.run([sys.executable, me, *argv], cwd=er, env=sub_env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+                    if r_u16.returncode != 1 or "encoding header" in r_u16.stdout:
+                        failures.append(f"{mode_lbl} must catch UTF-8 message leak under logOutputEncoding=UTF-16 (got {r_u16.returncode})")
+                eg("config", "--unset", "i18n.logOutputEncoding")
+                # Arm: GIT_NO_REPLACE_OBJECTS defeats git replace hiding a leaking commit
+                eg("checkout", "-q", "--detach", eb)
+                eg("commit", "-q", "--allow-empty", "-m", "clean replacement"); rep_sha = eg("rev-parse", "HEAD")
+                eg("replace", msg_sha, rep_sha)
+                r_rep = subprocess.run([sys.executable, me, "--range", f"{eb}..{msg_sha}"], cwd=er, env=sub_env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+                if r_rep.returncode != 1:
+                    failures.append(f"--range must ignore git replace (GIT_NO_REPLACE_OBJECTS) and refuse replaced leak (got {r_rep.returncode})")
         finally:
             os.chdir(here)
 
@@ -2612,7 +2673,7 @@ def _stream_added(argv: list[str]):
     """Yield (path, added text) for every `+` line of the diff `argv` prints, AS IT ARRIVES
     (saltbench 5c7508f2: immune to .gitattributes, diff drivers, UTF-16 NULs, caller config)."""
     with tempfile.TemporaryFile() as err:
-        p = subprocess.Popen(argv, env=_git_env(), stdout=subprocess.PIPE, stderr=err)
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=err)
         path = "?"
         with io.TextIOWrapper(p.stdout, encoding="utf-8", errors="replace", newline="\n") as out:
             hunk = False
@@ -2640,7 +2701,7 @@ def _added_line_count(base: str, sha: str) -> int:
     """Lines the diff base..sha adds, from --numstat (a binary file's `-` counts 0): the ORDER key for a
     merge's parents, never a verdict."""
     out = subprocess.run(["git", "diff", "--numstat", "--no-color", "--no-relative", base, sha],
-                         env=_git_env(), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                         capture_output=True, text=True, encoding="utf-8", errors="replace",
                          check=True).stdout
     return sum(int(f) for f in (l.split("\t", 1)[0] for l in out.splitlines()) if f.isdigit())
 
@@ -2686,7 +2747,7 @@ def history_findings() -> list[tuple[str, str, str, str]]:
     """(sha, file, what, line) for every commit reachable from HEAD."""
     empty = empty_tree_sha()
     out = subprocess.run(["git", "log", "--no-show-signature", "--encoding=UTF-8", "--format=%H %P", "HEAD"],
-                         env=_git_env(), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                         capture_output=True, text=True, encoding="utf-8", errors="replace",
                          check=True).stdout
     found: list[tuple[str, str, str, str]] = []
     for entry in out.splitlines():
@@ -2762,30 +2823,36 @@ def history_mode(write: bool, path: str | None = None) -> int:
               f"{os.path.basename(target)} (APPEND-ONLY: {kept} kept, {added} appended; every # line kept)")
         return 0
     bad_enc = non_utf8_encodings("HEAD")
-    if bad_enc:
-        print(f"FAIL [gate {self_id()}] HISTORY RATCHET: {len(bad_enc)} commit(s) declare a non-UTF-8 encoding header:")
-        for sha, _ in bad_enc[:20]:
-            print(f"  {sha[:12]}  (its encoding header is not UTF-8)")
-        return 1
     base = load_history_baseline(target)
+    failed = False
     if _msg_unarmed_fatal(base, len(found)):
         print(f"FAIL [gate {self_id()}]: --history has NO BASELINE and the history "
               f"carries {len(found)} finding(s) across {ncommits} commit(s), NAMED below.\n"
               f"Write it deliberately with --history --write-baseline (a reviewed act:\n"
               f"it records debt that CANNOT be repaired in the tree).\n")
         print("\n".join(_history_lines(found)))
-        return 1
-    if base is None:
-        base = set()
-    new = [x for x in found if history_key(x[0], x[1], x[3]) not in base]
-    absent = sorted(base - keys)
-    if new:
-        print(f"FAIL [gate {self_id()}] HISTORY RATCHET: {len(new)} private-record "
-              f"path(s) introduced by a commit the baseline does not accept.\n")
-        print("⛔ A TREE REPAIR DOES NOT ANSWER THIS ARM. The blob is in the history")
-        print("every clone receives. Either the commit is not yet pushed and should be")
-        print("amended, or the debt is accepted by a ruling and recorded here.\n")
-        print("\n".join(_history_lines(new)))
+        failed = True
+        absent = []
+    else:
+        if base is None:
+            base = set()
+        new = [x for x in found if history_key(x[0], x[1], x[3]) not in base]
+        absent = sorted(base - keys)
+        if new:
+            print(f"FAIL [gate {self_id()}] HISTORY RATCHET: {len(new)} private-record "
+                  f"path(s) introduced by a commit the baseline does not accept.\n")
+            print("⛔ A TREE REPAIR DOES NOT ANSWER THIS ARM. The blob is in the history")
+            print("every clone receives. Either the commit is not yet pushed and should be")
+            print("amended, or the debt is accepted by a ruling and recorded here.\n")
+            print("\n".join(_history_lines(new)))
+            failed = True
+    if bad_enc:
+        print(f"FAIL [gate {self_id()}] HISTORY RATCHET: {len(bad_enc)} commit(s) declare a non-UTF-8 encoding header:")
+        for sha, _ in bad_enc[:20]:
+            print(f"  {sha[:12]}  (its encoding header is not UTF-8)")
+        print("To fix: git config --unset i18n.commitEncoding, then amend or rebase the commit(s) before pushing.")
+        failed = True
+    if failed:
         return 1
     print(f"check_private_paths --history [gate {self_id()}]: OK ({len(found)} accepted "
           f"historical finding(s) across {ncommits} commit(s), all in the baseline; "
@@ -2869,7 +2936,7 @@ def main() -> int:
 
     exempt = active_exemptions()
     bad, exempted = partition(scan(msgs) + scan(lines), exempt)
-    bad += fresh + bad_enc
+    bad += fresh
 
     # THE PIN AUDIT — the arm a delta scan cannot have. Run before the verdict,
     # because a drifted pin is a failure even on a push that touches nothing.
@@ -2901,6 +2968,12 @@ def main() -> int:
         print("fixing a commit the tool just refused. (compiler seat, 08/25.)")
         print("\nA commit message already pushed cannot be edited without a")
         print("force-push; fix it BEFORE the push, which is why this runs here.")
+    if bad_enc:
+        print(f"FAIL [gate {self_id()}]: {len(bad_enc)} commit(s) declare a non-UTF-8 encoding header:")
+        for sha, _, _ in bad_enc:
+            print(f"  {sha[:12]}  (its encoding header is not UTF-8)")
+        print("To fix: git config --unset i18n.commitEncoding, then amend or rebase the commit(s) before pushing.")
+    if bad or bad_enc:
         return 1
 
     if exempted:

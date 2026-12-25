@@ -101,7 +101,7 @@ import tempfile
 import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import check_private_paths as gate  # noqa: E402  (the pattern owner)
+import check_private_paths as gate  # noqa: E402  (the pattern owner; it also sets GIT_NO_REPLACE_OBJECTS and GIT_GRAFT_FILE for every git call here)
 import check_commit_trailers as trailers  # noqa: E402  (the session-shape owner)
 try:  # the infra-name gate is a sibling in the repos that carry it; a repo without it is DECLARED in the OK line, never skipped silently
     import check_infra_names as infra  # noqa: E402  (the infra-name owner)
@@ -295,7 +295,6 @@ def message_rows(text, where: str = "the message") -> list[tuple[str, str, str]]
 
 def _git(args: list[str], cwd=None) -> str:
     out = subprocess.run(["git"] + (["-C", cwd] if cwd else []) + args,
-                         env={**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"},
                          capture_output=True, text=True, encoding="utf-8",
                          errors="replace")
     if out.returncode != 0:
@@ -431,7 +430,7 @@ def range_mode(rev: str, cwd=None, baseline_path=None, tips=None, name=None) -> 
         print(f"FAIL {tag}: --range {rev} lists NO commit. A scan that read "
               "nothing is not a clean scan; the range is wrong.")
         return 1
-    bad = subject_scan(commit_rows(recs, baseline)) + bad_enc
+    bad = subject_scan(commit_rows(recs, baseline))
     accepted = sum(1 for sha, subject, _ in recs
                    if subject_key(sha, subject) in baseline)
     if bad:
@@ -443,6 +442,11 @@ def range_mode(rev: str, cwd=None, baseline_path=None, tips=None, name=None) -> 
             print(f"\n{early} subject(s) of this range stand in the accepted-debt baseline, and origin does not have the commit: a row accepts"
                   "\nwhat is public already, never what a push publishes.")
         _debt_remedy()
+    if bad_enc:
+        print(f"FAIL {tag}: {len(bad_enc)} commit(s) in {rev} declare a non-UTF-8 encoding header:")
+        print("\n".join(subject_finding_lines(bad_enc)))
+        print("To fix: git config --unset i18n.commitEncoding, then amend or rebase the commit(s) before pushing.")
+    if bad or bad_enc:
         return 1
     print(f"check_pr_descriptions --range {rev} {tag}: OK -- {len(recs)} "
           f"commit(s), 0 findings in subjects and bodies, {accepted} accepted-debt "
@@ -491,6 +495,7 @@ def history_mode(cwd=None, baseline_path=None) -> int:
         print(f"FAIL {tag}: {len(bad_enc)} commit(s) declare a non-UTF-8 encoding header:")
         for sha, _ in bad_enc:
             print(f"  {sha[:12]}  (its encoding header is not UTF-8)")
+        print("To fix: git config --unset i18n.commitEncoding, then amend or rebase the commit(s) before pushing.")
     if new or stale or bad_enc:
         return 1
     control = (f"{len(refound)} accepted subject(s) re-found, which is this "
@@ -1084,16 +1089,42 @@ def _subject_arms() -> list[str]:
         _git(["clone", "-q", "--depth", "1", pathlib.Path(d).as_uri(), s])
         if _quiet(history_mode, s, b_k4)[0] != 1:
             failures.append("history of a SHALLOW clone must refuse")
+        orig_ref = _git(["symbolic-ref", "--short", "HEAD"], d).strip()
         _git(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "i18n.commitEncoding=IBM037", "commit", "-q", "--allow-empty", "-m", "encoded"], d)
+        _git(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", f"sibling {k0} leak"], d)
+        sib_sha = _git(["rev-parse", "HEAD"], d).strip()
         _git(["config", "i18n.logOutputEncoding", "UTF-16"], d)
         r_enc, o_r = _quiet(range_mode, shas[-1] + "..HEAD", d, b_empty)
         h_enc, o_h = _quiet(history_mode, d, b_debt)
         if r_enc != 1 or h_enc != 1:
             failures.append("IBM037 commit encoding header must be refused by --range and --history even under logOutputEncoding=UTF-16")
-        if "IBM037" in o_r or "IBM037" in o_h:
-            failures.append("encoding finding must withhold the encoding header name (free text)")
+        for lbl, out_s in (("--range", o_r), ("--history", o_h)):
+            if "git config --unset i18n.commitEncoding" not in out_s or "amend" not in out_s:
+                failures.append(f"{lbl} encoding finding must name git config --unset i18n.commitEncoding and amend")
+            if sib_sha[:12] not in out_s:
+                failures.append(f"{lbl} must continue past encoding header and report sibling subject leak")
+            if "IBM037" in out_s:
+                failures.append(f"{lbl} encoding finding must withhold the encoding header name (free text)")
+        # Arm: --encoding=UTF-8 in _commits_with_encoding under logOutputEncoding=UTF-16 (plain UTF-8 commit, subject leak only)
+        _git(["reset", "-q", "--hard", shas[-1]], d)
+        _git(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", f"utf16 {k0} leak"], d)
+        u16_sha = _git(["rev-parse", "HEAD"], d).strip()
+        r_u16, o_u16 = _quiet(range_mode, shas[-1] + ".." + u16_sha, d, b_empty)
+        h_u16, oh_u16 = _quiet(history_mode, d, b_debt)
+        if r_u16 != 1 or h_u16 != 1 or "encoding header" in o_u16 or "encoding header" in oh_u16:
+            failures.append(f"--range ({r_u16}) and --history ({h_u16}) must catch UTF-8 subject leak under logOutputEncoding=UTF-16")
         _git(["config", "--unset", "i18n.logOutputEncoding"], d)
-        _git(["reset", "-q", "--soft", "HEAD~1"], d)
+        # Arm: GIT_NO_REPLACE_OBJECTS defeats git replace hiding a leaking commit
+        _git(["checkout", "-q", "--detach", shas[-1]], d)
+        _git(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "clean replacement"], d)
+        rep_sha = _git(["rev-parse", "HEAD"], d).strip()
+        _git(["replace", u16_sha, rep_sha], d)
+        r_rep, _ = _quiet(range_mode, shas[-1] + ".." + u16_sha, d, b_empty)
+        if r_rep != 1:
+            failures.append(f"--range must ignore git replace (GIT_NO_REPLACE_OBJECTS) and refuse replaced leak (got {r_rep})")
+        _git(["replace", "-d", u16_sha], d)
+        _git(["checkout", "-q", orig_ref], d)
+        _git(["reset", "-q", "--hard", shas[-1]], d)
 
         def forge(prs):
             def fake_gh(args):
@@ -1195,11 +1226,12 @@ def _subject_arms() -> list[str]:
 # bound as a default argument, is outside it: a git call handed one acts on the caller's GIT_DIR, the victim stays
 # byte-identical, and the self-test can stay green. (This block is the same text in every script that carries it.)
 _GIT_IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",
-                 "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE")
+                 "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE",
+                 "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE")      # a gate that reads history sets these two where it begins
 
 
 def _git_free_self_test(body):
-    """Run `body()` (a self-test) with no caller GIT_* variable but the identity ones; red if the planted victim changed."""
+    """Run `body()` (a self-test) with no caller GIT_* variable but the identity ones and the two that a gate sets itself; red if the planted victim changed."""
     import hashlib
     import os
     import shutil
