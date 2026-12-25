@@ -45,9 +45,9 @@ processor's fetch.
 
 ## Known errors are expected, not news
 
-The made chip has errors that were found after it was submitted. A line that shows one says `as expected` and names
-the word that a right RV32I processor would give. If the error is **not** there, the line says `NEWS`: then the chip is
-not the design that was submitted.
+The submitted design has errors that were found after it was submitted, so the made chip should show them. A line that
+shows one says `as expected` and names the word that a right RV32I processor would give. If the error is **not** there,
+the line says `NEWS`: then the chip is not the design that was submitted.
 
 - `SRA` and `SRAI` shift in zeros, and `LW` gives the word of the load before it:
   [erratum on the core](../../../../docs/ERRATUM-core32-2026-10-05.md).
@@ -58,9 +58,14 @@ not the design that was submitted.
 
 - `COUNT` shows no count at all: look at the supply, the choice of the tile, the clock and the reset, before the design.
 - `COUNT` skips, or `PINS` names a pin: a pin, a solder joint, or the host's timing.
-- `ZERO` or `XOR` is wrong while `FLAG` is right: the network or the cells.
-- A word under `CPU`, `SRA`, `LW` or `LW2` is wrong in another way than the line says: the processor as made is not the
-  one that was simulated.
+- `FLAG` is wrong and so are the lines `ZERO` to `LW2`, but the words under `CPU`, `SRA`, `LW` and `LW2` are right:
+  `uio[5]` or `uio[7]`. If nearly every line is wrong: `uio[1:0]`, or `uio[6]`, on which the host sends `sof`.
+- `ZERO` or `XOR` is wrong while `FLAG` is right: `uio[2]`, where the packets go in, and `uio[4]`, where the result comes
+  out; then the network or the cells.
+- Only the processor's lines are wrong (`CPU`, `SRA`, `LW`, `LW2` and the words under them), in another way than they say:
+  the eight `ui_in` pins and `uo_out[1]` first. The lines before them can miss a dead one: the chip does not notice a
+  wrong bit in a NOP, and `PINS` asks for `uo_out[7:2]` only. Then the processor as made is perhaps not the one that was
+  simulated.
 
 These are places to look first, from reading the design. No faulty chip has been seen.
 
