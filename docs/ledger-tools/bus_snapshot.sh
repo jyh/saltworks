@@ -202,9 +202,19 @@ if [ "${ARCHIVE:-0}" = "1" ]; then
     exit 1
   fi
 
-  # `git diff` says nothing of a file that git does not track, so a first archive would read as current: ask that first
+  # `git diff` says nothing of a file that git does not track, nor of a local commit whose push failed: ask the index, the
+  # tree and the remote. The remote's commit is FETCHED: after a push from another clone it is not in this repository yet.
+  clean=0; remote=""
   if (cd "$SEAT" && git ls-files --error-unmatch -- "$REL" >/dev/null 2>&1 && git diff --quiet -- "$REL" && git diff --cached --quiet -- "$REL"); then
+    clean=1
+    remote=$(cd "$SEAT" && git fetch -q origin master 2>/dev/null && git rev-parse -q --verify 'FETCH_HEAD^{commit}') || remote=""
+  fi
+  if [ -n "$remote" ] && (cd "$SEAT" && git diff --quiet "$remote" HEAD -- "$REL"); then
     echo "bus_snapshot: archive already current at $REL — nothing to commit"
+  elif [ "$clean" = 1 ]; then
+    (cd "$SEAT" && git push -q origin master) \
+      && echo "bus_snapshot: archive pushed — $REL ($vis)" \
+      || { echo "bus_snapshot: ⛔ ARCHIVE PUSH FAILED — it is committed in $SEAT and not at the remote; the local snapshot stands" >&2; exit 1; }
   else
     (cd "$SEAT" \
       && git add "$REL" \

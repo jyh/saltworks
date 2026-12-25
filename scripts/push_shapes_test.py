@@ -670,6 +670,14 @@ def removed_file_that_was_a_submodule(r):
     gitlink(r); r.g("rm", "-q", "--cached", "sub"); s = r.add("sub", "at " + r.w.path); r.drop("sub"); return s
 
 
+def removed_submodule_name_that_gitmodules_hides(r):
+    """The clone's own .gitmodules, which nobody committed, says `ignore = all`; the next commit takes the submodule out again."""
+    f = f"notes-{r.w.name}"
+    with open(os.path.join(r.W, ".gitmodules"), "w", encoding="utf-8", newline="") as fh:
+        fh.write(f'[submodule "s"]\n\tpath = {f}\n\turl = ./s\n\tignore = all\n')
+    r.g("update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + "," + f); s = r.commit(); r.g("rm", "-q", "--cached", f); r.commit(); return s
+
+
 # the scan cannot look: a CLEAN push is refused, and the words say which
 def blind(r, say, name, text):
     full = os.path.join(r.W, name)
