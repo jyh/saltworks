@@ -295,6 +295,7 @@ def message_rows(text, where: str = "the message") -> list[tuple[str, str, str]]
 
 def _git(args: list[str], cwd=None) -> str:
     out = subprocess.run(["git"] + (["-C", cwd] if cwd else []) + args,
+                         env={**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"},
                          capture_output=True, text=True, encoding="utf-8",
                          errors="replace")
     if out.returncode != 0:
@@ -303,12 +304,22 @@ def _git(args: list[str], cwd=None) -> str:
     return out.stdout
 
 
+def _commits_with_encoding(rev: str, cwd=None) -> list[tuple[str, str, str, str]]:
+    """(sha, encoding, subject, body) for every commit `git log <rev>` lists."""
+    toks = _git(["log", "--no-show-signature", "--encoding=UTF-8", "--format=%H%x00%e%x00%s%x00%b%x00", rev], cwd).split("\0")
+    return [(sha.strip(), enc.strip(), subject, body.strip("\n"))
+            for sha, enc, subject, body in zip(toks[0::4], toks[1::4], toks[2::4], toks[3::4]) if sha.strip()]
+
+
 def commits(rev: str, cwd=None) -> list[tuple[str, str, str]]:
     """(sha, subject, body) for every commit `git log <rev>` lists, merges
     included: a merge subject quotes the branch name."""
-    # NUL between the fields: git prints it in no message, and any other mark can stand in one (scripts/push_shapes_test.py, alone_*)
-    toks = _git(["log", "--format=%H%x00%s%x00%b%x00", rev], cwd).split("\0")
-    return [(sha.strip(), subject, body.strip("\n")) for sha, subject, body in zip(toks[0::3], toks[1::3], toks[2::3])]
+    return [(sha, subject, body) for sha, _, subject, body in _commits_with_encoding(rev, cwd)]
+
+
+def non_utf8_encodings(rev: str, cwd=None) -> list[tuple[str, str]]:
+    """(sha, encoding) for commits declaring a non-UTF-8 encoding header."""
+    return [(sha, enc) for sha, enc, _, _ in _commits_with_encoding(rev, cwd) if enc and enc.lower() not in ("utf-8", "utf8")]
 
 
 def commit_rows(recs, baseline=frozenset()) -> list[tuple[str, str, str]]:
@@ -406,7 +417,10 @@ def range_mode(rev: str, cwd=None, baseline_path=None, tips=None, name=None) -> 
     tag = f"[pr-gate {self_id()}]"
     try:
         listed = load_subject_baseline(baseline_path or SUBJECT_BASELINE)
-        recs = commits(rev, cwd)
+        raw_recs = _commits_with_encoding(rev, cwd)
+        recs = [(sha, subject, body) for sha, _, subject, body in raw_recs]
+        bad_enc = [(f"commit {sha[:12]} ENCODING", "an encoding header that is not UTF-8")
+                   for sha, enc, _, _ in raw_recs if enc and enc.lower() not in ("utf-8", "utf8")]
         public = at_origin(tips, name, cwd)
         baseline = {k for k in (subject_key(sha, subject) for sha, subject, _ in recs) if k in listed and public(k[0])}
     except (OSError, ValueError, RuntimeError) as e:
@@ -417,7 +431,7 @@ def range_mode(rev: str, cwd=None, baseline_path=None, tips=None, name=None) -> 
         print(f"FAIL {tag}: --range {rev} lists NO commit. A scan that read "
               "nothing is not a clean scan; the range is wrong.")
         return 1
-    bad = subject_scan(commit_rows(recs, baseline))
+    bad = subject_scan(commit_rows(recs, baseline)) + bad_enc
     accepted = sum(1 for sha, subject, _ in recs
                    if subject_key(sha, subject) in baseline)
     if bad:
@@ -449,6 +463,7 @@ def history_mode(cwd=None, baseline_path=None) -> int:
                   "cannot see are exactly the ones it must. Fetch full depth.")
             return 1
         baseline = load_subject_baseline(path)
+        bad_enc = non_utf8_encodings("HEAD", cwd)
         new, stale, refound, n = history_verdict(baseline, cwd)
     except FileNotFoundError:
         print(f"FAIL {tag}: no baseline at {os.path.basename(path)}. A missing "
@@ -472,7 +487,11 @@ def history_mode(cwd=None, baseline_path=None) -> int:
               "history -- the vocabulary lost a word, or history was rewritten:\n")
         for sha, digest in stale:
             print(f"  {sha}\t{digest}")
-    if new or stale:
+    if bad_enc:
+        print(f"FAIL {tag}: {len(bad_enc)} commit(s) declare a non-UTF-8 encoding header:")
+        for sha, _ in bad_enc:
+            print(f"  {sha[:12]}  (its encoding header is not UTF-8)")
+    if new or stale or bad_enc:
         return 1
     control = (f"{len(refound)} accepted subject(s) re-found, which is this "
                "repository's real-bytes control" if refound else
@@ -1065,6 +1084,16 @@ def _subject_arms() -> list[str]:
         _git(["clone", "-q", "--depth", "1", pathlib.Path(d).as_uri(), s])
         if _quiet(history_mode, s, b_k4)[0] != 1:
             failures.append("history of a SHALLOW clone must refuse")
+        _git(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "i18n.commitEncoding=IBM037", "commit", "-q", "--allow-empty", "-m", "encoded"], d)
+        _git(["config", "i18n.logOutputEncoding", "UTF-16"], d)
+        r_enc, o_r = _quiet(range_mode, shas[-1] + "..HEAD", d, b_empty)
+        h_enc, o_h = _quiet(history_mode, d, b_debt)
+        if r_enc != 1 or h_enc != 1:
+            failures.append("IBM037 commit encoding header must be refused by --range and --history even under logOutputEncoding=UTF-16")
+        if "IBM037" in o_r or "IBM037" in o_h:
+            failures.append("encoding finding must withhold the encoding header name (free text)")
+        _git(["config", "--unset", "i18n.logOutputEncoding"], d)
+        _git(["reset", "-q", "--soft", "HEAD~1"], d)
 
         def forge(prs):
             def fake_gh(args):
