@@ -324,9 +324,9 @@ def on_board():
 
     tt = DemoBoard.get()
     tt.mode = RPMode.ASIC_RP_CONTROL
-    tt.clock_project_stop()
     if not tt.shuttle.tt_um_saltworks_ndf_c32.enable():
         raise RuntimeError("the board did not select the tile")
+    tt.clock_project_stop()  # after enable(), which starts the clock at the frequency of info.yaml
     tt.uio_oe_pico.value = DRIVEN
     tt.pins.project_clk_driven_by_RP2(True)
     tt.reset_project(True)

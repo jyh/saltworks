@@ -73,11 +73,18 @@ three chips that lack a known error, a store that the host forgets, a pin stuck 
 
 ## What it does not test
 
+A chip with a fault in one of these can still give the report `ALL AS EXPECTED`.
+
 - **Speed.** The host moves the clock by hand, far below the 55 ns of the design. Running the chip at speed needs a
   clock and a memory made by hardware.
+- **Nineteen of the 31 instructions in scope.** The programs here use `ADD`, `ADDI`, `JAL`, `LUI`, `LW`, `SRA`, `SRAI`,
+  `SRL`, `SRLI`, `SUB`, `SW` and `XOR`. A chip on which all branches fail would give the same report. The conformance page
+  has the 32 scored tests of `riscv-tests` for the others; they were run in simulation.
+- **`sof` in the middle of a run.** It comes once, straight after each reset, so a reset that misses the sequencer does
+  not show either.
+- **The cells with most inputs.** `XOR` sends only 0 and 1, and `ZERO` expects 0 whatever is sent.
+- **`uio_oe` on the board.** The simulator checks that it is 1011_0011; the board's part does not look.
 - **Programs over 256 bytes.** The host goes by the low address byte. `workaround_probe`, the fourth probe, is longer
   and is not here. The datasheet names two ways to serve more.
-- **The rest of the instruction set.** The conformance page has the 32 scored tests of `riscv-tests`; they were run in
-  simulation, and this host does not carry them.
 - **The gate-level netlist, by this host.** `run.sh` uses the Verilog sources. For the three probes the conformance page
   shows the same words from the netlist.
