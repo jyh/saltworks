@@ -217,9 +217,7 @@ def tracked_files(root=None) -> list[tuple[str, str]]:
         p = root / rel
         if not p.is_file():
             continue
-        data = p.read_bytes()
-        if b"\0" in data:
-            continue  # binary
+        data = p.read_bytes().replace(b"\0", b"")      # the NULs stand between the letters of UTF-16; no file is passed by as binary
         rows.append((rel, data.decode("utf-8", errors="replace")))
     return rows
 
@@ -331,7 +329,7 @@ def _path_row_accepts(base, rel: str):
 # byte-identical, and the self-test can stay green. (This block is the same text in every script that carries it.)
 _GIT_IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",
                  "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE",
-                 "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE")      # a gate that reads history sets these two where it begins
+                 "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE")      # every script with this block sets these two where it begins
 
 
 def _git_free_self_test(body):
@@ -958,7 +956,7 @@ def _self_test_git(failures, tmp, p_bad, d_bad, p_ren, d_ren, leaks, contextlib,
         failures.append("(i) a rename OUT of a name-bearing path is a repair and must not be a finding under --range")
 
     # 8d. (i) A BINARY file at a name-bearing path adds NO line at all, so only a path arm that runs before the
-    #     line arm's empty-rows skip can see it; and --tree must read it although its content scan skips binaries.
+    #     line arm's empty-rows skip can see it; and --tree must read it although its content holds no name.
     w5t, w5h = tmp / "w5-tree.tsv", tmp / "w5-hist.tsv"
     drive(tree_mode, True, root=repo, baseline=str(w5t))
     drive(history_mode, True, cwd=str(repo), baseline=str(w5h))
@@ -1003,6 +1001,9 @@ def _self_test_hidden_lines(failures, tmp) -> None:
             failures.append(f"added_rows missed hidden shape after {key or 'default'}")
         if set(added_paths(base, tip, cwd=str(at))) != new:
             failures.append(f"added_paths missed new path after {key or 'default'}")
+    missed = {"utf16.md", "nulbyte.md"} - {f for f, _, _ in scan(tracked_files(str(repo)))}
+    if missed:
+        failures.append(f"tracked_files (--tree) must read a file in UTF-16 and one with a NUL: missed {sorted(missed)}")
     import contextlib, io
     enc_repo = tmp / "hidden-enc"
     enc_repo.mkdir()
@@ -1010,7 +1011,7 @@ def _self_test_hidden_lines(failures, tmp) -> None:
     egit("init", "-q")
     (enc_repo / "clean.txt").write_bytes(b"clean\n")
     egit("add", "-A"); egit("commit", "-q", "--no-verify", "-m", "base"); ebase = egit("rev-parse", "HEAD")
-    egit("-c", "i18n.commitEncoding=IBM037", "commit", "-q", "--allow-empty", "--no-verify", "-m", "enc")
+    egit("-c", "i18n.commitEncoding=IBM037", "commit", "-q", "--allow-empty", "--no-verify", "-m", "enc"); enc = egit("rev-parse", "HEAD")
     (enc_repo / "leak.txt").write_bytes((FORBIDDEN[0] + "\n").encode("utf-8"))
     egit("add", "leak.txt"); egit("commit", "-q", "--no-verify", "-m", "msg " + FORBIDDEN[0])
     egit("config", "i18n.logOutputEncoding", "UTF-16")
@@ -1034,6 +1035,13 @@ def _self_test_hidden_lines(failures, tmp) -> None:
             failures.append(f"{lbl} encoding finding must withhold the encoding header name (free text)")
     if "NEW infrastructure-name" not in out_r or "NEW infrastructure-name" not in out_h:
         failures.append("range_mode and history_mode must report other leaks alongside an encoding header in the same run")
+    # the header ALONE: beside a leak the exit code is the leak's, and says nothing of the header
+    egit("reset", "-q", "--hard", enc)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc_r = range_mode(f"{ebase}..{enc}", cwd=str(enc_repo), baseline=str(ebase_tsv))
+        rc_h = history_mode(False, cwd=str(enc_repo), baseline=str(ebase_tsv))
+    if rc_r != 1 or rc_h != 1:
+        failures.append(f"an encoding header with no leak beside it must be refused by range_mode ({rc_r}) and history_mode ({rc_h})")
     # Arm: --encoding=UTF-8 in range_messages under logOutputEncoding=UTF-16 (plain UTF-8 commit, message leak only)
     egit("reset", "-q", "--hard", ebase)
     egit("commit", "-q", "--allow-empty", "--no-verify", "-m", "msg " + FORBIDDEN[0])
@@ -1175,6 +1183,24 @@ def _self_test_write_merge(failures, tmp, contextlib, io) -> None:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = range_mode(rng, cwd=str(repo), baseline=str(bm))
+        if rc != want:
+            failures.append(f"{what} (rc {rc}, want {want})")
+    # ...and a NUL in the copy must not hide it from the at_hi count (Item 178 / nul-count.patch):
+    #   added_rows() strips NULs, so at_hi must strip NULs too before counting copies of the baselined line.
+    nul_cases = (
+        ("c7", f"first {nm} line\nfirst {nm[:2]}\0{nm[2:]} line\n".encode("utf-8"), 1, "a copy with a NUL inside the name is NEW under --range"),
+        ("c8", f"first {nm} line\nfirst {nm} line\0\n".encode("utf-8"), 1, "a copy with a NUL behind the line is NEW under --range"),
+        ("c9", f"first {nm} line\nfirst {nm} line\n".encode("utf-16-le"), 1, "a file gone to UTF-16LE with a copy is NEW under --range"),
+        ("c10", f"first {nm} line\n".encode("utf-16-le"), 0, "a file gone to UTF-16LE with NO copy still passes --range"),
+    )
+    for tag, payload, want, what in nul_cases:
+        (repo / "a.md").write_bytes(payload)
+        git("add", "-A")
+        git("commit", "-q", "--no-verify", "-m", tag)
+        ch = git("rev-parse", "HEAD")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = range_mode(f"{c5}..{ch}", cwd=str(repo), baseline=str(bm))
         if rc != want:
             failures.append(f"{what} (rc {rc}, want {want})")
 
@@ -1843,7 +1869,7 @@ def range_mode(rev_range: str, cwd=None, baseline=None) -> int:
         if k is not None:
             if (f[0], sha) not in copies:
                 at_hi = _git(["show", "--end-of-options", hi + ":" + f[0]], cwd)
-                copies[(f[0], sha)] = sum(1 for l in at_hi.splitlines() if line_sha(l) == sha)
+                copies[(f[0], sha)] = sum(1 for l in at_hi.replace("\0", "").splitlines() if line_sha(l) == sha)
             if copies[(f[0], sha)] <= base[k]:
                 continue
         kept.append(f)

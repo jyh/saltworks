@@ -107,9 +107,9 @@ else
   SELFDECL="docs/lanes/$SEAT.lane"
 fi
 
-# ⛔ replace-refs rewrite what git SHOWS while the push sends the REAL object.
+# ⛔ replace-refs rewrite what git SHOWS while the push sends the REAL object; .git/info/grafts does the same to a commit's parents.
 # `git filter-repo` (salt's documented purge plan) creates them. Live repo has 0 today.
-GIT_NO_REPLACE_OBJECTS=1; export GIT_NO_REPLACE_OBJECTS
+GIT_NO_REPLACE_OBJECTS=1; GIT_GRAFT_FILE=/dev/null/none; export GIT_NO_REPLACE_OBJECTS GIT_GRAFT_FILE
 [ -z "$(git for-each-ref refs/replace 2>/dev/null)" ] || die "refs/replace exist — git would show me a different object than the push sends"
 
 # (0) an environment that redirects what git reads

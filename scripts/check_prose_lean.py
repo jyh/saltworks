@@ -77,6 +77,9 @@ import sys
 import contextlib
 import tempfile
 
+# A local `git replace` or .git/info/grafts shows another object, or other parents, than the public ones: no git call of this program looks at them.
+os.environ.update(GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE=os.path.join(os.devnull, "none"))
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_verification_claims as aan  # noqa: E402
 
@@ -1263,7 +1266,7 @@ def main(argv=None):
 # byte-identical, and the self-test can stay green. (This block is the same text in every script that carries it.)
 _GIT_IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",
                  "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE",
-                 "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE")      # a gate that reads history sets these two where it begins
+                 "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE")      # every script with this block sets these two where it begins
 
 
 def _git_free_self_test(body):
