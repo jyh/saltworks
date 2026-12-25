@@ -1232,6 +1232,71 @@ if True:
               f"citecheck: a prose ratio or version parsed as a citation: {_rows}")
 
 # --------------------------------------------------------------------------
+# bus_snapshot.sh — a failed push leaves the archive committed locally; the next run
+# must push it (or fail if still unreachable), never report "already current" rc 0.
+if True:
+    import shutil as _sh, subprocess as _sp
+    _bs = Path(__file__).resolve().parent / "bus_snapshot.sh"
+    with tempfile.TemporaryDirectory() as _d:
+        _tp = Path(_d)
+        _bin = _tp / "bin"; _bin.mkdir()
+        _gh = _bin / "gh"; _gh.write_text("#!/bin/sh\necho PRIVATE\n"); _gh.chmod(0o755)
+        _bare = _tp / "o.git"; _bare2 = _tp / "o2.git"
+        _seat = _tp / "seat"; _dest = _tp / "dest"; _dest.mkdir()
+        _bus = _tp / "bus.md"
+        _env = {k: v for k, v in os.environ.items()
+                if not k.startswith("GIT_") and k not in ("BASH_ENV", "ENV")}
+        _env.update({
+            "PATH": f"{_bin}:/usr/bin:/bin",
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GH_HOST": "example.invalid",
+            "BUS": str(_bus),
+            "DEST": str(_dest),
+            "SEAT": str(_seat),
+            "ARCHIVE": "1",
+            "REL": "archive/B.md",
+        })
+        check(_sh.which("gh", path=_env["PATH"]) == str(_gh), "bus_snapshot arm: stand-in gh must resolve first on PATH")
+        _g = lambda *a, cwd=_seat: _sp.run(["git", *a], cwd=cwd, env=_env, check=True, capture_output=True)
+        _sp.run(["git", "init", "-q", "--bare", str(_bare)], env=_env, check=True)
+        _sp.run(["git", "init", "-q", "-b", "master", str(_seat)], env=_env, check=True)
+        _g("config", "user.name", "t"); _g("config", "user.email", "t@t")
+        _g("remote", "add", "origin", str(_bare))
+        (_seat / "archive").mkdir(); (_seat / "s").write_text("s\n")
+        _g("add", "s"); _g("commit", "-qm", "s"); _g("push", "-q", "origin", "master")
+        def _snap():
+            _r = _sp.run(["sh", str(_bs)], env=_env, capture_output=True, text=True)
+            _out = _r.stdout + _r.stderr
+            _rm = _sp.run(["git", "--git-dir", str(_bare), "show", "master:archive/B.md"],
+                          env=_env, capture_output=True)
+            _same = (_rm.returncode == 0 and _rm.stdout == _bus.read_bytes())
+            return _r.returncode, _out, _same
+        _bus.write_text("one line\n")
+        _rc1, _o1, _s1 = _snap()
+        check(_rc1 == 0 and "archive pushed" in _o1 and _s1, f"bus_snapshot first archive: rc={_rc1} same={_s1}")
+        _rc2, _o2, _s2 = _snap()
+        check(_rc2 == 0 and "already current" in _o2 and _s2, f"bus_snapshot repeat unchanged: rc={_rc2} same={_s2}")
+        _bus.write_text("one line\ntwo\n")
+        _bare.rename(_bare2)
+        _rc3, _o3, _ = _snap()
+        check(_rc3 != 0 and "COMMIT/PUSH FAILED" in _o3, f"bus_snapshot remote away must fail: rc={_rc3}")
+        _rc4, _o4, _ = _snap()
+        check(_rc4 != 0 and "PUSH FAILED" in _o4 and "already current" not in _o4,
+              f"bus_snapshot remote still away must not claim already current: rc={_rc4}")
+        _bare2.rename(_bare)
+        _rc5, _o5, _s5 = _snap()
+        check(_rc5 == 0 and "archive pushed" in _o5 and _s5,
+              f"bus_snapshot after remote returns must push pending commit: rc={_rc5} same={_s5} out={_o5!r}")
+        _rc6, _o6, _s6 = _snap()
+        check(_rc6 == 0 and "already current" in _o6 and _s6, f"bus_snapshot after recovery repeat: rc={_rc6} same={_s6}")
+        # another clone moves the remote on and nobody has fetched here: the remote still holds the bus, so nothing is owed
+        _b = lambda *a: _sp.run(["git", "--git-dir", str(_bare), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                env=_env, check=True, capture_output=True, text=True).stdout.strip()
+        _b("update-ref", "refs/heads/master", _b("commit-tree", "-p", "master", "-m", "another clone", "master^{tree}"))
+        _rc7, _o7, _s7 = _snap()
+        check(_rc7 == 0 and "already current" in _o7 and _s7,
+              f"bus_snapshot remote moved on by another clone must read current: rc={_rc7} same={_s7} out={_o7!r}")
 
 if FAILURES:
     print(f"selftest: {len(FAILURES)} FAILURE(S) out of {CHECKS} checks\n")
