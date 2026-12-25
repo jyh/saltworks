@@ -207,7 +207,7 @@ def self_id() -> str:
 # byte-identical, and the self-test can stay green. (This block is the same text in every script that carries it.)
 _GIT_IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",
                  "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE",
-                 "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE")      # a gate that reads history sets these two where it begins
+                 "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE")      # every script with this block sets these two where it begins
 
 
 def _git_free_self_test(body):
@@ -474,7 +474,7 @@ def _encoding_arm() -> list[str]:
             g("add", "a"); g("commit", "-qm", "base"); b = g("rev-parse", "HEAD")
             bad_trailer = _SESSION_KEY + ": https://" + _HOST.replace("\\.", ".") + "/code/session_01aaaaaaaaaaaaaaaaaaaa"
             (ROOT / "a").write_bytes(b"2\n")
-            g("add", "a"); g("-c", "i18n.commitEncoding=IBM037", "commit", "-qm", "encoded")
+            g("add", "a"); g("-c", "i18n.commitEncoding=IBM037", "commit", "-qm", "encoded"); enc = g("rev-parse", "HEAD")
             (ROOT / "leak.txt").write_bytes((bad_trailer + "\n").encode("utf-8"))
             g("add", "leak.txt"); g("commit", "-qm", "msg\n\n" + bad_trailer)
             g("config", "i18n.logOutputEncoding", "UTF-16")
@@ -497,6 +497,13 @@ def _encoding_arm() -> list[str]:
                         fails.append(f"--range {rev} must continue past encoding header and report message and file leaks in same run")
                     if "IBM037" in out:
                         fails.append(f"--range {rev} must withhold the encoding header name (free text)")
+                # the header ALONE: beside a leak the exit code is the leak's, and says nothing of the header
+                g("reset", "-q", "--hard", enc)
+                sys.argv = [saved_argv[0], "--range", f"{b}..{enc}"]
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc = main()
+                if rc != 1:
+                    fails.append(f"--range must refuse an encoding header with no leak beside it (got {rc})")
                 # Arm: --encoding=UTF-8 in _commits_with_encoding under logOutputEncoding=UTF-16 (plain UTF-8 commit, message leak only)
                 g("reset", "-q", "--hard", b)
                 g("commit", "-q", "--allow-empty", "-m", "msg\n\n" + bad_trailer)

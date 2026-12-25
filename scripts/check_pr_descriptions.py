@@ -1091,6 +1091,10 @@ def _subject_arms() -> list[str]:
             failures.append("history of a SHALLOW clone must refuse")
         orig_ref = _git(["symbolic-ref", "--short", "HEAD"], d).strip()
         _git(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "i18n.commitEncoding=IBM037", "commit", "-q", "--allow-empty", "-m", "encoded"], d)
+        # the header ALONE: beside a leak the exit code is the leak's, and says nothing of the header
+        r_enc, h_enc = _quiet(range_mode, shas[-1] + "..HEAD", d, b_empty)[0], _quiet(history_mode, d, b_debt)[0]
+        if r_enc != 1 or h_enc != 1:
+            failures.append(f"an encoding header with no leak beside it must be refused by --range ({r_enc}) and --history ({h_enc})")
         _git(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", f"sibling {k0} leak"], d)
         sib_sha = _git(["rev-parse", "HEAD"], d).strip()
         _git(["config", "i18n.logOutputEncoding", "UTF-16"], d)
@@ -1227,7 +1231,7 @@ def _subject_arms() -> list[str]:
 # byte-identical, and the self-test can stay green. (This block is the same text in every script that carries it.)
 _GIT_IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",
                  "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE",
-                 "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE")      # a gate that reads history sets these two where it begins
+                 "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE")      # every script with this block sets these two where it begins
 
 
 def _git_free_self_test(body):

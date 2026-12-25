@@ -1354,6 +1354,24 @@ git -C "$W" remote set-url origin "$REMOTE"
 git -C "$W" update-ref -d refs/remotes/origin/sub/leak
 git -C "$W" update-ref -d refs/heads/leak30o
 
+# ── ARM 30u, 30v ── origin/HEAD IS ONE NAME BELOW refs/remotes/origin/ AND CAN LEAD TWO BELOW IT. A plain clone of an origin whose default branch
+#   is `sub/main` makes it so, and a remote named `origin/sub` writes that name as well. Followed, it called the leak origin's: by the list of
+#   what origin has (30u), and as the default branch, from which a clean commit on top of the leak was then read (30v).
+HEAD30=$(git -C "$W" symbolic-ref --quiet refs/remotes/origin/HEAD)
+git -C "$W" remote set-url origin "$SBX/nowhere30.git"
+git -C "$W" update-ref refs/remotes/origin/sub/main "$K30O" && git -C "$W" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/sub/main || bad "ARM 30u fixture: origin/HEAD was not set"
+note "ARM 30u origin out of reach, origin/HEAD leads to origin/sub's leak   expect 1"
+git -C "$W" update-ref refs/heads/leak30u "$K30O"
+run_push 1 red-30u-origin-head "$R30THIRD" refs/heads/leak30u
+expect_out red-30u-origin-head "carries a forbidden shape"
+note "ARM 30v the same, a clean commit on top of the leak                   expect 1"
+git -C "$W" update-ref refs/heads/leak30u "$(git -C "$W" commit-tree -p "$K30O" -m "docs: a clean subject" "$H30^{tree}")"
+run_push 1 red-30v-on-top "$R30THIRD" refs/heads/leak30u
+expect_out red-30v-on-top "carries a forbidden shape"
+git -C "$W" remote set-url origin "$REMOTE"
+if [ -n "$HEAD30" ]; then git -C "$W" symbolic-ref refs/remotes/origin/HEAD "$HEAD30"; else git -C "$W" symbolic-ref --delete refs/remotes/origin/HEAD; fi
+git -C "$W" update-ref -d refs/remotes/origin/sub/main; git -C "$W" update-ref -d refs/heads/leak30u
+
 # The victim planted beside the sandbox must be untouched (see "the prover's git environment").
 [ "$(victim_sum)" = "$VICTIM_BEFORE" ] \
   || bad "the prover WROTE to the repository GIT_DIR named (the planted victim changed): a git call inherited the caller's GIT_* variables"
