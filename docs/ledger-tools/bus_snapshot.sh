@@ -20,6 +20,9 @@
 # copied, verified on the destination, not the byte count it intended to.
 
 set -e
+# a caller's GIT_DIR or GIT_INDEX_FILE would have the archive below looked for, staged or committed in THAT repository;
+# GIT_SSH_COMMAND, the askpass and the config variables stay: the push may need them
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX
 
 BUS=${BUS:?BUS must be set: the fleet bus is machine-local and has no public default}
 DEST=${DEST:?DEST must be set: the snapshot destination is machine-local and has no public default}

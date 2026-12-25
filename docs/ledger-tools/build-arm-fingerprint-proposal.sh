@@ -11,6 +11,8 @@
 # The audit arm already does this for its single target file (PRESHA/POSTSHA -> "UNPINNED").
 # This is that guard widened to the tree the BUILD arm actually reads.
 set -uo pipefail
+# a caller's GIT_DIR or GIT_INDEX_FILE (a commit hook in a linked worktree has both) would send every git call below into THAT repository
+for _gv in $(env | LC_ALL=C sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do case "$_gv" in GIT_AUTHOR_*|GIT_COMMITTER_*) ;; *) unset "$_gv" ;; esac; done
 # `cd ""` succeeds and stays: with no folder the lines below would set an identity and commit in the CALLER's repository
 T=$(mktemp -d) && [ -d "$T" ] || { echo "no scratch folder: nothing was run" >&2; exit 2; }
 cd "$T" || exit 2

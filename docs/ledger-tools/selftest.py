@@ -25,6 +25,8 @@ import sys
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
+# a caller's GIT_DIR or GIT_INDEX_FILE (a commit hook in a linked worktree has both) would send every git call below into THAT repository
+for _gv in [k for k in os.environ if k.startswith("GIT_") and not k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))]: del os.environ[_gv]
 
 import ledger_common as lc
 from ledger_common import TZ, classify_user_record, human_touches, usage_events

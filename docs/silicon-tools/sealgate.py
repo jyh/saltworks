@@ -249,6 +249,8 @@ def main(argv=None):
 #   refusal prints beside them.
 
 def self_test():
+    # a caller's GIT_DIR or GIT_INDEX_FILE (a commit hook in a linked worktree has both) would send every git call below into THAT repository
+    for _gv in [k for k in os.environ if k.startswith("GIT_") and not k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))]: del os.environ[_gv]
     import shutil
     import tempfile
 
