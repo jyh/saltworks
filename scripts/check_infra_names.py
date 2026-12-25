@@ -100,6 +100,11 @@ import re
 import subprocess
 import sys
 
+# `git replace` and .git/info/grafts show another object, or other parents, than the public ones. For every git call of this program, the
+# ones of a program that it starts too: one call that is written without them walks past a commit. (A path that can not be there: git
+# prints a hint about grafts for every file that it can open.)
+os.environ.update(GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE=os.path.join(os.devnull, "none"))
+
 GIT_UNREADABLE = 3   # the exit code when git could not read what an arm was asked to scan (EXIT CODES above)
 
 
@@ -113,10 +118,9 @@ def _git(args: list, cwd=None, raw: bool = False):
     (rc 3 at the CLI, via run_arm). git's stdout alone cannot tell "nothing" from "could not look": an
     unresolvable revision prints nothing, exactly like an empty diff. `raw` returns bytes (for `-z` lists)."""
     if raw:
-        r = subprocess.run(["git"] + args, cwd=cwd, env={**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"}, capture_output=True)
+        r = subprocess.run(["git"] + args, cwd=cwd, capture_output=True)
     else:
-        r = subprocess.run(["git"] + args, cwd=cwd, env={**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"},
-                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = subprocess.run(["git"] + args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         raise GitReadError(f"`git {args[0]}` exited {r.returncode}")
     return r.stdout
@@ -326,11 +330,12 @@ def _path_row_accepts(base, rel: str):
 # bound as a default argument, is outside it: a git call handed one acts on the caller's GIT_DIR, the victim stays
 # byte-identical, and the self-test can stay green. (This block is the same text in every script that carries it.)
 _GIT_IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",
-                 "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE")
+                 "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE",
+                 "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE")      # a gate that reads history sets these two where it begins
 
 
 def _git_free_self_test(body):
-    """Run `body()` (a self-test) with no caller GIT_* variable but the identity ones; red if the planted victim changed."""
+    """Run `body()` (a self-test) with no caller GIT_* variable but the identity ones and the two that a gate sets itself; red if the planted victim changed."""
     import hashlib
     import os
     import shutil
@@ -690,8 +695,10 @@ def _self_test_paths(failures: list) -> str:
                     failures.append(f"(iv) the live {label} baseline's row {n} carries a declared name in CLEAR")
 
     # 8-10. THE GIT ARMS, on a scratch repository. GIT_* is cleared for the duration, so a caller's GIT_DIR (a
-    #       hook) cannot point these at the repository under test.
-    saved = {k: os.environ.pop(k) for k in [k for k in os.environ if k.startswith("GIT_")]}
+    #       hook) cannot point these at the repository under test. The two that this gate sets where it begins stay:
+    #       without them an arm that calls a mode of the gate in this process reads the replaced commit.
+    saved = {k: os.environ.pop(k) for k in [k for k in os.environ if k.startswith("GIT_")
+                                            and k not in ("GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE")]}
     try:
         with tempfile.TemporaryDirectory(prefix="infra-names-selftest-", ignore_cleanup_errors=True) as tmp:
             # git's exit status FIRST: every arm after it reads git, and a runner that misreads git breaks them all.
@@ -1004,6 +1011,8 @@ def _self_test_hidden_lines(failures, tmp) -> None:
     (enc_repo / "clean.txt").write_bytes(b"clean\n")
     egit("add", "-A"); egit("commit", "-q", "--no-verify", "-m", "base"); ebase = egit("rev-parse", "HEAD")
     egit("-c", "i18n.commitEncoding=IBM037", "commit", "-q", "--allow-empty", "--no-verify", "-m", "enc")
+    (enc_repo / "leak.txt").write_bytes((FORBIDDEN[0] + "\n").encode("utf-8"))
+    egit("add", "leak.txt"); egit("commit", "-q", "--no-verify", "-m", "msg " + FORBIDDEN[0])
     egit("config", "i18n.logOutputEncoding", "UTF-16")
     ehi = egit("rev-parse", "HEAD")
     if len(non_utf8_encodings(ebase, ehi, cwd=str(enc_repo))) != 1:
@@ -1015,12 +1024,46 @@ def _self_test_hidden_lines(failures, tmp) -> None:
         rc_r = range_mode(f"{ebase}..{ehi}", cwd=str(enc_repo), baseline=str(ebase_tsv))
     with contextlib.redirect_stdout(buf_h):
         rc_h = history_mode(False, cwd=str(enc_repo), baseline=str(ebase_tsv))
+    out_r, out_h = buf_r.getvalue(), buf_h.getvalue()
     if rc_r != 1 or rc_h != 1:
         failures.append(f"IBM037 commit encoding must be refused by range_mode ({rc_r}) and history_mode ({rc_h})")
-    if "IBM037" in buf_r.getvalue() or "IBM037" in buf_h.getvalue():
-        failures.append("encoding finding must withhold the encoding header name (free text)")
+    for lbl, out_s in (("range_mode", out_r), ("history_mode", out_h)):
+        if "git config --unset i18n.commitEncoding" not in out_s or "amend" not in out_s:
+            failures.append(f"{lbl} encoding finding must name git config --unset i18n.commitEncoding and amend")
+        if "IBM037" in out_s:
+            failures.append(f"{lbl} encoding finding must withhold the encoding header name (free text)")
+    if "NEW infrastructure-name" not in out_r or "NEW infrastructure-name" not in out_h:
+        failures.append("range_mode and history_mode must report other leaks alongside an encoding header in the same run")
+    # Arm: --encoding=UTF-8 in range_messages under logOutputEncoding=UTF-16 (plain UTF-8 commit, message leak only)
+    egit("reset", "-q", "--hard", ebase)
+    egit("commit", "-q", "--allow-empty", "--no-verify", "-m", "msg " + FORBIDDEN[0])
+    msg_sha = egit("rev-parse", "HEAD")
+    buf_u = io.StringIO()
+    with contextlib.redirect_stdout(buf_u):
+        rc_u = range_mode(f"{ebase}..{msg_sha}", cwd=str(enc_repo), baseline=str(ebase_tsv))
+    if rc_u != 1 or "MESSAGE" not in buf_u.getvalue():
+        failures.append(f"range_mode must catch UTF-8 message leak under logOutputEncoding=UTF-16 (got {rc_u})")
     egit("config", "--unset", "i18n.logOutputEncoding")
-    egit("reset", "-q", "--soft", "HEAD~1")
+    # Arm: GIT_NO_REPLACE_OBJECTS defeats git replace hiding a message leak (_git) and a file leak (added_rows Popen)
+    egit("checkout", "-q", "--detach", ebase)
+    egit("commit", "-q", "--allow-empty", "--no-verify", "-m", "clean replacement")
+    rep_msg = egit("rev-parse", "HEAD")
+    egit("replace", msg_sha, rep_msg)
+    buf_rm = io.StringIO()
+    with contextlib.redirect_stdout(buf_rm):
+        rc_rm = range_mode(f"{ebase}..{msg_sha}", cwd=str(enc_repo), baseline=str(ebase_tsv))
+    if rc_rm != 1:
+        failures.append(f"range_mode must ignore git replace on message leak (GIT_NO_REPLACE_OBJECTS, got {rc_rm})")
+    egit("checkout", "-q", "--detach", ebase)
+    (enc_repo / "repf.txt").write_bytes((FORBIDDEN[0] + "\n").encode("utf-8"))
+    egit("add", "repf.txt"); egit("commit", "-q", "--no-verify", "-m", "clean msg")
+    file_sha = egit("rev-parse", "HEAD")
+    egit("replace", file_sha, rep_msg)
+    buf_rf = io.StringIO()
+    with contextlib.redirect_stdout(buf_rf):
+        rc_rf = range_mode(f"{ebase}..{file_sha}", cwd=str(enc_repo), baseline=str(ebase_tsv))
+    if rc_rf != 1:
+        failures.append(f"range_mode must ignore git replace on file leak (GIT_NO_REPLACE_OBJECTS, got {rc_rf})")
 
 
 def _self_test_write_merge(failures, tmp, contextlib, io) -> None:
@@ -1583,7 +1626,7 @@ def added_rows(base: str, sha: str, cwd=None, keep=None) -> list:
     argv = [*ADDED_DIFF, base, sha, "--"]
     rows, path = [], "?"
     with tempfile.TemporaryFile() as err:
-        p = subprocess.Popen(["git"] + argv, cwd=cwd, env={**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"}, stdout=subprocess.PIPE, stderr=err)
+        p = subprocess.Popen(["git"] + argv, cwd=cwd, stdout=subprocess.PIPE, stderr=err)
         with io.TextIOWrapper(p.stdout, encoding="utf-8", errors="replace", newline="\n") as out:
             hunk = False
             for physical in out:
@@ -1708,6 +1751,7 @@ def history_mode(write: bool, cwd=None, baseline=None) -> int:
         print(f"FAIL: {len(bad_enc)} commit(s) in history declare a non-UTF-8 encoding header:")
         for sha, _ in bad_enc[:20]:
             print(f"  {sha[:12]}  (its encoding header is not UTF-8)")
+        print("To fix: git config --unset i18n.commitEncoding, then amend or rebase the commit(s) before pushing.")
     if new or new_paths or bad_enc:
         return 1
     print(f"check_infra_names --history: OK ({len(shas)} commits scanned; "
@@ -1825,6 +1869,7 @@ def range_mode(rev_range: str, cwd=None, baseline=None) -> int:
         for sha, _ in bad_enc:
             print(f"  commit {sha[:12]}: an encoding header that is not UTF-8")
         print(f"FAIL: {len(bad_enc)} commit(s) in {rev_range} declare a non-UTF-8 encoding header.")
+        print("To fix: git config --unset i18n.commitEncoding, then amend or rebase the commit(s) before pushing.")
     if found or path_found or msg_found or bad_enc:
         return 1
     print(f"check_infra_names --range {rev_range}: OK ({len(rows)} added lines, 0 new occurrences;"

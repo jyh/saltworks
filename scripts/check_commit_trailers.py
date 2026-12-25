@@ -62,6 +62,11 @@ import pathlib
 import subprocess
 import sys
 
+# `git replace` and .git/info/grafts show another object, or other parents, than the public ones. For every git call of this program, the
+# ones of a program that it starts too: one call that is written without them walks past a commit. (A path that can not be there: git
+# prints a hint about grafts for every file that it can open.)
+os.environ.update(GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE=os.path.join(os.devnull, "none"))
+
 # The forbidden shapes. Assembled from parts so that this file's own source can
 # be grepped for the literal without matching, and so a commit message
 # DESCRIBING the rule (like the one that adds this gate) does not trip it.
@@ -90,16 +95,11 @@ WITHHELD = "matched text withheld: this log is public"
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
-def _git_env() -> dict[str, str]:
-    """Subprocess env with replace refs disabled (matches .githooks/pre-push)."""
-    return {**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"}
-
-
 def _commits_with_encoding(rev_range: str) -> list[tuple[str, str, str]]:
     """(sha, encoding, message) for every commit in `rev_range`, newest first."""
     out = subprocess.run(
         ["git", "log", "--no-show-signature", "--encoding=UTF-8", "--format=%H%x00%e%x00%B%x00", rev_range],
-        cwd=ROOT, env=_git_env(), capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
     ).stdout
     toks = out.split("\0")
     return [(sha.strip(), enc.strip(), body.strip("\n")) for sha, enc, body in zip(toks[0::3], toks[1::3], toks[2::3]) if sha.strip()]
@@ -206,11 +206,12 @@ def self_id() -> str:
 # bound as a default argument, is outside it: a git call handed one acts on the caller's GIT_DIR, the victim stays
 # byte-identical, and the self-test can stay green. (This block is the same text in every script that carries it.)
 _GIT_IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",
-                 "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE")
+                 "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE",
+                 "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE")      # a gate that reads history sets these two where it begins
 
 
 def _git_free_self_test(body):
-    """Run `body()` (a self-test) with no caller GIT_* variable but the identity ones; red if the planted victim changed."""
+    """Run `body()` (a self-test) with no caller GIT_* variable but the identity ones and the two that a gate sets itself; red if the planted victim changed."""
     import hashlib
     import os
     import shutil
@@ -471,8 +472,11 @@ def _encoding_arm() -> list[str]:
             g("init", "-q", "-b", "main")
             (ROOT / "a").write_bytes(b"1\n")
             g("add", "a"); g("commit", "-qm", "base"); b = g("rev-parse", "HEAD")
+            bad_trailer = _SESSION_KEY + ": https://" + _HOST.replace("\\.", ".") + "/code/session_01aaaaaaaaaaaaaaaaaaaa"
             (ROOT / "a").write_bytes(b"2\n")
             g("add", "a"); g("-c", "i18n.commitEncoding=IBM037", "commit", "-qm", "encoded")
+            (ROOT / "leak.txt").write_bytes((bad_trailer + "\n").encode("utf-8"))
+            g("add", "leak.txt"); g("commit", "-qm", "msg\n\n" + bad_trailer)
             g("config", "i18n.logOutputEncoding", "UTF-16")
             import contextlib, io
             if len(non_utf8_encodings(f"{b}..HEAD")) != 1:
@@ -484,10 +488,37 @@ def _encoding_arm() -> list[str]:
                     buf = io.StringIO()
                     with contextlib.redirect_stdout(buf):
                         rc = main()
+                    out = buf.getvalue()
                     if rc != 1:
                         fails.append(f"--range {rev} must refuse IBM037 commit encoding (got {rc})")
-                    if "IBM037" in buf.getvalue():
+                    if "git config --unset i18n.commitEncoding" not in out or "amend" not in out:
+                        fails.append(f"--range {rev} encoding finding must name git config --unset i18n.commitEncoding and amend")
+                    if "forbidden trailer" not in out or "tracked file(s) carry a forbidden string" not in out:
+                        fails.append(f"--range {rev} must continue past encoding header and report message and file leaks in same run")
+                    if "IBM037" in out:
                         fails.append(f"--range {rev} must withhold the encoding header name (free text)")
+                # Arm: --encoding=UTF-8 in _commits_with_encoding under logOutputEncoding=UTF-16 (plain UTF-8 commit, message leak only)
+                g("reset", "-q", "--hard", b)
+                g("commit", "-q", "--allow-empty", "-m", "msg\n\n" + bad_trailer)
+                msg_sha = g("rev-parse", "HEAD")
+                sys.argv = [saved_argv[0], "--range", f"{b}..{msg_sha}"]
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    rc = main()
+                if rc != 1 or "forbidden trailer" not in buf.getvalue():
+                    fails.append(f"--range must catch UTF-8 message leak under logOutputEncoding=UTF-16 (got {rc})")
+                g("config", "--unset", "i18n.logOutputEncoding")
+                # Arm: GIT_NO_REPLACE_OBJECTS defeats git replace hiding a leaking commit
+                g("checkout", "-q", "--detach", b)
+                g("commit", "-q", "--allow-empty", "-m", "clean replacement")
+                rep_sha = g("rev-parse", "HEAD")
+                g("replace", msg_sha, rep_sha)
+                sys.argv = [saved_argv[0], "--range", f"{b}..{msg_sha}"]
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    rc = main()
+                if rc != 1 or "forbidden trailer" not in buf.getvalue():
+                    fails.append(f"--range must ignore git replace (GIT_NO_REPLACE_OBJECTS) and refuse replaced leak (got {rc})")
             finally:
                 sys.argv = saved_argv
             if non_utf8_encodings(b):
@@ -548,11 +579,13 @@ def main() -> int:
               f"not a clean scan — this gate refuses to report success on it.")
         return 1
 
+    failed = False
     if bad_enc:
         print(f"FAIL [gate {self_id()}]: {len(bad_enc)} commit(s) declare a non-UTF-8 encoding header (git log transcodes the message out of recognition):")
         for sha, _ in bad_enc:
             print(f"  {sha[:12]}  (its encoding header is not UTF-8)")
-        return 1
+        print("To fix: git config --unset i18n.commitEncoding, then amend or rebase the commit(s) before pushing.")
+        failed = True
 
     bad = scan(rows)
     if bad:
@@ -568,7 +601,7 @@ def main() -> int:
               "and delete the line from its message.")
         print("For a pushed feature branch, rewrite and force-push THAT branch "
               "before merging — never after.")
-        return 1
+        failed = True
 
     # SECOND SUBJECT, added 2026-08-05: the FILE CONTENTS. A forbidden string
     # in a tracked file ships to a public repo exactly as surely as one in a
@@ -587,6 +620,9 @@ def main() -> int:
         print("— but only BEFORE it is pushed. This repository is public.\n")
         for path, what, lineno in bad_files:
             print(f"  {path}  {what}  (line {lineno}; {WITHHELD})")
+        failed = True
+
+    if failed:
         return 1
 
     print(f"check_commit_trailers [gate {self_id()}]: OK ({len(rows)} commit messages and "

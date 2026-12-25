@@ -678,6 +678,39 @@ def removed_submodule_name_that_gitmodules_hides(r):
     r.g("update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + "," + f); s = r.commit(); r.g("rm", "-q", "--cached", f); r.commit(); return s
 
 
+def alone_what_git_replace_hides(r):
+    """`git replace` puts another commit, another parent list or another file in front of the public one, and .git/info/grafts another parent list. Each gate reads what is public,
+    in every mode that reads history: a leak in a file, taken out again by the next commit, or in a message."""
+    paths, infra, subject, trailers = (f"scripts/check_{n}.py" for n in ("private_paths", "infra_names", "pr_descriptions", "commit_trailers"))
+    for f in filter(lambda f: f.endswith(".tsv"), os.listdir(os.path.join(r.W, "scripts"))):       # this repository's rows name commits that are not here
+        full = os.path.join(r.W, "scripts", f)
+        with open(full, encoding="utf-8") as fh:
+            notes = [l for l in fh if l.startswith("#")]
+        with open(full, "w", encoding="utf-8", newline="") as fh:
+            fh.writelines(notes)
+    rng, wrong = r.A + "..HEAD", []
+    said = f"docs: for {r.w.lane} only\n\nat {r.w.path}\nsee {r.w.url}\nthe box {r.w.name} ran it"
+    for text, msg, asks in ((f"at {r.w.path}\nthe box {r.w.name} ran it", "docs: x", [(paths, "--history"), (infra, "--history")]),
+                            (CLEAN, said, [(paths, "--messages"), (paths, "--range", rng), (infra, "--range", rng), (subject, "--range", rng),
+                                           (subject, "--history"), (trailers, "--range", rng), (trailers,)])):
+        r.g("reset", "-q", "--hard", r.A); k = r.add("leak.txt"); r.g("reset", "-q", "--hard", r.A)
+        s = r.add("leak.txt", text, msg); r.drop("leak.txt"); blobs = [r.g("rev-parse", c + ":leak.txt") for c in (s, k)]
+        for what, args in (("nothing", ()), ("a commit", (s, k)), ("the parents", ("--graft", "HEAD", r.A)), ("a file", blobs if text != CLEAN else ()), ("the parents, by a file of grafts,", ())):
+            if args:
+                r.g("replace", *args)
+            grafts = os.path.join(r.W, ".git", "info", "grafts")
+            with open(grafts, "w", encoding="utf-8", newline="") as fh:
+                fh.write(f"{r.g('rev-parse', 'HEAD')} {r.A}\n" if "grafts" in what else "")
+            for ask in asks:
+                p = subprocess.run([sys.executable, *ask], cwd=r.W, env=ENV, capture_output=True)
+                if p.returncode != 1 or s[:8].encode() not in p.stdout:
+                    wrong.append(f"{' '.join(ask[:2])} with {what} replaced: exit {p.returncode}, or the commit is not named")
+            os.remove(grafts)
+            for ref in r.g("replace", "-l").split():
+                r.g("replace", "-d", ref)
+    return Alone(wrong)
+
+
 # the scan cannot look: a CLEAN push is refused, and the words say which
 def blind(r, say, name, text):
     full = os.path.join(r.W, name)
