@@ -79,8 +79,8 @@ def load_gate(path: str, needs: tuple):
     return mod
 
 
-# A local `git replace` shows another object than the one that is pushed: every object here is read as it is.
-ENV = dict(os.environ, GIT_NO_REPLACE_OBJECTS="1")
+# A local `git replace` shows another object than the one that is pushed, and .git/info/grafts other parents: every object here is read as it is.
+ENV = dict(os.environ, GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE=os.path.join(os.devnull, "none"))
 
 
 def git(*args: str) -> str:

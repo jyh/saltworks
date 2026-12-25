@@ -678,9 +678,21 @@ def removed_submodule_name_that_gitmodules_hides(r):
     r.g("update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + "," + f); s = r.commit(); r.g("rm", "-q", "--cached", f); r.commit(); return s
 
 
+def grafted(r, commit, parent):
+    with open(os.path.join(r.W, ".git", "info", "grafts"), "w", encoding="utf-8", newline="") as fh:
+        fh.write(f"{commit} {parent}\n")
+
+
+def removed_file_behind_a_graft(r):
+    """origin took the leak back and holds it still, on no ref. A graft in this clone hides it, and the push, which goes by the graft too, brings it to a branch again."""
+    s = r.add("leak.txt", "at " + r.w.path); r.publish(s + ":refs/heads/tmp"); r.publish(":refs/heads/tmp")
+    grafted(r, r.drop("leak.txt"), r.A)
+    return s
+
+
 def alone_what_git_replace_hides(r):
-    """`git replace` puts another commit, another parent list or another file in front of the public one, and .git/info/grafts another parent list. Each gate reads what is public,
-    in every mode that reads history: a leak in a file, taken out again by the next commit, or in a message."""
+    """`git replace` puts another commit, another parent list or another file in front of the public one, and .git/info/grafts another parent list. Each gate, and the scanner
+    as CI starts it, reads what is public, in every mode that reads history: a leak in a file, taken out again by the next commit or not, or in a message."""
     paths, infra, subject, trailers = (f"scripts/check_{n}.py" for n in ("private_paths", "infra_names", "pr_descriptions", "commit_trailers"))
     for f in filter(lambda f: f.endswith(".tsv"), os.listdir(os.path.join(r.W, "scripts"))):       # this repository's rows name commits that are not here
         full = os.path.join(r.W, "scripts", f)
@@ -689,26 +701,44 @@ def alone_what_git_replace_hides(r):
         with open(full, "w", encoding="utf-8", newline="") as fh:
             fh.writelines(notes)
     rng, wrong = r.A + "..HEAD", []
+    scan = (".githooks/gate_scan.py", "push", "--trailers-gate", trailers, "--paths-gate", paths, "--infra-gate", infra, rng)
+    held = f"at {r.w.path}\nthe box {r.w.name} ran it"
     said = f"docs: for {r.w.lane} only\n\nat {r.w.path}\nsee {r.w.url}\nthe box {r.w.name} ran it"
-    for text, msg, asks in ((f"at {r.w.path}\nthe box {r.w.name} ran it", "docs: x", [(paths, "--history"), (infra, "--history")]),
-                            (CLEAN, said, [(paths, "--messages"), (paths, "--range", rng), (infra, "--range", rng), (subject, "--range", rng),
+    for text, msg, stays, asks in ((held, "docs: x", False, [(paths, "--history"), (infra, "--history"), scan]), (held, "docs: x", True, [(paths, "--range", rng), (infra, "--range", rng), scan]),
+                            (CLEAN, said, False, [scan, (paths, "--messages"), (paths, "--range", rng), (infra, "--range", rng), (subject, "--range", rng),
                                            (subject, "--history"), (trailers, "--range", rng), (trailers,)])):
         r.g("reset", "-q", "--hard", r.A); k = r.add("leak.txt"); r.g("reset", "-q", "--hard", r.A)
-        s = r.add("leak.txt", text, msg); r.drop("leak.txt"); blobs = [r.g("rev-parse", c + ":leak.txt") for c in (s, k)]
+        s = r.add("leak.txt", text, msg); stays or r.drop("leak.txt"); blobs = [r.g("rev-parse", c + ":leak.txt") for c in (s, k)]
         for what, args in (("nothing", ()), ("a commit", (s, k)), ("the parents", ("--graft", "HEAD", r.A)), ("a file", blobs if text != CLEAN else ()), ("the parents, by a file of grafts,", ())):
+            if stays and "parents" in what:        # one commit alone has the parent that a graft would give it
+                continue
             if args:
                 r.g("replace", *args)
-            grafts = os.path.join(r.W, ".git", "info", "grafts")
-            with open(grafts, "w", encoding="utf-8", newline="") as fh:
-                fh.write(f"{r.g('rev-parse', 'HEAD')} {r.A}\n" if "grafts" in what else "")
+            if "grafts" in what:
+                grafted(r, r.g("rev-parse", "HEAD"), r.A)
             for ask in asks:
                 p = subprocess.run([sys.executable, *ask], cwd=r.W, env=ENV, capture_output=True)
-                if p.returncode != 1 or s[:8].encode() not in p.stdout:
-                    wrong.append(f"{' '.join(ask[:2])} with {what} replaced: exit {p.returncode}, or the commit is not named")
-            os.remove(grafts)
+                seen = p.stdout + p.stderr
+                if p.returncode != 1 or not (s[:8].encode() in seen or stays and b"leak.txt" in seen):
+                    wrong.append(f"{' '.join(ask[:2])} with {what} replaced{' in the last commit' if stays else ''}: exit {p.returncode}, or the commit is not named")
+            pathlib.Path(r.W, ".git", "info", "grafts").unlink(missing_ok=True)
             for ref in r.g("replace", "-l").split():
                 r.g("replace", "-d", ref)
     return Alone(wrong)
+
+
+def alone_what_a_gate_takes_from_its_caller(r):
+    """Each script that keeps the two git settings of the case above through its self-test makes them itself: none is the caller's."""
+    wrong, asked = [], 0
+    for f in sorted(pathlib.Path(r.W, "scripts").glob("check_*.py")):
+        if '"GIT_GRAFT_FILE")' not in f.read_text(encoding="utf-8"):
+            continue
+        asked += 1
+        p = subprocess.run([sys.executable, "-c", f"import os, sys; sys.path.insert(0, 'scripts'); import {f.stem}; print(os.environ.get('GIT_NO_REPLACE_OBJECTS'), os.environ.get('GIT_GRAFT_FILE'))"],
+                           cwd=r.W, env=dict(ENV, GIT_NO_REPLACE_OBJECTS="caller", GIT_GRAFT_FILE="caller"), capture_output=True, text=True)
+        if p.returncode or p.stdout.split() != ["1", os.path.join(os.devnull, "none")]:
+            wrong.append(f"{f.name}: exit {p.returncode}, or a setting is the caller's")
+    return Alone(wrong + ([] if asked else ["no script was asked"]))
 
 
 # the scan cannot look: a CLEAN push is refused, and the words say which

@@ -822,8 +822,8 @@ def only_new(hits: list, trees: list) -> list:
                        input="\n".join(max(re.split("[\0\ufffd]", l), key=len) for l in want) + "\n", capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode > 1:                # 1 is "no match"; anything else is "could not look"
         raise subprocess.CalledProcessError(p.returncode, p.args, stderr=p.stderr)
-    held = {l.strip() for l in p.stdout.splitlines()}
-    return [h for h in hits if h[2] not in held]
+    held = {l.replace("\0", "").strip() for l in p.stdout.splitlines()}      # the callers' lines come without their NULs
+    return [h for h in hits if h[2].replace("\0", "").strip() not in held]
 
 
 def _is_empty_scan_fatal(rows) -> bool:
@@ -852,7 +852,7 @@ def is_shallow() -> bool:
 # byte-identical, and the self-test can stay green. (This block is the same text in every script that carries it.)
 _GIT_IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",
                  "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE",
-                 "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE")      # a gate that reads history sets these two where it begins
+                 "GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE")      # every script with this block sets these two where it begins
 
 
 def _git_free_self_test(body):
@@ -2087,17 +2087,17 @@ def _self_test_inner() -> int:
         raw17_want = [f"q\0 see {q17} row 7", f"\ufffd but see {q17} row 7"]
         raw17_in = [f"\0 see {q17} row 7", f"\ufffd see {q17} row 7", *raw17_want]
         try:
-            raw17_left = [h[2] for h in only_new([("x", "w", l) for l in raw17_in], ["HEAD"])]
+            raw17_left = [h[2] for l in raw17_in for h in only_new([("x", "w", l)], ["HEAD"])]      # one at a time: together, one line's words find the other
             if raw17_left != raw17_want:
                 failures.append(f"only_new must hold old NUL/non-UTF-8 lines and leave new ones beside them: got {len(raw17_left)} left, not 2")
         except subprocess.CalledProcessError:
             failures.append("only_new must not fail git grep when a line carries a NUL byte")
         with open(os.path.join(tmp17, "raw17_copy"), "wb") as fh17:
-            fh17.write(b"one\n\xff see " + q17.encode() + b" row 7\n")
+            fh17.write(b"one\n\xff see " + q17.encode() + b" row 7\n\0 see " + q17.encode() + b" row 7\n")
         subprocess.run(["git", "add", "raw17_copy"], check=True)
         subprocess.run(g17 + ["commit", "-q", "-m", "raw17_copy"], check=True)
         if range17("HEAD~1..HEAD")[0] != 0:
-            failures.append("--range over a copied old line with a non-UTF-8 byte must exit 0")
+            failures.append("--range over a copied old line with a NUL or a non-UTF-8 byte must exit 0")
         subprocess.run(["git", "reset", "-q", "--hard", "HEAD~2"], check=True)
         # what the default branch has already is not charged to a branch that takes it in; and the default branch's own push is asked
         commit17("branch work", c="c")
@@ -2630,12 +2630,16 @@ def _hidden_lines_arm(failures: list) -> None:
                 eg("add", "-A"); eg("commit", "-q", "-m", "clean"); eb = eg("rev-parse", "HEAD")
                 leak_str = f"cited at {_SEAT}/briefs/enc-sibling.md"
                 eg("-c", "i18n.commitEncoding=IBM037", "commit", "-q", "--allow-empty", "-m", "enc")
-                open(os.path.join(er, "leak.txt"), "w", encoding="utf-8", newline="").write(leak_str + "\n")
-                eg("add", "leak.txt"); eg("commit", "-q", "-m", leak_str); leak_sha = eg("rev-parse", "HEAD")
-                eg("config", "i18n.logOutputEncoding", "UTF-16")
                 me = os.path.abspath(__file__)
                 sub_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
                 sub_env["PYTHONIOENCODING"] = "utf-8"
+                for argv in (["--range", f"{eb}..HEAD"], ["--messages"], ["--history"]):        # the header ALONE: beside a leak the exit code is the leak's
+                    r_enc = subprocess.run([sys.executable, me, *argv], cwd=er, env=sub_env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+                    if r_enc.returncode != 1 or "encoding header" not in r_enc.stdout:
+                        failures.append(f"{argv[0]} must refuse an encoding header with no leak beside it (got {r_enc.returncode})")
+                open(os.path.join(er, "leak.txt"), "w", encoding="utf-8", newline="").write(leak_str + "\n")
+                eg("add", "leak.txt"); eg("commit", "-q", "-m", leak_str); leak_sha = eg("rev-parse", "HEAD")
+                eg("config", "i18n.logOutputEncoding", "UTF-16")
                 for mode_lbl, argv, also in (
                     ("--range", ["--range", f"{eb}..HEAD"], "private-record path"),
                     ("--messages", ["--messages"], leak_sha[:12]),

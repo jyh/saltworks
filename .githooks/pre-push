@@ -61,7 +61,7 @@ SUBJECT_GATE=scripts/check_pr_descriptions.py
 INFRA_GATE=scripts/check_infra_names.py
 SCAN="$(cd "$(dirname "$0")" && pwd)/gate_scan.py"
 # a local `git replace` shows every command below another object than the one that is pushed
-export GIT_NO_REPLACE_OBJECTS=1
+export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null/none       # ... and .git/info/grafts other parents
 
 # Interpreter chosen by EXECUTION, never by `command -v` -- on Windows the Store
 # ships an app-execution-alias stub named `python3` that is on PATH, answers the
@@ -146,8 +146,10 @@ if git ls-remote --heads origin < /dev/null > "$TIPS" 2>/dev/null; then
   fi
 elif [ -n "$BRNOTE" ]; then
   # ORIGIN's copies are the names ONE level below refs/remotes/origin/: a remote named `origin/sub` keeps its branches one level
-  # further down, and git keeps them there even after `git remote remove origin/sub` (ARM 30o, 30t).
-  git for-each-ref --format='%(objectname)%09%(refname)' 'refs/remotes/origin/*' > "$TIPS"
+  # further down, and git keeps them there even after `git remote remove origin/sub` (ARM 30o, 30t). origin/HEAD is only a pointer, and
+  # can lead to such a name: it is no copy of its own, and a default branch with a slash in its name is not believed here (ARM 30u, 30v).
+  git for-each-ref --format='%(if)%(symref)%(then)%(else)%(objectname)%09%(refname)%(end)' 'refs/remotes/origin/*' > "$TIPS"
+  case "${DEF#refs/remotes/origin/}" in */*) DEF= ;; esac
   BRNOTE="$BRNOTE [origin could not be asked what it has now: this clone's copy of its refs was believed, and no list accepted a finding]"
   LISTS=/dev/null
 else
