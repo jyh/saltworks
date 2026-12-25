@@ -202,7 +202,8 @@ if [ "${ARCHIVE:-0}" = "1" ]; then
     exit 1
   fi
 
-  if (cd "$SEAT" && git diff --quiet -- "$REL" && git diff --cached --quiet -- "$REL"); then
+  # `git diff` says nothing of a file that git does not track, so a first archive would read as current: ask that first
+  if (cd "$SEAT" && git ls-files --error-unmatch -- "$REL" >/dev/null 2>&1 && git diff --quiet -- "$REL" && git diff --cached --quiet -- "$REL"); then
     echo "bus_snapshot: archive already current at $REL — nothing to commit"
   else
     (cd "$SEAT" \

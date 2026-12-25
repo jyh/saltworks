@@ -343,7 +343,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     echo "  forward: a later commit that removes a line leaves the blob in the one" >&2
     echo "  that added it, and the old object stays served by sha until the forge" >&2
     echo "  collects it." >&2
-    echo "    git rebase -i --exec 'git commit --amend --no-edit' <base>" >&2
+    echo "    git rebase -i <base>    # mark each commit named above: reword (a message) or edit (a file); take the line out" >&2
     bad=1
   fi
 

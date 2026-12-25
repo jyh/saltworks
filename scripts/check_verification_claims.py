@@ -246,12 +246,15 @@ def md_blocks(text):
 
     for i, line in enumerate(lines, 1):
         s = line.strip()
+        # GitHub's rule: a fence closes on a run of its own character at least as long, with nothing behind it; and a line
+        # that opens with ```x``` is a code span, not a fence (it hid every later claim of the file).
+        m = re.match(r"(`{3,}|~{3,})(.*)$", s)
         if fence:
-            if s.startswith(fence):
+            if m and m[1].startswith(fence) and not m[2].strip():
                 fence = None
             continue
-        if s.startswith("```") or s.startswith("~~~"):
-            flush(); fence = s[:3]; continue
+        if m and not (m[1][0] == "`" and "`" in m[2]):
+            flush(); fence = m[1]; continue
         if not s:
             flush(); continue
         if s.startswith("#"):
@@ -634,6 +637,10 @@ def _self_test(scratch):
            {"README.md": "An unverified agent wrote it.\n"}, [])
     expect("a fenced code block is not prose",
            {"README.md": "Build it.\n\n```\nverified\n```\n"}, [])
+    expect("a line that opens with a code span of three backticks opens no fence: the claim after it is read",
+           {"README.md": "```x``` is a name.\n\nIt is verified.\n"}, ["UNCITED"])
+    expect("a fence of four backticks is not closed by three: the claim after it is read",
+           {"README.md": "````\n```\nx\n````\n\nIt is verified.\n"}, ["UNCITED"])
     expect("an inline code span is quoted output, not prose (`a1 proven 9/15`)",
            {"README.md": "THE READ: `a1 proven 9/15` at the gate.\n"}, [])
     expect("an HTML comment is not prose",

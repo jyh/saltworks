@@ -106,7 +106,7 @@ trap cleanup EXIT
 # verdict too (GIT_INDEX_FILE is exported only to shadow the caller's index).
 # (This block is the same text in both provers.)
 drop_git_env() {
-  for _gv in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
+  for _gv in $(env | LC_ALL=C sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
     case "$_gv" in
       GIT_AUTHOR_NAME|GIT_AUTHOR_EMAIL|GIT_AUTHOR_DATE) ;;
       GIT_COMMITTER_NAME|GIT_COMMITTER_EMAIL|GIT_COMMITTER_DATE) ;;
@@ -127,8 +127,10 @@ outer_sum() {
 }
 OUTER_BEFORE=$(outer_sum)
 GIT_DIR="$OUTER/.git"; GIT_INDEX_FILE="$OUTER/.git/index"
-export GIT_DIR GIT_INDEX_FILE
+GIT_A_BYTE=$(printf '\377')       # no UTF-8: in such a locale sed stops at it on macOS, and what stood behind it stayed set
+export GIT_DIR GIT_INDEX_FILE GIT_A_BYTE
 drop_git_env
+[ -z "${GIT_A_BYTE+x}${GIT_DIR+x}${GIT_INDEX_FILE+x}" ] || { note "FAIL: a GIT_ variable outlived the drop"; exit 2; }
 VICTIM="$SBX/victim"
 # gc.auto / maintenance.auto OFF: a commit otherwise starts `git maintenance run --auto --detach`, whose
 # objects/maintenance.lock can outlive the commit and be read by VICTIM_BEFORE (a false victim red, 2026-12-04).

@@ -727,16 +727,29 @@ def finding_lines(rows) -> list[str]:
     return out
 
 
+def _git_env() -> dict[str, str]:
+    """Subprocess env with replace refs disabled (matches .githooks/pre-push)."""
+    return {**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"}
+
+
+def _commits_with_encoding(rev_range: str) -> list[tuple[str, str, str]]:
+    """(sha, encoding, message) for every commit in `rev_range`, newest first."""
+    out = subprocess.run(
+        ["git", "log", "--no-show-signature", "--encoding=UTF-8", "--format=%H%x00%e%x00%B%x00", rev_range],
+        env=_git_env(), capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
+    ).stdout
+    toks = out.split("\0")
+    return [(sha.strip(), enc.strip(), body.strip("\n")) for sha, enc, body in zip(toks[0::3], toks[1::3], toks[2::3]) if sha.strip()]
+
+
 def commit_messages(rev_range: str) -> list[tuple[str, str]]:
     """(sha, message) for every commit in `rev_range`, newest first."""
-    out = subprocess.run(
-        ["git", "log", "--format=%H%x00%B%x00", rev_range],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
-    ).stdout
-    # NUL between the fields, the one byte that git prints in no message: a mark of our own stands in a message as soon as
-    # somebody writes it there, and what followed it was not read (scripts/push_shapes_test.py, alone_*).
-    toks = out.split("\0")
-    return [(sha.strip(), body.strip("\n")) for sha, body in zip(toks[0::2], toks[1::2])]
+    return [(sha, body) for sha, _, body in _commits_with_encoding(rev_range)]
+
+
+def non_utf8_encodings(rev_range: str) -> list[tuple[str, str]]:
+    """(sha, encoding) for commits declaring a non-UTF-8 encoding header."""
+    return [(sha, enc) for sha, enc, _ in _commits_with_encoding(rev_range) if enc and enc.lower() not in ("utf-8", "utf8")]
 
 
 def range_is_two_dot(rev_range: str) -> bool:
@@ -766,18 +779,7 @@ def added_lines(rev_range: str) -> list[tuple[str, str]]:
 
     A deletion is never a finding: removing a forbidden path is the repair.
     """
-    out = subprocess.run(
-        ["git", "diff", "--unified=0", "--no-color", rev_range],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
-    ).stdout
-    rows: list[tuple[str, str]] = []
-    path = "?"
-    for line in out.splitlines():
-        if line.startswith("+++ b/"):
-            path = line[6:]
-        elif line.startswith("+") and not line.startswith("+++"):
-            rows.append((path, line[1:]))
-    return rows
+    return list(_stream_added([*ADDED_DIFF, rev_range]))
 
 
 def scan(rows: list[tuple[str, str]], shapes=None) -> list[tuple[str, str, str]]:
@@ -1853,6 +1855,15 @@ def _self_test_inner() -> int:
         os.chdir(r12)
         g12 = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
         subprocess.run(["git", "init", "-q"], check=True)
+        # AN EMPTY LISTING IS NOT A CLEAN TREE (math-gemini and gemini, 2026-12-24): this repository tracks nothing yet
+        globals()["BASELINE"] = os.path.join(tmp12, "no-list.tsv")
+        for w in (False, True):
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                rc_empty = tree_mode(w)
+            if rc_empty != 1 or "ZERO tracked files" not in said.getvalue() or os.path.exists(BASELINE):
+                failures.append(f"--tree{' --write-baseline' if w else ''} where git tracks no file must red and write nothing (rc {rc_empty})")
+        globals()["BASELINE"] = saved12["BASELINE"]
         plant12 = ["see projects/claude/" + "saltbench-sys" + "tems" + "/tasks/a.md",
                    "see projects/claude/" + "saltbench-sys" + "tems" + "/tasks/b.md"]
         for i, text in enumerate(plant12):
@@ -1981,6 +1992,7 @@ def _self_test_inner() -> int:
         os.path.relpath = _relpath13
 
     mem_receipt = _history_memory_arm(failures)
+    _hidden_lines_arm(failures)
     # 17. NEW TEXT ONLY: the pointer to a row of a private work list. First the shape, then `--range` for real over a scratch repository.
     #     The pushes (a line taken out again, a merge, a move) are scripts/push_shapes_test.py's cases, pointer_* and clean_pointer_*.
     q17 = _LIST + "gate"
@@ -2222,6 +2234,11 @@ def tree_rows(exclude_self: bool = True) -> list[tuple[str, str]]:
     return rows
 
 
+def _no_tracked_file() -> bool:
+    """True when git lists nothing here: `--tree` would then say OK about nothing."""
+    return _is_empty_scan_fatal(subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=True).stdout)
+
+
 def load_baseline():
     """set of accepted (path, line-sha) pairs, or None when no baseline file exists.
 
@@ -2299,6 +2316,9 @@ def tree_findings() -> list[tuple[str, str, str]]:
 
 
 def tree_mode(write: bool) -> int:
+    if _no_tracked_file():
+        print(f"FAIL [gate {self_id()}]: --tree scanned ZERO tracked files. An empty scan is not a clean scan.")
+        return 1
     found = tree_findings()
     keys = {(f, line_sha(line)) for f, _, line in found}
     if write:
@@ -2413,7 +2433,14 @@ def messages_mode(write: bool) -> int:
               "      CI must check out with `fetch-depth: 0` for this job.")
         return 1
     try:
-        rows = commit_messages("HEAD")
+        raw_rows = _commits_with_encoding("HEAD")
+        rows = [(sha, body) for sha, _, body in raw_rows]
+        bad_enc = [(sha, enc) for sha, enc, _ in raw_rows if enc and enc.lower() not in ("utf-8", "utf8")]
+        if bad_enc and not write:
+            print(f"FAIL [gate {self_id()}] MESSAGE RATCHET: {len(bad_enc)} commit(s) declare a non-UTF-8 encoding header:")
+            for sha, _ in bad_enc[:20]:
+                print(f"  {sha[:12]}  (its encoding header is not UTF-8)")
+            return 1
     except subprocess.CalledProcessError as e:
         print(f"FAIL: could not read history from HEAD: {e}")
         return 1
@@ -2523,24 +2550,80 @@ def _parse_added(diff_text: str) -> list[tuple[str, str]]:
     return rows
 
 
-def _stream_added(argv: list[str]):
-    """Yield (path, added text) for every `+` line of the diff `argv` prints, AS IT ARRIVES.
+ADDED_DIFF = ["git", "-c", "core.quotePath=false", "diff", "--text", "--no-ext-diff", "--no-textconv", "--src-prefix=a/",
+              "--dst-prefix=b/", "--unified=0", "--no-color", "--no-relative", "-M"]
 
-    ⛔ THE DIFF IS NEVER HELD WHOLE (STATUS-systems row 159). Reading it into one string, then a line list,
-    then a row list cost about nine copies of the diff: 19 GB on jyh/vir's two 1.92 GB merges, and the
-    runner hung. Lines are split exactly as `_parse_added` splits the whole text (str.splitlines on each
-    physical line, which newline='' leaves untranslated), and a nonzero git exit still raises
-    CalledProcessError, after the stream is drained so git can never block on a full pipe."""
+
+def _hidden_lines_arm(failures: list) -> None:
+    """Hidden added lines (saltbench 5c7508f2, Windows-safe nulbyte.md) and non-UTF-8 commit encoding (%e)."""
+    names = ["plain.md", "attr.md", "binary.md", "driver.md", "conv.md", "nulbyte.md", "a blank.md", "\u0142.md", "cr.md", "ff.md", "ls.md",
+             "plus.md", "plusb.md", "copy.md", "utf16.md"]
+    before = {"nulbyte.md": "\0\n", "cr.md": "fine\r", "ff.md": "fine\f", "ls.md": "fine\u2028", "plus.md": "++ ", "plusb.md": "++ b/x ", "utf16.md": "fine\n"}
+    bad = {n: f"cited at {_SEAT}/briefs/hidden-{i}.md" for i, n in enumerate(names + ["mv.md"])}
+    long = "".join(f"clean line {i} of a file long enough to match\n" for i in range(30))
+    attributes = "attr.md -diff\nbinary.md binary\ndriver.md diff=hide\nconv.md diff=conv\n"
+    settings = [("diff.hide.command", "true"), ("diff.conv.textconv", "true"), ("diff.external", "true"), ("diff.dstPrefix", "x/"),
+                ("diff.noprefix", "true"), ("core.quotePath", "true"), ("color.diff", "always"), ("diff.renames", "copies"), ("diff.renames", "false"),
+                ("diff.relative", "true")]
+    here = os.getcwd()
+    with tempfile.TemporaryDirectory() as repo:
+        git = lambda *a: subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                                         "-c", "core.autocrlf=false", "-c", "core.hooksPath=/dev/null", *a],
+                                        check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
+        put = lambda n, t: open(os.path.join(repo, n), "w", encoding="utf-16" if n == "utf16.md" else "utf-8", newline="").write(t + "\n")
+        git("init", "-q", "-b", "trunk")
+        put("old.md", long + bad["copy.md"]); put("mv.md", long.replace("clean", "moved") + bad["mv.md"])
+        git("add", "-A"); git("commit", "-q", "-m", "base"); base = git("rev-parse", "HEAD")
+        put(".gitattributes", attributes); put("old.md", long + bad["copy.md"] + "\none clean line more")
+        os.rename(os.path.join(repo, "mv.md"), os.path.join(repo, "moved.md"))
+        for n in names: put(n, (long if n == "copy.md" else before.get(n, "")) + bad[n])
+        git("add", "-A"); git("commit", "-q", "-m", "hidden"); tip = git("rev-parse", "HEAD")
+        try:
+            os.chdir(repo)
+            for key, val in [("", "")] + settings:
+                if key: git("config", key, val)
+                if key == "diff.relative": os.mkdir("below"); os.chdir("below")
+                for arm, seen in (("--range", {f for f, _, _ in scan(added_lines(f"{base}..{tip}"))}),
+                                  ("--history", {f for s, f, _, _ in history_findings() if s == tip})):
+                    if seen != set(names):
+                        failures.append(f"{arm} missed hidden shape after {key or 'default'}: {sorted(set(names) - seen)}")
+            os.chdir(repo)
+            with tempfile.TemporaryDirectory() as er:
+                eg = lambda *a: subprocess.run(["git", "-C", er, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                                                "-c", "core.autocrlf=false", "-c", f"core.hooksPath={os.devnull}", *a],
+                                               check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
+                eg("init", "-q"); open(os.path.join(er, "ok.txt"), "w", encoding="utf-8", newline="").write("clean\n")
+                eg("add", "-A"); eg("commit", "-q", "-m", "clean"); eb = eg("rev-parse", "HEAD")
+                eg("-c", "i18n.commitEncoding=IBM037", "commit", "-q", "--allow-empty", "-m", "enc")
+                eg("config", "i18n.logOutputEncoding", "UTF-16")
+                me = os.path.abspath(__file__)
+                for mode_lbl, argv in (("--range", ["--range", f"{eb}..HEAD"]), ("--messages", ["--messages"]), ("--history", ["--history"])):
+                    r_enc = subprocess.run([sys.executable, me, *argv], cwd=er, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, capture_output=True, text=True, encoding="utf-8", errors="replace")
+                    if r_enc.returncode != 1 or "encoding header" not in r_enc.stdout:   # a crash is rc 1 too
+                        failures.append(f"{mode_lbl} must refuse IBM037 commit encoding in its own words (got {r_enc.returncode})")
+                    if "IBM037" in (r_enc.stdout + r_enc.stderr):
+                        failures.append(f"{mode_lbl} must withhold the encoding header name (free text)")
+                eg("config", "--unset", "i18n.logOutputEncoding"); eg("reset", "-q", "--soft", "HEAD~1")
+        finally:
+            os.chdir(here)
+
+
+def _stream_added(argv: list[str]):
+    """Yield (path, added text) for every `+` line of the diff `argv` prints, AS IT ARRIVES
+    (saltbench 5c7508f2: immune to .gitattributes, diff drivers, UTF-16 NULs, caller config)."""
     with tempfile.TemporaryFile() as err:
-        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=err)
+        p = subprocess.Popen(argv, env=_git_env(), stdout=subprocess.PIPE, stderr=err)
         path = "?"
-        with io.TextIOWrapper(p.stdout, encoding="utf-8", errors="replace", newline="") as out:
+        with io.TextIOWrapper(p.stdout, encoding="utf-8", errors="replace", newline="\n") as out:
+            hunk = False
             for physical in out:
-                for line in physical.splitlines():
-                    if line.startswith("+++ b/"):
-                        path = line[6:]
-                    elif line.startswith("+") and not line.startswith("+++"):
-                        yield (path, line[1:])
+                line = physical.rstrip("\n").replace("\0", "")
+                if line.startswith(("diff --git ", "@@")):
+                    hunk = line.startswith("@@")
+                elif not hunk and line.startswith("+++ "):
+                    path = line[4:].removesuffix("\t").removeprefix("b/")
+                elif hunk and line.startswith("+"):
+                    yield from ((path, part) for part in line[1:].splitlines() or [""])
         rc = p.wait()
     if rc != 0:
         raise subprocess.CalledProcessError(rc, argv)
@@ -2549,15 +2632,15 @@ def _stream_added(argv: list[str]):
 def _added_rows_between(base: str, sha: str, keep=None) -> list[tuple[str, str]]:
     """The added rows from base to sha; with `keep`, only the rows keep() accepts, so memory follows the
     rows kept and not the size of the diff."""
-    rows = _stream_added(["git", "diff", "--unified=0", "--no-color", base, sha])
+    rows = _stream_added([*ADDED_DIFF, base, sha])
     return [r for r in rows if keep is None or keep(r)]
 
 
 def _added_line_count(base: str, sha: str) -> int:
     """Lines the diff base..sha adds, from --numstat (a binary file's `-` counts 0): the ORDER key for a
     merge's parents, never a verdict."""
-    out = subprocess.run(["git", "diff", "--numstat", "--no-color", base, sha],
-                         capture_output=True, text=True, encoding="utf-8", errors="replace",
+    out = subprocess.run(["git", "diff", "--numstat", "--no-color", "--no-relative", base, sha],
+                         env=_git_env(), capture_output=True, text=True, encoding="utf-8", errors="replace",
                          check=True).stdout
     return sum(int(f) for f in (l.split("\t", 1)[0] for l in out.splitlines()) if f.isdigit())
 
@@ -2595,15 +2678,15 @@ def commit_introduced(sha: str, parents: list[str], empty: str, keep=None) -> li
     for p in order[1:]:
         if not cand:
             break
-        cand = {r for r in _stream_added(["git", "diff", "--unified=0", "--no-color", p, sha]) if r in cand}
+        cand = {r for r in _stream_added([*ADDED_DIFF, p, sha]) if r in cand}
     return sorted(cand)
 
 
 def history_findings() -> list[tuple[str, str, str, str]]:
     """(sha, file, what, line) for every commit reachable from HEAD."""
     empty = empty_tree_sha()
-    out = subprocess.run(["git", "log", "--format=%H %P", "HEAD"],
-                         capture_output=True, text=True, encoding="utf-8", errors="replace",
+    out = subprocess.run(["git", "log", "--no-show-signature", "--encoding=UTF-8", "--format=%H %P", "HEAD"],
+                         env=_git_env(), capture_output=True, text=True, encoding="utf-8", errors="replace",
                          check=True).stdout
     found: list[tuple[str, str, str, str]] = []
     for entry in out.splitlines():
@@ -2678,6 +2761,12 @@ def history_mode(write: bool, path: str | None = None) -> int:
               f"historical finding(s) across {ncommits} commit(s) in "
               f"{os.path.basename(target)} (APPEND-ONLY: {kept} kept, {added} appended; every # line kept)")
         return 0
+    bad_enc = non_utf8_encodings("HEAD")
+    if bad_enc:
+        print(f"FAIL [gate {self_id()}] HISTORY RATCHET: {len(bad_enc)} commit(s) declare a non-UTF-8 encoding header:")
+        for sha, _ in bad_enc[:20]:
+            print(f"  {sha[:12]}  (its encoding header is not UTF-8)")
+        return 1
     base = load_history_baseline(target)
     if _msg_unarmed_fatal(base, len(found)):
         print(f"FAIL [gate {self_id()}]: --history has NO BASELINE and the history "
@@ -2721,7 +2810,7 @@ def main() -> int:
                     help="ratchet: what each commit INTRODUCED (per-commit, not a net diff) "
                          "vs the committed baseline -- the arm --range cannot be")
     ap.add_argument("--write-baseline", action="store_true",
-                    help="with --tree/--messages: (re)write that accepted-residue baseline")
+                    help="with --tree/--messages/--history: (re)write that accepted-residue baseline")
     args = ap.parse_args()
 
     if sum([bool(args.tree), bool(args.messages), bool(args.history)]) > 1:
@@ -2759,7 +2848,9 @@ def main() -> int:
 
     file_arm = range_is_two_dot(args.range)
     try:
-        msgs = commit_messages(args.range)
+        raw_msgs = _commits_with_encoding(args.range)
+        msgs = [(sha, body) for sha, _, body in raw_msgs]
+        bad_enc = [(sha, "an encoding header that is not UTF-8", "") for sha, enc, _ in raw_msgs if enc and enc.lower() not in ("utf-8", "utf8")]
         lines = added_lines(args.range) if file_arm else []
         public, landed = mainline(args.range, args.default)
         fresh = scan([m for m in msgs if m[0] not in landed], NEW_ONLY)
@@ -2778,7 +2869,7 @@ def main() -> int:
 
     exempt = active_exemptions()
     bad, exempted = partition(scan(msgs) + scan(lines), exempt)
-    bad += fresh
+    bad += fresh + bad_enc
 
     # THE PIN AUDIT — the arm a delta scan cannot have. Run before the verdict,
     # because a drifted pin is a failure even on a push that touches nothing.
