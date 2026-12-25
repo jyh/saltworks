@@ -415,6 +415,8 @@ POP
 # ARM UNDER TEST, and every mutation PRINTS THAT IT LANDED — a mutation that did not
 # apply reads exactly like one the suite survived.
 self_test() {
+  # a caller's GIT_DIR or GIT_INDEX_FILE (a commit hook in a linked worktree has both) would send every git call below into THAT repository
+  for _gv in $(env | LC_ALL=C sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do case "$_gv" in GIT_AUTHOR_*|GIT_COMMITTER_*) ;; *) unset "$_gv" ;; esac; done
   local _pass _fail _up _a _b _c _before _after _v _out _rc _e1 _e2 _e3
   _pass=0; _fail=0
   # ⛔ _tmp IS DELIBERATELY GLOBAL AND THAT IS NOT AN OVERSIGHT. It was `local` for

@@ -30,6 +30,8 @@
 # Drive six controls against a landcheck build, in a FRESH repo per control.
 # ⛔ Every control ASSERTS the state it built and ABORTS if the build failed —
 #    a fixture that silently fails to build its state makes red arms accuse the code.
+# a caller's GIT_DIR or GIT_INDEX_FILE (a commit hook in a linked worktree has both) would send every git call below into THAT repository
+for _gv in $(env | LC_ALL=C sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do case "$_gv" in GIT_AUTHOR_*|GIT_COMMITTER_*) ;; *) unset "$_gv" ;; esac; done
 LC="$1"; BASE="$2"
 [ -x "$LC" ] || [ -f "$LC" ] || { echo "FIXTURE ABORT: no landcheck at $LC"; exit 9; }
 n=0

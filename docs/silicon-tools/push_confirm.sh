@@ -43,6 +43,8 @@
 
 set -u
 selftest() {
+  # a caller's GIT_DIR or GIT_INDEX_FILE (a commit hook in a linked worktree has both) would send every git call below into THAT repository
+  for _gv in $(env | LC_ALL=C sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do case "$_gv" in GIT_AUTHOR_*|GIT_COMMITTER_*) ;; *) unset "$_gv" ;; esac; done
   # `cd ""` succeeds and stays: with no folder the repositories below would be made in the CALLER's
   T=$(mktemp -d) && [ -d "$T" ] || { echo "no scratch folder: nothing was run" >&2; return 2; }; trap 'rm -rf -- "${T:?}"' RETURN; rc=0
   ( cd "$T" && git init -q --bare remote.git && git init -q w && cd w \
