@@ -1855,6 +1855,15 @@ def _self_test_inner() -> int:
         os.chdir(r12)
         g12 = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
         subprocess.run(["git", "init", "-q"], check=True)
+        # AN EMPTY LISTING IS NOT A CLEAN TREE (math-gemini and gemini, 2026-12-24): this repository tracks nothing yet
+        globals()["BASELINE"] = os.path.join(tmp12, "no-list.tsv")
+        for w in (False, True):
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                rc_empty = tree_mode(w)
+            if rc_empty != 1 or "ZERO tracked files" not in said.getvalue() or os.path.exists(BASELINE):
+                failures.append(f"--tree{' --write-baseline' if w else ''} where git tracks no file must red and write nothing (rc {rc_empty})")
+        globals()["BASELINE"] = saved12["BASELINE"]
         plant12 = ["see projects/claude/" + "saltbench-sys" + "tems" + "/tasks/a.md",
                    "see projects/claude/" + "saltbench-sys" + "tems" + "/tasks/b.md"]
         for i, text in enumerate(plant12):
@@ -2225,6 +2234,11 @@ def tree_rows(exclude_self: bool = True) -> list[tuple[str, str]]:
     return rows
 
 
+def _no_tracked_file() -> bool:
+    """True when git lists nothing here: `--tree` would then say OK about nothing."""
+    return _is_empty_scan_fatal(subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=True).stdout)
+
+
 def load_baseline():
     """set of accepted (path, line-sha) pairs, or None when no baseline file exists.
 
@@ -2302,6 +2316,9 @@ def tree_findings() -> list[tuple[str, str, str]]:
 
 
 def tree_mode(write: bool) -> int:
+    if _no_tracked_file():
+        print(f"FAIL [gate {self_id()}]: --tree scanned ZERO tracked files. An empty scan is not a clean scan.")
+        return 1
     found = tree_findings()
     keys = {(f, line_sha(line)) for f, _, line in found}
     if write:
@@ -2793,7 +2810,7 @@ def main() -> int:
                     help="ratchet: what each commit INTRODUCED (per-commit, not a net diff) "
                          "vs the committed baseline -- the arm --range cannot be")
     ap.add_argument("--write-baseline", action="store_true",
-                    help="with --tree/--messages: (re)write that accepted-residue baseline")
+                    help="with --tree/--messages/--history: (re)write that accepted-residue baseline")
     args = ap.parse_args()
 
     if sum([bool(args.tree), bool(args.messages), bool(args.history)]) > 1:

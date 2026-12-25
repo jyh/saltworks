@@ -148,7 +148,7 @@ def changes(sha: str, parents: list) -> list:
     """(path, mode, blob, [the parents' (mode, blob)]) for every path this commit brings or changes against ALL its parents.
     The plumbing command: no attribute, diff driver, prefix or colour of the clone's configuration reaches it."""
     how = ["-c"] if len(parents) > 1 else ["--root"]
-    out = subprocess.run(["git", "diff-tree", "-r", "-z", "--no-commit-id", "--no-renames", *how, sha],
+    out = subprocess.run(["git", "diff-tree", "-r", "-z", "--no-commit-id", "--no-renames", "--ignore-submodules=none", *how, sha],
                          capture_output=True, check=True, env=ENV).stdout
     toks, rows, n = out.split(b"\0"), [], max(1, len(parents))
     for meta, path in zip(toks[0::2], toks[1::2]):

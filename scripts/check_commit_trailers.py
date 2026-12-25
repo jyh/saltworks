@@ -564,8 +564,8 @@ def main() -> int:
         # The site and the line, never the text (desk PX).
         for sha, what, lineno in bad:
             print(f"  {sha[:12]}  {what}  (line {lineno}; {WITHHELD})")
-        print(f"\nTo repair an unpushed range:  git rebase -i --exec "
-              f"'git commit --amend --no-edit' <base>")
+        print("\nTo repair an unpushed range:  git rebase -i <base>, mark each commit named above `reword`, "
+              "and delete the line from its message.")
         print("For a pushed feature branch, rewrite and force-push THAT branch "
               "before merging — never after.")
         return 1
