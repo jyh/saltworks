@@ -23,6 +23,7 @@ Two choices are deliberate:
   statement the import keeps one, and the proof of the other would not be read. (Of two such theorems in mathlib or in Lean one is read.)
 
 It believes the compiled files: it does not check the proofs again.
+It does not see an `example`: Lean checks one and stores nothing of it, so an axiom or a `sorry` used there is not in this count.
 -/
 
 open Lean
