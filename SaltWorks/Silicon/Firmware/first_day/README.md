@@ -4,7 +4,7 @@ A test host for `tt_um_saltworks_ndf_c32` on the Tiny Tapeout shuttle TTSKY26c. 
 made chip do what the submitted design does in simulation, the design's known errors included?
 
 **State, 2026-12-25: run in simulation only.** The chips are not back, and the part for the demo board has never run
-on a board. Against the submitted Verilog (commit `01e19f7` of
+on a board; it has run through the board's own library in simulation (below). Against the submitted Verilog (commit `01e19f7` of
 [`jyh/tt-neural-dataflow-fabric`](https://github.com/jyh/tt-neural-dataflow-fabric)) the host reports every line as
 expected.
 
@@ -14,17 +14,38 @@ expected.
 | `run.sh`, `pins.v` | the same tests against the submitted Verilog: `run.sh TILE_REPOSITORY WORKDIR` |
 | `controls.py` | breaks one thing at a time, in the host or in the Verilog, and asks if the host sees it: `controls.py WORKDIR WORKDIR2`, with the first folder from `run.sh` |
 | `probes.py` | makes the table of three probe programs in `first_day.py` from their sources and from the [conformance page](../../../../docs/silicon-step0-core32-conformance-1004.md) |
+| `board/` | the board's part off the board: `board/run.py FIRMWARE MICROPYTHON CHIPDIR WORKDIR`, with the first folder from `run.sh` |
 
 ## On the board
 
-1. Turn the eight input switches off. In the mode used here the board's library leaves an input alone if it reads high.
+1. Turn the eight input switches off. In the mode used here the board's library leaves an input alone if it reads high, so
+   the host stops with an error if a switch is on.
 2. Copy `first_day.py` to the board, and at its MicroPython prompt: `import first_day; first_day.on_board()`.
+3. Leave the board's clock button alone until the report is there: one press is one clock more, and a line says `NEWS`.
+
+If the call ends with `What is 'tt_um_saltworks_ndf_c32'?`, the board's firmware has no list of the designs on this
+shuttle. The firmware's release script at `f2e54ebe` does not name TTSKY26c. Take a later firmware, or put the list from
+`https://index.tinytapeout.com/ttsky26c.json?fields=type,address,subtile_addr,subtile_addr_bits,subtile_group,clock_hz,title,danger_level` on the board as
+`/shuttles/ttsky26c.json`.
 
 The host selects the tile, stops the board's own clock and moves clock, reset and pins itself, about 4,200 clocks in
 all. It drives `uio[2]`, `uio[3]` and `uio[6]`; the chip drives the other five. The calls were written from the source
 of the board's library
-([`tt-micropython-firmware`](https://github.com/TinyTapeout/tt-micropython-firmware) at `f2e54ebe`). The MicroPython
-compiler (mpy-cross 1.29.0) accepts the file. Neither is a run.
+([`tt-micropython-firmware`](https://github.com/TinyTapeout/tt-micropython-firmware) at `f2e54ebe`).
+
+**In simulation** `board/run.py` starts that library unchanged, with its own `main.py` and `config.ini`, under the
+Unix port of MicroPython 1.29.0, and types the line of step 2. The registers, the pins, the clock's PWM, the shuttle's
+multiplexer and its ROM are a model of ours; the tile behind them is the submitted Verilog. The report is the same as
+without the board, line for line, and no pin is ever driven from both sides. That holds too when a pin that the RP2350
+lets go from high stays high, which its erratum E9 allows: the host pulls `ui_in` low before it sets the mode. Twelve
+more runs break one thing each. Among them are the order that the first version of the host had (it stopped the clock
+before the tile was selected, and the call ends with a `TypeError`), a library that does not select the tile (an error
+and no report), and a switch that is on.
+
+What only a board can show: levels and timing on real pins, the RP2350's own MicroPython, the text of the chip's ROM (the
+library finds the list of designs by it, and ours is written from the library's source), which stepping of the RP2350 it
+has (E9 belongs to the first ones), and a firmware other than this. Also not run: a board on which another mode was chosen
+by hand between the start and the call.
 
 ## The tests, in their order
 

@@ -317,13 +317,17 @@ def tests(pins, say=print):
 
 
 def on_board():
-    """On the demo board, through its own library (written from tt-micropython-firmware f2e54ebe; NEVER RUN on a
-    board). Turn the eight input switches off first: in this mode the library leaves an input that reads high alone."""
+    """On the demo board, through its own library (tt-micropython-firmware f2e54ebe). NEVER RUN on a board; board/run.py
+    runs it in simulation. The eight input switches must be off: the library leaves an input that reads high alone."""
     from ttboard.demoboard import DemoBoard
     from ttboard.mode import RPMode
 
     tt = DemoBoard.get()
+    tt.ui_in.value = 0  # low before the mode lets the pins go: a pin of the RP2350 let go from high can stay high
     tt.mode = RPMode.ASIC_RP_CONTROL
+    tt.ui_in.value = 0
+    if int(tt.ui_in.value):
+        raise RuntimeError("an input switch is on: ui_in reads %02x" % int(tt.ui_in.value))
     if not tt.shuttle.tt_um_saltworks_ndf_c32.enable():
         raise RuntimeError("the board did not select the tile")
     tt.clock_project_stop()  # after enable(), which starts the clock at the frequency of info.yaml
