@@ -29,6 +29,8 @@ TILES = [
 STOP = "    tt.clock_project_stop()  # after enable(), which starts the clock at the frequency of info.yaml\n"
 ENABLE = "    if not tt.shuttle.tt_um_saltworks_ndf_c32.enable():\n"
 LOW = "    tt.ui_in.value = 0  # low before the mode lets the pins go: a pin of the RP2350 let go from high can stay high\n"
+RESET = "            tt.reset_project(not v)  # high is let go to the board's pull-up: the reset button pulls this line to ground\n"
+RST_N = "            tt.rst_n(v)\n"
 PRESS = """            tt.clk(v)
             self.n = getattr(self, "n", 0) + 1
             if self.n == 3000:
@@ -38,7 +40,7 @@ PRESS = """            tt.clk(v)
 # (name, changes in first_day.py, faults for start.py, the shuttle's list on the board, what must come of it)
 # the list: "short" as a release of the firmware has it, "json" the bare file, "high" our tile marked dangerous, "" none
 # SAME: the simulator's report, no pin driven from both sides · NEWS: a report that says NEWS, on this line at least ·
-# BOTH: a pin driven from both sides · anything else: the words with which the call ends, and no report
+# BOTH n: GPIO n driven from both sides, the button's side too · anything else: the words with which the call ends, and no report
 CASES = [
     ("nothing broken", [], [], "short", "SAME"),
     ("a board of revision 3.2", [], ["rev32=1"], "short", "SAME"),
@@ -52,10 +54,12 @@ CASES = [
     ("the clock not stopped", [(STOP, "")], [], "short", "TypeError: 'PWM' object"),
     ("the multiplexer does not count", [], ["stuck=1"], "short", "NEWS COUNT"),
     ("the clock pin left an input", [("    tt.pins.project_clk_driven_by_RP2(True)\n", "")], [], "short", "NEWS COUNT"),
-    ("the reset pin left an input", [("    tt.reset_project(True)\n", "")], [], "short", "NEWS COUNT"),
+    ("the reset pin left an input", [("    tt.reset_project(True)\n", ""), (RESET, RST_N)], [], "short", "NEWS COUNT"),
     ("uio not driven", [("    tt.uio_oe_pico.value = DRIVEN\n", "")], [], "short", "NEWS COUNT"),
-    ("the host drives uio[0] too", [("DRIVEN = 0x4C", "DRIVEN = 0x4D")], [], "short", "BOTH"),
+    ("the host drives uio[0] too", [("DRIVEN = 0x4C", "DRIVEN = 0x4D")], [], "short", "BOTH 25"),
     ("the board's clock button is pressed once", [("            tt.clk(v)\n", PRESS)], [], "short", "NEWS ZERO"),
+    ("the board's reset button is pressed once", [], ["press=3000"], "short", "NEWS ZERO"),
+    ("the same button, and the host drives reset high", [(RESET, RST_N)], ["press=3000"], "short", "BOTH 14"),
 ]
 
 
@@ -94,6 +98,7 @@ def run(n):
         p = subprocess.run(start + faults, capture_output=True, text=True, timeout=300)
     finally:
         chip.kill()
+        chip.wait()
     open(fs + "/out.txt", "w").write(p.stdout + p.stderr)
     return p.stdout.partition("PROMPT\n")[2]
 
@@ -105,12 +110,12 @@ def judge(must, out, simulator):
     last = lines[-3:]
     if len(last) != 3 or not last[0].startswith("ENDED") or "AFTER" not in last[2]:
         return "it did not come to its end"
-    if must not in ("SAME", "BOTH") and not must.startswith("NEWS"):
+    if must != "SAME" and not must.startswith(("NEWS", "BOTH")):
         return "" if last[0].startswith("ENDED " + must) and not report else last[0]
-    if (last[1] != "DRIVEN BY BOTH {}") != (must == "BOTH"):
+    if must.startswith("BOTH"):
+        return "" if last[1].startswith("DRIVEN BY BOTH {%s:" % must[5:]) else last[1]
+    if last[1] != "DRIVEN BY BOTH {}":
         return last[1]
-    if must == "BOTH":
-        return ""
     if must == "SAME":
         if " AFTER 0 " not in last[2]:
             return last[2]

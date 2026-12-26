@@ -347,7 +347,7 @@ def on_board():
             tt.clk(v)
 
         def rst(self, v):
-            tt.rst_n(v)
+            tt.reset_project(not v)  # high is let go to the board's pull-up: the reset button pulls this line to ground
 
     return tests(Pins())
 

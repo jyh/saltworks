@@ -21,7 +21,8 @@ expected.
 1. Turn the eight input switches off. In the mode used here the board's library leaves an input alone if it reads high, so
    the host stops with an error if a switch is on.
 2. Copy `first_day.py` to the board, and at its MicroPython prompt: `import first_day; first_day.on_board()`.
-3. Leave the board's clock button alone until the report is there: one press is one clock more, and a line says `NEWS`.
+3. Leave the board's clock and reset buttons alone until the report is there: one press is one clock more, or a reset in
+   the middle of a test, and a line says `NEWS`.
 
 If the call ends with `What is 'tt_um_saltworks_ndf_c32'?`, the board's firmware has no list of the designs on this
 shuttle. The firmware's release script at `f2e54ebe` does not name TTSKY26c. Take a later firmware, or put the list from
@@ -33,14 +34,14 @@ all. It drives `uio[2]`, `uio[3]` and `uio[6]`; the chip drives the other five. 
 of the board's library
 ([`tt-micropython-firmware`](https://github.com/TinyTapeout/tt-micropython-firmware) at `f2e54ebe`).
 
-**In simulation** `board/run.py` starts that library unchanged, with its own `main.py` and `config.ini`, under the
-Unix port of MicroPython 1.29.0, and types the line of step 2. The registers, the pins, the clock's PWM, the shuttle's
+**In simulation** `board/run.py` starts that library unchanged, with its own `main.py` and `config.ini`, under the Unix
+port of MicroPython 1.29.0, and types the line of step 2. The registers, the pins, the clock's PWM, the shuttle's
 multiplexer and its ROM are a model of ours; the tile behind them is the submitted Verilog. The report is the same as
-without the board, line for line, and no pin is ever driven from both sides. That holds too when a pin that the RP2350
-lets go from high stays high, which its erratum E9 allows: the host pulls `ui_in` low before it sets the mode. Twelve
-more runs break one thing each. Among them are the order that the first version of the host had (it stopped the clock
-before the tile was selected, and the call ends with a `TypeError`), a library that does not select the tile (an error
-and no report), and a switch that is on.
+without the board, line for line, and no pin is ever driven from both sides. That holds too when a pin that was high,
+and that nobody drives any more, stays high, which the RP2350's erratum E9 allows: the host pulls `ui_in` low before it
+sets the mode. Fourteen more runs break one thing each. Among them are the order that the first version of the host had
+(it stopped the clock before the tile was selected, and the call ends with a `TypeError`), a library that does not
+select the tile (an error and no report), and a switch that is on.
 
 What only a board can show: levels and timing on real pins, the RP2350's own MicroPython, the text of the chip's ROM (the
 library finds the list of designs by it, and ours is written from the library's source), which stepping of the RP2350 it

@@ -21,13 +21,15 @@ def rom():
 
 class Net:
     # what start.py can set: a multiplexer that does not count, input switches that are on, a board without
-    # the pull on the clock button's line (revision 3.2), pins that stay high when the RP2350 lets them go from high
-    # and nothing else drives or pulls them (its erratum E9 can leave a pad so)
-    stuck, switches, rev32, held = 0, 0, 0, 0
+    # the pull on the clock button's line (revision 3.2), pins that stay high when they were driven high, by either side,
+    # and nothing drives or pulls them any more (the RP2350's erratum E9 can leave a pad so), and the reset button,
+    # down for 40 changes of the pins after that many of them (some clocks: the tile takes a reset at a clock's edge)
+    stuck, switches, rev32, held, press = 0, 0, 0, 0, 0
 
     def __init__(self):
         self.out = self.oe = self.up = 0  # the RP2350's side, one bit for each GPIO
-        self.kept = 0  # with `held`: let go from high, and not driven since
+        self.high = self.kept = 0  # with `held`: driven high at the last look; let go from high, and not driven since
+        self.down = False  # the reset button
         self.pwm, self.pwm_level = 0, 0  # the clock pin belongs to the PWM; its level
         self.pulls = {RST: 1, ENA: 0, SEL_RST: 0, FPGA: 0, BUTTON: 0}  # resistors on the board
         self.chip_out = self.chip_oe = 0
@@ -40,6 +42,8 @@ class Net:
 
     def level(self, g):
         b = 1 << g
+        if g == RST and self.down:
+            return 0
         if g == CLK and self.pwm:
             return self.pwm_level
         if self.oe & b:
@@ -63,7 +67,7 @@ class Net:
     def tile(self, *pins):
         """ui, uio, clk, rst_n of our tile -> uo_out, uio_out, uio_oe"""
         if pins != self.last:
-            if pins[2] and not pins[3] and not self.last[2]:
+            if pins[2] and not pins[3] and not (self.last and self.last[2]):
                 self.was_reset = True
             self.last = pins
             self.asks += 1
@@ -96,8 +100,17 @@ class Net:
             return uio if rst else ui, 0, 0
         return 0, 0, 0
 
+    def keep(self):
+        """with `held`: what was driven high and is driven by nobody now stays high"""
+        clk = 1 << CLK if self.pwm else 0
+        self.kept = (self.kept | self.high) & ~(self.oe | self.chip_oe | clk)
+        self.high = (self.oe & self.out | ~self.oe & self.chip_oe & self.chip_out) & ~clk | clk * self.pwm_level
+
     def settle(self):
         """after each change on the RP2350's side"""
+        self.down = 0 < self.press <= self.asks < self.press + 40
+        if self.down and self.oe & self.out & 1 << RST:
+            self.both[RST] = self.both.get(RST, 0) + 1
         inc = self.level(SEL_INC)
         if not self.level(SEL_RST):
             self.count = 0
@@ -105,6 +118,8 @@ class Net:
             self.count += 1
         self.inc = inc
         for _ in range(8):
+            if self.held:
+                self.keep()
             chip = 0, 0
             if self.level(ENA):
                 uo, uio, oe = self.design(self.count)
@@ -121,8 +136,6 @@ class Net:
                 self.both[g] = self.both.get(g, 0) + 1
 
     def set(self, out=None, oe=None):
-        if self.held and oe is not None:
-            self.kept = (self.kept | self.oe & self.out) & ~oe
         self.out = self.out if out is None else out
         self.oe = self.oe if oe is None else oe
         self.settle()
