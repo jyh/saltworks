@@ -323,6 +323,7 @@ def on_board():
     from ttboard.mode import RPMode
 
     tt = DemoBoard.get()
+    tt.ui_in.value = 0  # low before the mode lets the pins go: a pin of the RP2350 let go from high can stay high
     tt.mode = RPMode.ASIC_RP_CONTROL
     tt.ui_in.value = 0
     if int(tt.ui_in.value):

@@ -33,15 +33,19 @@ all. It drives `uio[2]`, `uio[3]` and `uio[6]`; the chip drives the other five. 
 of the board's library
 ([`tt-micropython-firmware`](https://github.com/TinyTapeout/tt-micropython-firmware) at `f2e54ebe`).
 
-**In simulation** `board/run.py` starts that library unchanged, with its own `main.py` and `config.ini`, under the Unix
-port of MicroPython 1.29.0, and types the line of step 2. The registers, the pins, the clock's PWM, the shuttle's
+**In simulation** `board/run.py` starts that library unchanged, with its own `main.py` and `config.ini`, under the
+Unix port of MicroPython 1.29.0, and types the line of step 2. The registers, the pins, the clock's PWM, the shuttle's
 multiplexer and its ROM are a model of ours; the tile behind them is the submitted Verilog. The report is the same as
-without the board, line for line, and no pin is ever driven from both sides. Eleven more runs break one thing each. Among
-them are the order that the first version of the host had (it stopped the clock before the tile was selected, and the call
-ends with a `TypeError`), a library that does not select the tile (an error and no report), and a switch that is on.
+without the board, line for line, and no pin is ever driven from both sides. That holds too when a pin that the RP2350
+lets go from high stays high, which its erratum E9 allows: the host pulls `ui_in` low before it sets the mode. Twelve
+more runs break one thing each. Among them are the order that the first version of the host had (it stopped the clock
+before the tile was selected, and the call ends with a `TypeError`), a library that does not select the tile (an error
+and no report), and a switch that is on.
 
 What only a board can show: levels and timing on real pins, the RP2350's own MicroPython, the text of the chip's ROM (the
-library finds the list of designs by it, and ours is written from the library's source), and a firmware other than this.
+library finds the list of designs by it, and ours is written from the library's source), which stepping of the RP2350 it
+has (E9 belongs to the first ones), and a firmware other than this. Also not run: a board on which another mode was chosen
+by hand between the start and the call.
 
 ## The tests, in their order
 

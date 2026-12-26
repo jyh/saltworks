@@ -7,7 +7,7 @@ WORKDIR      a new folder
 
 Each run starts the board's unchanged main.py, library and config.ini in a file system of its own, then types
 `import first_day; first_day.on_board()`. The registers, pins, PWM and the chip are the model in net.py and machine.py.
-The first three runs must give the very report of the simulator. Each other run breaks one thing, and CASES says what
+The first four runs must give the very report of the simulator. Each other run breaks one thing, and CASES says what
 must come of it. Exit 0: none wrong.
 """
 
@@ -28,6 +28,7 @@ TILES = [
 ]
 STOP = "    tt.clock_project_stop()  # after enable(), which starts the clock at the frequency of info.yaml\n"
 ENABLE = "    if not tt.shuttle.tt_um_saltworks_ndf_c32.enable():\n"
+LOW = "    tt.ui_in.value = 0  # low before the mode lets the pins go: a pin of the RP2350 let go from high can stay high\n"
 PRESS = """            tt.clk(v)
             self.n = getattr(self, "n", 0) + 1
             if self.n == 3000:
@@ -42,9 +43,11 @@ CASES = [
     ("nothing broken", [], [], "short", "SAME"),
     ("a board of revision 3.2", [], ["rev32=1"], "short", "SAME"),
     ("the shuttle's list as the bare JSON file", [], [], "json", "SAME"),
+    ("a pin that is let go from high stays high", [], ["held=1"], "short", "SAME"),
     ("a firmware without a list for the shuttle", [], [], "", "AttributeError: What is 'tt_um_saltworks"),
     ("the library does not select the tile", [], [], "high", "RuntimeError: the board did not select"),
     ("an input switch is on", [], ["switches=8"], "short", "RuntimeError: an input switch is on: ui_in reads 08"),
+    ("the same pin, and the host does not pull it low", [(LOW, "")], ["held=1"], "short", "RuntimeError: an input switch"),
     ("the clock stopped before enable()", [(STOP, ""), (ENABLE, STOP + ENABLE)], [], "short", "TypeError: 'PWM' object"),
     ("the clock not stopped", [(STOP, "")], [], "short", "TypeError: 'PWM' object"),
     ("the multiplexer does not count", [], ["stuck=1"], "short", "NEWS COUNT"),

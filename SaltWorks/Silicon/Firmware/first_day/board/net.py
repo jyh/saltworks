@@ -21,11 +21,13 @@ def rom():
 
 class Net:
     # what start.py can set: a multiplexer that does not count, input switches that are on, a board without
-    # the pull on the clock button's line (revision 3.2)
-    stuck, switches, rev32 = 0, 0, 0
+    # the pull on the clock button's line (revision 3.2), pins that stay high when the RP2350 lets them go from high
+    # and nothing else drives or pulls them (its erratum E9 can leave a pad so)
+    stuck, switches, rev32, held = 0, 0, 0, 0
 
     def __init__(self):
         self.out = self.oe = self.up = 0  # the RP2350's side, one bit for each GPIO
+        self.kept = 0  # with `held`: let go from high, and not driven since
         self.pwm, self.pwm_level = 0, 0  # the clock pin belongs to the PWM; its level
         self.pulls = {RST: 1, ENA: 0, SEL_RST: 0, FPGA: 0, BUTTON: 0}  # resistors on the board
         self.chip_out = self.chip_oe = 0
@@ -46,6 +48,8 @@ class Net:
             return self.chip_out >> g & 1
         if g in self.pulls and not (g == BUTTON and self.rev32):
             return self.pulls[g]
+        if self.kept & b:
+            return 1
         if UI <= g < UI + 8 and self.switches >> (g - UI) & 1:
             return 1
         return self.up >> g & 1
@@ -117,6 +121,8 @@ class Net:
                 self.both[g] = self.both.get(g, 0) + 1
 
     def set(self, out=None, oe=None):
+        if self.held and oe is not None:
+            self.kept = (self.kept | self.oe & self.out) & ~oe
         self.out = self.out if out is None else out
         self.oe = self.oe if oe is None else oe
         self.settle()
